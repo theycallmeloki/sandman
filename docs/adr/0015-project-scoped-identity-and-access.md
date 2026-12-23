@@ -1,14 +1,13 @@
 # ADR 0015: Project-scoped identity, roles, and access policies
 
-- Status: Proposed (design contract only; no runtime, schema, API, state, or
-  qualification change in this record). The identity/RBAC deferral in
+- Status: Proposed design contract. The identity/RBAC deferral in
   [ADR 0013](0013-workspace-environments.md#6-rbac-boundary) and
   [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
   remains active until a threat-model activation trigger is recorded.
-  A bounded opt-in `rbac` implementation slice (local principals, service
+  A partial opt-in `rbac` implementation exists (local principals, service
   accounts, hashed tokens, scoped `workspaces/access.json` bindings, in-memory
   sessions, OIDC/invites/lifecycle via [ADR 0016](0016-multiuser-sessions-oidc.md),
-  partial route authorization, and audit attribution) now exists; see
+  partial route authorization, and audit attribution); see
   [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access). The full design,
   complete route inventory, TLS, and qualification remain deferred.
 - Date: 2026-12-21
@@ -46,8 +45,8 @@ policies so the deferred prerequisite in
 [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
 can be implemented coherently if a threat-model trigger fires. This document
 remains the design contract for the full identity/RBAC boundary; it does not
-change the seven deferral conditions or promote any qualification level. A
-bounded opt-in `rbac` slice (local principals, service accounts, hashed
+change the seven deferral conditions or promote any qualification level. An
+opt-in `rbac` implementation (local principals, service accounts, hashed
 tokens, scoped `workspaces/access.json` bindings, in-memory sessions/OIDC,
 partial route authorization, and actor-attributed audit) now exists and is
 documented in
@@ -116,10 +115,10 @@ success.
 
 ## Context and evidence
 
-### Original single-principal baseline (before the bounded `rbac` slice)
+### Original single-principal baseline
 
-The following records the design-time baseline; the bounded opt-in `rbac`
-slice now adds `workspaces/access.json`, the `/access` API, 401/403/404
+The following records the design-time baseline; the opt-in `rbac`
+implementation adds `workspaces/access.json`, the `/access` API, 401/403/404
 semantics on wired routes, scoped service/session tokens, and audit
 attribution (with partial route coverage; see
 [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access)).
@@ -146,7 +145,7 @@ model but no per-principal authentication or authorization:
 
 ### Authentication and transport boundaries at design time
 
-The bounded opt-in `rbac`/session/OIDC slice now implements explicit auth
+The opt-in `rbac`/session/OIDC implementation provides explicit auth
 modes (`disabled`, `legacy-basic`, `rbac`) as documented in
 [authentication.md](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional);
 the transport and worker boundary statements below remain current (no TLS,
@@ -185,7 +184,7 @@ no per-worker identity, shared optional worker token).
   `source_ip` (transport-level `RemoteAddr`, forwarding headers ignored),
   `status`, and `duration_ms`, plus actor/principal,
   workspace/environment/project, and decision attribution where
-  authentication/identity is wired (the bounded slice records the legacy
+  authentication/identity is wired (the partial implementation records the legacy
   compatibility principal and wired operator principals; complete route
   coverage remains partial). It records mutating HTTP methods except
   read-only `POST /api/v1/promotions/plan` and `POST /api/v1/check/deep`
@@ -212,7 +211,7 @@ no per-worker identity, shared optional worker token).
   Connectors, notifications, event subscriptions, and pipelines reference
   secret names (`secretRef`); secret ownership remains a global flat store
   without complete per-workspace ownership metadata or authorization checks
-  (the bounded `rbac` route authorization is partial)
+  (the `rbac` route authorization is partial)
   ([project-definition.md](../guides/project-definition.md#secrets),
   [security/sandman-threat-model.md](../concepts/sandman-threat-model.md#principal-risks)).
 - Workspace `policies`, `quotas`, `retention`, `attribution`, and `health`
@@ -290,10 +289,10 @@ fires.
   no SCIM/group auto-provisioning by default, no cross-daemon federation or
   live multi-host replication, no worker direct read/peer transfer of shared
   storage, no custom policy/ABAC language, no secret-value read API, no
-  quota/retention policy-semantics change, and no billing. Bounded opt-in
-  slices exist for an in-memory federation prototype, selected one-way pull
-  replication, a daemon-written filesystem mirror, and risk gates/durable
-  approvals; none is full activation or a qualification claim
+  quota/retention policy-semantics change, and no billing. Opt-in partial
+  implementations exist for an in-memory federation prototype, selected
+  one-way pull replication, a daemon-written filesystem mirror, and risk
+  gates/durable approvals; none is full activation or a qualification claim
   ([feature-boundaries.md](../architecture/feature-boundaries.md)).
 - Roles grant **permissions to call operations**; they do not make a
   workspace's data safe from an authorized editor who can define a pipeline
@@ -302,7 +301,7 @@ fires.
   part of that residual trust.
 - The existing seven deferral conditions remain the operative security
   boundary until the full design is activated and qualified. Do not treat
-  this document or the bounded `rbac` slice as permission to expose the
+  this document or the opt-in `rbac` implementation as permission to expose the
   daemon or rely on workspaces as tenants.
 
 ## Authentication design
@@ -1135,8 +1134,8 @@ Implementation acceptance must include, at minimum:
 
 ## Decision record and owner roles
 
-- **Decision:** the full design contract remains proposed; a bounded opt-in
-  `rbac` implementation slice is recorded in
+- **Decision:** the full design contract remains proposed; a partial opt-in
+  `rbac` implementation is recorded in
   [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access).
   Full activation remains the first deferred prerequisite per
   [expansion-priorities.md](../architecture/expansion-priorities.md), with

@@ -1,6 +1,6 @@
 # ADR 0006: Deterministic data-aware worker placement scoring
 
-- Status: Proposed (design contract; implementation slices cover scheduler,
+- Status: Proposed (design contract; implementation covers scheduler,
   explain output, and heterogeneous multi-worker tests)
 - Date: 2026-12-17
 - Related: [`worker-cache.md`](../reference/worker-cache.md) (cache state, digest

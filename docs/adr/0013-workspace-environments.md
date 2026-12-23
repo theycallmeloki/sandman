@@ -1,7 +1,7 @@
 # ADR 0013: Explicit project workspaces and environments (dev/staging/prod)
 
 - Status: Proposed (design contract). The workspace/environment model and
-  bounded opt-in `rbac` identity slice now exist (see
+  opt-in `rbac` identity implementation now exist (see
   [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access));
   complete RBAC/authorization coverage and physical tenancy remain deferred.
 - Date: 2026-12-19
@@ -63,7 +63,7 @@ This ADR defines the workspace/environment model, its JSON Schema, the state
 and compatibility model, migration from contexts and templates, and the RBAC
 boundary. The workspace/environment core is implemented (see
 [workspace-model.md](../concepts/workspace-model.md)); the complete RBAC and
-tenant boundary remains deferred, with a bounded opt-in `rbac` slice and
+tenant boundary remains deferred, with an opt-in `rbac` implementation and
 partial route authorization recorded in
 [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access).
 
@@ -445,8 +445,8 @@ registry entries; v1 catalog additions are explicit).
 
 At design time the daemon had one global HTTP Basic Auth credential
 (all-or-nothing on the API, MCP, and dashboard), an optional worker token for
-worker endpoints, and trusted-LAN default-off behavior. The bounded opt-in
-`rbac` slice now adds explicit auth modes, local/service principals, scoped
+worker endpoints, and trusted-LAN default-off behavior. The opt-in `rbac`
+implementation adds explicit auth modes, local/service principals, scoped
 role bindings, hashed tokens, in-memory sessions/OIDC, and 401/403/404
 semantics on wired routes while preserving `disabled`/`legacy-basic`
 compatibility; complete route authorization and tenancy remain deferred
@@ -457,8 +457,8 @@ compatibility; complete route authorization and tenancy remain deferred
 
 - Principals: `operator` (interactive user), `service` (token/account for
   SDK/CI/integration), `worker` (worker-token principal; infrastructure, not a
-  workspace member), `system` (daemon reconcilers). The bounded opt-in
-  `rbac` slice implements local/service principals, hashed scoped service and
+  workspace member), `system` (daemon reconcilers). The opt-in `rbac`
+  implementation provides local/service principals, hashed scoped service and
   session tokens, in-memory local/OIDC sessions, and OIDC provider
   configuration as recorded in
   [ADR 0016](0016-multiuser-sessions-oidc.md) and

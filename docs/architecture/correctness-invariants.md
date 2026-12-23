@@ -980,11 +980,11 @@ protect against storage-media corruption.
 
 Deployment identity, approval, storage, replication, federation, and capacity
 boundaries are consolidated in
-[feature-boundaries.md](feature-boundaries.md). Bounded implemented slices
-there (opt-in `rbac`/sessions/OIDC with partial route authorization, risk
+[feature-boundaries.md](feature-boundaries.md). The opt-in implementations
+there (`rbac`/sessions/OIDC with partial route authorization, risk
 gates/durable approvals, filesystem object mirror, selected pull replication,
-in-memory federation prototype, and opt-in capacity history/forecast with
-placement v2/v3) remain bounded slices; no full qualification, multi-host, or
+in-memory federation prototype, and capacity history/forecast with
+placement v2/v3) remain partial; no full qualification, multi-host, or
 full-tenancy claim is made and they do not lift the exclusions below.
 
 The following are explicitly outside the contract, so tests must not pin them
@@ -2616,13 +2616,14 @@ user-transform writes to external systems; operators must review transform
 safety and idempotence before relying on replay, backfill, or deadline
 behavior for side-effecting transforms.
 
-**Bounded optional slices.** The bounded `rbac`/sessions/OIDC slice, durable
-risk gates/approvals, filesystem object mirror (derived, local CAS remains
-sole authority), selected pull replication (signed manifests, pinned keys,
-scoped grants, TLS leaf verification/SSRF refusal, not production-qualified),
-in-memory federation prototype (fake peers only, no network listener), and
-opt-in capacity history/forecast (advisory only) are additive, default-off or
-opt-in slices with explicit gaps; none activates live federation, live cloud
+**Optional implementations.** The partial `rbac`/sessions/OIDC implementation,
+durable risk gates/approvals, filesystem object mirror (derived, local CAS
+remains sole authority), selected pull replication (signed manifests, pinned
+keys, scoped grants, TLS leaf verification/SSRF refusal, not
+production-qualified), in-memory federation prototype (fake peers only, no
+network listener), and opt-in capacity history/forecast (advisory only) are
+additive, default-off or opt-in features with explicit gaps; none activates
+live federation, live cloud
 object authority, active-active replication, multi-host qualification, or
 physical tenancy. See [feature-boundaries.md](feature-boundaries.md) for the
 complete implemented-versus-deferred map.

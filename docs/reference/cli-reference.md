@@ -174,8 +174,10 @@ sandman capacity report|history|config|set|sample
 ```
 
 The exact JSON shapes for shared capacity/approval/promotion contracts are in
-[json-contracts.md](json-contracts.md); capability maturity and non-claims for
-the bounded slices are in
+[json-contracts.md](json-contracts.md); capability maturity and
+compatibility claims are in the
+[capability support matrix](capability-support-matrix.md), and current
+enforcement boundaries and non-claims are in
 [feature-boundaries.md](../architecture/feature-boundaries.md).
 
 Transfers over a megabyte show progress on stderr when stderr is a

@@ -2,10 +2,9 @@
 
 Status: Stable — current product-scope deferral record. It states what
 Sandman deliberately does not build, why, what is used instead, and when to
-revisit; it changes no runtime, schema, support, qualification, or ADR
-decision.
+revisit.
 
-Date: 2026-12-22. Evidence baseline: repository tree at commit `250a489`.
+Date: 2026-12-22. Evidence: repository tree at commit `250a489`.
 
 This record complements the current product and boundary documents instead of
 replacing them: [product positioning](../concepts/product-positioning.md),
@@ -20,9 +19,9 @@ what is supported today. Proposal intake and review follow the
 [product proposal guardrails](../contributing/product-guardrails.md).
 
 A deferral here is a scope decision, not a missing implementation or a
-qualification pass. Several areas have bounded or opt-in slices recorded in
-[feature boundaries](feature-boundaries.md); those slices do not activate the
-full scope below. Deferred areas are reviewed on the cadence and triggers in
+qualification pass. Several areas have opt-in partial implementations recorded
+in [feature boundaries](feature-boundaries.md); those implementations do not
+activate the full scope below. Deferred areas are reviewed on the cadence and triggers in
 [Review cadence and decision rule](#review-cadence-and-decision-rule); a
 trigger starts a recorded review rather than approving the work by itself.
 
@@ -34,7 +33,7 @@ trigger starts a recorded review rather than approving the work by itself.
 | New scheduling abstractions | Existing triggers, connector schedules, deterministic placement, quotas, disk-pressure admission, and advisory capacity history/forecast. | A workload the existing triggers/placement/quotas cannot express, or measured queue/placement evidence plus an accepted design. | Platform-on-call + fleet-on-call + pipeline owner; storage-on-call for capacity. |
 | More orchestration layers | Single job-orchestration boundary, pipeline chains/downstream propagation, explicit replay/backfill, and API/SDK integration. | A composition requirement not expressible by chains/triggers/backfill, with an accepted authority, lifecycle, and idempotency design. | Architecture owner + platform-on-call + pipeline owner; security reviewer if trust changes. |
 | Roadmap and milestone-planning documents | ADRs for durable decisions, boundary/priority records for scope, release tickets for schedules and approvals, archive for dated evidence. | A durable decision needing an ADR or an external handoff artifact that cannot live in the release ticket. | Documentation maintainer + release owner + architecture owner. |
-| Broad multi-tenancy expansion | Trusted private LAN, bounded opt-in `rbac`/sessions/OIDC slice, and workspace/environment ownership scoping; no tenant-isolation claim. | Any failure of the threat model's seven conditions or an explicit multi-team, untrusted-network, or audit-attribution requirement. | Security reviewer/owner + release owner + architecture owner. |
+| Broad multi-tenancy expansion | Trusted private LAN, partial opt-in `rbac`/sessions/OIDC implementation, and workspace/environment ownership scoping; no tenant-isolation claim. | Any failure of the threat model's seven conditions or an explicit multi-team, untrusted-network, or audit-attribution requirement. | Security reviewer/owner + release owner + architecture owner. |
 | Independent execution modes | Existing direct peer, managed pipeline, embedded control-plane/dev, worker participation, and historical modes. | A workflow that cannot use an existing execution role and has an accepted provenance, side-effect, state, and security contract. | Architecture owner + platform-on-call + pipeline owner; security reviewer for trust/secret changes. |
 | Comprehensive dashboard redesign | Embedded read-only console with the dataset page, plus CLI/API/SDK/MCP and TUI as authoritative operator surfaces. | Measured usability/accessibility gap or required browser administration tied to auth-route parity, with a frontend build, test, and asset-trust decision. | Platform-on-call + release owner + documentation maintainer; security reviewer for auth/asset trust. |
 | Large-scale rewrites | Incremental, compatibility-preserving changes, additive schema versions and migrations, targeted extraction, and measured optimization. | Recorded structural bottleneck or security/regulatory requirement that incremental work cannot resolve, plus an accepted migration and qualification plan. | Architecture owner + maintainers + release owner; storage-on-call for state. |
@@ -58,7 +57,8 @@ trigger starts a recorded review rather than approving the work by itself.
   roles. Activating a deferred area requires the owning contract or ADR update,
   state/lifecycle/backup/deep-check coverage where state is added, tests, and
   qualification evidence updated together. Absence of a new decision does not
-  approve a deferred bet, and no bounded slice closes a deferral implicitly.
+  approve a deferred bet, and no partial implementation closes a deferral
+  implicitly.
 - **Owner roles.** Role names follow the
   [owners and approvals table](../operations/operations.md#owners-and-approvals)
   and the [alert runbook](../operations/runbook-alerts.md). Personal names,
@@ -260,7 +260,7 @@ differentiated-access requirement justifies that cost, and partial isolation
 would be worse than the explicit trusted-LAN boundary.
 
 **Current posture and alternatives.** Use the trusted private LAN, keep ports
-private, choose `disabled`, `legacy-basic`, or the bounded `rbac` mode
+private, choose `disabled`, `legacy-basic`, or the opt-in `rbac` mode
 deliberately, scope ownership by workspace/environment, and use the shared
 worker token plus network isolation where configured. See
 [authentication and trust boundary](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional),
@@ -406,12 +406,14 @@ boundary changes.
 ## Relationship to other records and non-claims
 
 - This record is not a support matrix, compatibility matrix, or qualification
-  record. Current capability status stays in the [docs home](../README.md),
-  [feature boundaries](feature-boundaries.md), and the linked contract pages;
-  evidence levels stay in the generated
+  record. Current capability status is authoritative in the
+  [capability support matrix](../reference/capability-support-matrix.md) and
+  [feature boundaries](feature-boundaries.md); evidence levels are
+  authoritative in the generated
   [qualification matrix](../contributing/qualification-matrix.md).
-- Bounded/opt-in slices recorded in [feature boundaries](feature-boundaries.md)
-  and [expansion priorities](expansion-priorities.md) do not close these
+- Opt-in partial implementations recorded in
+  [feature boundaries](feature-boundaries.md) and
+  [expansion priorities](expansion-priorities.md) do not close these
   deferrals or raise a qualification level. The threat model's seven
   conditions and its activation triggers remain in force.
 - No deferral here is a bug report or a promise of future delivery. The

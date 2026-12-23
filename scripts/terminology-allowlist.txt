@@ -5,7 +5,7 @@
 # (excluding comments). Development-history terms are permitted only in the
 # narrow path/term-class cases below, matching the exception rules in section
 # 6.3 of the policy; each row records its rationale, owner, and removal
-# condition. Entries are removed as their owning migration batch lands.
+# condition.
 #
 # Format (tab-separated):
 #   classes<TAB>path_glob<TAB>rationale<TAB>owner<TAB>removal_condition

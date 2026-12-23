@@ -4,14 +4,14 @@ Status: Stable — active documentation convention.
 
 This convention defines how capability documentation in `docs/` states its
 maturity, what readers may rely on at each level, and how labels are reviewed.
-It complements the [docs home](README.md) status legend, the
+It complements the [docs home](README.md), the
 [naming and archive policy](naming-and-archive-policy.md), and the
 [public/private boundary](contributing/public-private-boundary.md).
 
 It applies to user, operator, reference, and contributor documentation that
 describes a capability, contract, procedure, or its evidence. Architecture
 decision records keep their own ADR status vocabulary (`Proposed`,
-`Accepted`, `Superseded`) as shown in the docs home; when an accepted ADR
+`Accepted`, `Superseded`) in the ADR's own status line; when an accepted ADR
 describes a contract, the capability doc that describes current behavior
 carries one of the maturity labels below. Frozen records under
 `docs/audits/archive/` are exempt from adding metadata; they remain
@@ -50,34 +50,9 @@ the boundary explicitly, or split the document.
 | **Stable** | Implemented current behavior, authoritative contract, or active policy for its stated scope. It is the default or recommended path unless the page limits it. | Documented interfaces, flags, schemas, and state follow the applicable compatibility rules in [compatibility.md](reference/compatibility.md) and [json-contracts.md](reference/json-contracts.md). Breaking changes require the repository's normal versioning, deprecation, migration, and documentation-update handling. | Regressions are ordinary bugs. Safe to rely on for automation and operator procedures within the documented scope. Tests and docs should match running behavior. |
 | **Preview** | Implemented but bounded, opt-in, or incomplete relative to a larger design. The page must state the implemented slice, configuration/opt-in gate, and remaining limitations. | The documented slice is a real contract and should remain usable, but it may change as the capability stabilizes. Breaking changes in the slice need an explicit release note, migration guidance where feasible, and updated docs/tests. Deferred parts of the design carry no compatibility promise. | Usable with the documented caveats and opt-in requirements. Not a claim that the full design or qualification ladder is complete. Link the current boundary/design record and the implemented slice. |
 | **Experimental** | Prototype, implementation spike, or bounded harness not presented as a production capability; it may be unwired, partial, or use a test-only backend. | No compatibility or migration guarantee. Behavior, APIs, flags, and state may change or be removed without a deprecation path. | Evaluation and development only. Do not depend on it for production or external automation. Report limitations on the page. |
-| **Design** | Proposal, design record, or decision brief. It describes intended behavior and is not evidence of current runtime behavior. | No compatibility expectation; design text is not a runtime contract. If a bounded implementation slice exists, it has its own `Preview` or `Stable` document. | No runtime support. Use for review and planning. Superseded design records become `Historical` or are archived/deleted under the naming policy. |
+| **Design** | Proposal, design record, or decision brief. It describes intended behavior and is not evidence of current runtime behavior. | No compatibility expectation; design text is not a runtime contract. If an opt-in implementation exists, it has its own `Preview` or `Stable` document. | No runtime support. Use for review and planning. Superseded design records become `Historical` or are archived/deleted under the naming policy. |
 | **Historical** | Dated evidence, point-in-time analysis, audit record, retired capability note, or superseded record retained for provenance. | Not a current contract and not updated to track behavior. Corrections or follow-up evidence are new dated records. | Not supported as current behavior or procedure. Active docs may link it only as clearly labeled historical evidence. Archive placement follows the naming and archive policy. |
 | **Generated** | Mechanically derived from code, a registry, or another source; hand edits are lost on regeneration. | Inherits the compatibility expectations of the contract or source it represents. | Edit the source and regenerate; a source/generated mismatch is a bug. The status line names the source and warns against hand-editing (for example `state-ownership.md` and `qualification-matrix.md`). |
-
-### Mapping from existing docs-home labels
-
-The [docs home](README.md) uses descriptive row labels for navigation. During
-migration to canonical labels, map them as follows; after migration the page
-`Status:` line and the docs-home row should use the same canonical label.
-
-| Existing docs-home label or wording | Canonical label |
-| --- | --- |
-| `Current` | `Stable` |
-| `Current (...)` where the page is the active authority for that procedure, harness, fixture, or policy | `Stable` with a qualifier naming the document type |
-| `Bounded / opt-in`, `Current (bounded)` | `Preview` |
-| `Bounded / implementation spike`, `Bounded / opt-in prototype` | `Experimental` |
-| `Proposed / design`, including a design that notes a bounded slice exists | `Design` (link the implemented slice; do not label the design `Stable`) |
-| `Historical / evidence`, `Historical / analysis`, `Historical / audit inventory` | `Historical` |
-| `Generated` | `Generated` |
-| `Stale / superseded` | Not a maturity label: archive or delete under the naming policy; if retained for traceability, use `Historical` with the superseded relationship stated |
-
-Illustrative classifications (not a relabeling of those pages): `s3-connector.md`
-and `cli-reference.md` are `Stable`; `dataset-replication.md`,
-`shared-object-storage.md`, and `disk-pressure.md` are `Preview`;
-`broker-adapter.md` and `federated-execution-prototype.md` are `Experimental`;
-`producer-disposition-design.md` and `streaming-transfer.md` are `Design`;
-`benchmark-baselines.md` and `persistence-classification.md` are `Historical`;
-`state-ownership.md` and `qualification-matrix.md` are `Generated`.
 
 ## Metadata convention: inline `Status:` line
 
@@ -151,8 +126,8 @@ Review triggers and required updates:
   and the matching docs-home row in the same change. Reviewers verify the label
   against code, tests, and the current boundary/qualification records rather
   than trusting the prose alone.
-- **Promotion:** `Design` to `Preview` requires a documented bounded slice with
-  tests and limits; `Preview` to `Stable` requires the full documented contract
+- **Promotion:** `Design` to `Preview` requires a documented opt-in
+  implementation with tests and limits; `Preview` to `Stable` requires the full documented contract
   to be implemented and tested, with any remaining caveats removed or stated as
   out of scope. Link the evidence (tests, qualification records, or
   [feature boundaries](architecture/feature-boundaries.md)).
@@ -177,11 +152,10 @@ Review triggers and required updates:
 
 ## Use by docs/README and automated checks
 
-- **Docs home:** the [docs home](README.md) status legend is the reader-facing
-  summary of these labels. Every linked capability row uses the canonical label
-  (plus an optional qualifier) matching the page `Status:` line. Design rows
-  must be clearly separated from current behavior, and generated rows should
-  note that the source is authoritative.
+- **Docs home:** the [docs home](README.md) is the primary navigation map;
+  each page's own `Status:` line is authoritative for its maturity. Design
+  pages are separated from current behavior, and generated pages note that
+  their source is authoritative.
 - **Existing gates:** all Markdown remains subject to the terminology guard
   (`scripts/check-terminology.sh`) and the naming/archive rules; changed or
   newly added docs must have resolving relative links. The lifecycle/state
@@ -190,11 +164,10 @@ Review triggers and required updates:
   or personal data per the public/private boundary.
 - **Metadata checks:** an automated check can locate the inline `Status:` line
   with the pattern above, reject missing/unknown/duplicate labels on capability
-  docs, require a named source for `Generated`, verify that docs-home rows
-  match page labels, and flag `Design` pages cited as current authority. The
-  archive is exempt. Until a full-tree metadata check is wired into CI, use
-  this convention in review and keep checks additive so un-migrated legacy
-  status lines do not turn existing docs into failures.
+  docs, require a named source for `Generated`, and flag `Design` pages cited
+  as current authority. The archive is exempt. Until a full-tree metadata
+  check is wired into CI, use this convention in review and keep checks
+  additive so legacy status lines do not turn existing docs into failures.
 
 ## Related documents
 

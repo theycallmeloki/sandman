@@ -1,20 +1,20 @@
 # Feature boundaries: identity, security, replication, federation, and capacity
 
 Status: Stable — current implemented-versus-deferred boundary record for
-identity, security, replication, federation, and capacity (documentation only;
-no runtime, schema, API, state, qualification-level, or milestone changes in
-this refresh). Date:
-2026-12-22. Evidence baseline: repository tree at commit `1923bd2` (merged by
-`add829c`) plus the checked-in qualification, reference-application, ranking,
-and operations benchmark evidence cited below.
+identity, security, replication, federation, and capacity. Date: 2026-12-22.
 
-This record consolidates what is **implemented today** against the proposed
-expansion designs, including the bounded slices that have landed since the original
-design record. It does not implement a deferred item, promote a qualification
-level, close a deferred full-qualification claim, or replace the
-[threat model](../concepts/sandman-threat-model.md), the
-[expansion priorities](expansion-priorities.md#decision-summary), or any ADR.
-Proposal intake and review follow the
+This document records the **supported behavior, enforcement boundaries, and
+remaining limits** for identity, security, replication, federation, and
+capacity. Implemented surfaces described here are opt-in or bounded unless
+stated otherwise; per-feature maturity, supported environments, and
+compatibility claims are authoritative in the
+[capability support matrix](../reference/capability-support-matrix.md), and
+qualification levels are authoritative in the
+[qualification matrix](../contributing/qualification-matrix.md#summary).
+
+Design rationale remains in the [threat model](../concepts/sandman-threat-model.md),
+the [expansion priorities](expansion-priorities.md#decision-summary), and the
+referenced ADRs. Proposal intake and review follow the
 [product proposal guardrails](../contributing/product-guardrails.md).
 
 Related: [threat model](../concepts/sandman-threat-model.md),
@@ -49,7 +49,7 @@ Related: [threat model](../concepts/sandman-threat-model.md),
 | Approvals and risk gates | Same-repository branch-CAS promotion/rollback with validation policy, quality/quarantine gates, expected-head/plan pins, idempotency, immutable audit manifest, bounded audited override, and rollback evidence checks; deterministic fail-closed risk gates over frozen plan evidence (`block`/`require-stage`/`advisory`); durable multi-stage approval requests/decisions/consumption under `approvals/` (schema v1), policy under destination `policies.promotion`, API/CLI, approval events, atomic promotion consumption, and `approvals_require_identity` when no actor is present. | Wiring RBAC session/token principals into approval actor resolution (current production actor path is the legacy Basic compatibility principal, which cannot satisfy distinct requester/approver stages); complete route/service permission enforcement; break-glass and other open design questions; external security qualification; cross-repository, cross-environment, or cross-daemon approvals. Full production approval/isolation claims remain deferred. |
 | Shared object storage | Authoritative local CAS, verified control-plane streaming, optional verified worker cache (disabled by default, 1 GiB default cap), locality scheduling v1 and opt-in v2/v3 (modeled transfer cost, `control_plane_stream` fallback, `worker_direct_read_unsupported`); source-only object-store connectors; opt-in **filesystem** shared mirror backend (`objectstore/` config + resumable migration journal, metadata family v1, bounded migrate/verify/rollback via API/CLI, verified atomic no-clobber publish, read-only backend view, test-only bounded memory backend); local CAS remains sole authority. | Worker direct read path; worker-to-worker digest reads/peer listener; capability-negotiated shared read transports; live cloud/S3/GCS/Azure mirror drivers; shared-store mirror or peer transport credentials; mirror as authority/backup; all [ADR 0014](../adr/0014-transfer-and-locality-decision.md#decision-gate-summary) decision gates for a shared read path. |
 | Cross-installation replication | Single control plane; same-repository promotion CAS only; single-installation backup/restore; single-daemon event bus; static `peers` worker-attachment file; **bounded selected pull replication path** under `replication/` (per-installation Ed25519 identity, out-of-band pinned peers, scoped read-only source grants with token hashes only, signed immutable manifests, origin-qualified replica revisions/refs/evidence/tombstones, incremental resume, provenance sidecars and explicit local materialization, conflict/divergence/rewind/tombstone reporting, bounded quotas, recovery journals, local events, HTTP API/CLI, TLS leaf verification with pinned-cert/system-ca or loopback HTTP, SSRF/redirect refusal) under [`dataset-replication.md`](../guides/dataset-replication.md). | Full design production activation/qualification; per-principal replication authorization; key rotation overlap chains and revocation propagation; destination request signing/mTLS; object-store or offline bundle transport; multi-hop trust delegation; automatic source-assessment trust; automatic tombstone purge; cross-workspace principal enforcement; live WAN/outage/split-brain qualification. |
-| Federated execution | Workers attach to one control plane; deterministic placement, leases, drain, capabilities, optional shared worker token; remote dispatch over plaintext HTTP to worker `/exec`; secret file mounts remain control-plane-local; secret env bindings currently travel in `execRequest.Env`. Bounded opt-in **in-process prototype** in `internal/federation` (fake peers only) with a read-only `GET /api/v1/federation/status` / CLI status surface. | Live federation: network listeners/endpoints, durable enrollments/grants/offers/leases/quotas/audit state, mTLS/authenticated transport, live enrollment/trust tiers, grants/offers, federation hard gates in real placement, fenced remote leases, default-deny remote secret delivery, multi-host/live-cluster and adversarial qualification. Prototype is memory-only and does not satisfy the activation triggers. |
+| Federated execution | Workers attach to one control plane; deterministic placement, leases, drain, capabilities, optional shared worker token; remote dispatch over plaintext HTTP to worker `/exec`; secret file mounts remain control-plane-local; secret env bindings currently travel in `execRequest.Env`. Opt-in **in-process prototype** in `internal/federation` (fake peers only) with a read-only `GET /api/v1/federation/status` / CLI status surface. | Live federation: network listeners/endpoints, durable enrollments/grants/offers/leases/quotas/audit state, mTLS/authenticated transport, live enrollment/trust tiers, grants/offers, federation hard gates in real placement, fenced remote leases, default-deny remote secret delivery, multi-host/live-cluster and adversarial qualification. Prototype is memory-only and does not satisfy the activation triggers. |
 | Capacity management | Pure point-in-time `capacity report`; opt-in bounded capacity observability under `capacity/` (strict v1 config disabled by default, bounded JSONL history segments, collector status, manual/scheduled sampling, history/config APIs/CLI, deterministic forecast projections and bounded diagnosis with explicit missing/stale/unknown states); quotas/admission, disk-pressure state machine, placement explain, worker/cache/GPU inventory; opt-in `placement-policy-v2` predictive headroom (requires history) and `placement-policy-v3` locality cost model (requires locality; modeled/`observed: false`, fail-closed object-store hint). | Autoscaling/provisioning; forecast-driven automatic admission pause/preemption/reclaim changes; multi-cluster/federated capacity; external metrics/TSDB; kernel-level worker disk/kernel/link telemetry; cost/energy optimizers; per-principal/tenant capacity authorization; capacity-history/forecast operator baseline and higher qualification. |
 
 ## Current trust boundaries
@@ -64,9 +64,9 @@ configuration, worker cache, capacity history, object-store mirror, replication
 links), and none of them activates a deferred trust boundary or qualifies a
 multi-host deployment.
 
-| Boundary | What crosses | Current control in this tree | Residual / non-claim |
+| Boundary | What crosses | Current control | Residual / non-claim |
 | --- | --- | --- | --- |
-| Operator/browser/CLI → daemon HTTP API, MCP, dashboard | Requests, credentials, cookies/session tokens, job/repo data | Auth mode `disabled` (trusted-LAN default), `legacy-basic` (one global Basic credential), or `rbac` (provider/session/service tokens/Basic with constant-time checks; deny-by-default route authorization where wired; 401/403/404; cookie sessions require per-session CSRF plus strict same-origin checks; conflicting credential schemes rejected) ([identity.go](../../identity.go), [auth.go](../../auth.go), [api.go](../../api.go), [api_identity.go](../../api_identity.go)). | **Partial route authorization inventory**: many non-identity route families authenticate without resource authorization, so `rbac` is a bounded slice, not a complete isolation boundary ([authentication](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)). No daemon-native TLS: credentials, cookies, and payloads are readable on-path unless external TLS termination exists; non-loopback plain-HTTP cookie login is refused (`session_cookie_requires_tls`). Legacy-basic maps to one compatibility principal; no trusted-proxy header auth, HSTS, dashboard login UI, or durable sessions. |
+| Operator/browser/CLI → daemon HTTP API, MCP, dashboard | Requests, credentials, cookies/session tokens, job/repo data | Auth mode `disabled` (trusted-LAN default), `legacy-basic` (one global Basic credential), or `rbac` (provider/session/service tokens/Basic with constant-time checks; deny-by-default route authorization where wired; 401/403/404; cookie sessions require per-session CSRF plus strict same-origin checks; conflicting credential schemes rejected) ([identity.go](../../identity.go), [auth.go](../../auth.go), [api.go](../../api.go), [api_identity.go](../../api_identity.go)). | **Partial route authorization inventory**: many non-identity route families authenticate without resource authorization, so `rbac` is a partial opt-in implementation, not a complete isolation boundary ([authentication](../operations/authentication.md#authentication-modes-and-project-scoped-roles-optional)). No daemon-native TLS: credentials, cookies, and payloads are readable on-path unless external TLS termination exists; non-loopback plain-HTTP cookie login is refused (`session_cookie_requires_tls`). Legacy-basic maps to one compatibility principal; no trusted-proxy header auth, HSTS, dashboard login UI, or durable sessions. |
 | Non-HTTP text protocol on 4242 | Fleet commands (`HELLO`/`STATS`/`RUN`) | Routed outside the HTTP handler/auth middleware; relies on the peer-only host firewall ([deploy/ops/README.md](../../deploy/ops/README.md)). | Outside all auth modes and the worker token; no TLS; a LAN peer can still speak the protocol. |
 | Worker → daemon (`/api/v1/hosts`, `/hosts/cache`, `/objects/{sha}`, heartbeats) | Worker join/cache report/input downloads | HTTP auth when configured, plus optional shared `SANDMAN_WORKER_TOKEN` gate on host registration, cache report, and object download ([workertoken.go](../../workertoken.go), [cache_report.go](../../cache_report.go), [api_stream_download.go](../../api_stream_download.go)). In `rbac`, operator service/session tokens are not accepted on worker join/registration routes; worker routes use the separate shared token boundary. | One shared fleet secret, not per-worker identity; default off; a worker is not a workspace principal; no TLS. |
 | Daemon → worker (`POST /exec`, `/service` on 9595) | Job payloads, input files, env, logs | Worker `/exec` requires the optional shared worker token; the worker port multiplexes HTTP and the text protocol; calls are plaintext HTTP ([worker.go](../../worker.go)). | No caller authentication when the token is unset; no TLS/mTLS/per-worker identity; worker `/service` has no token check; secret **env** bindings travel in `execRequest.Env` in cleartext; secret **file** mounts stay control-plane-local. |
@@ -187,7 +187,7 @@ multi-host deployment.
 - The expansion ranking keeps identity/project-scoped access as the first deferred prerequisite
   for complete approvals, replication, and federation enforcement
   ([ranking §2](expansion-priorities.md#2-deferred-identity--project-scoped-access)).
-  The bounded `rbac`/session/OIDC slice does not convert the ranking's full
+  The partial `rbac`/session/OIDC implementation does not convert the ranking's full
   deferral into a production multi-tenant claim.
 
 **Boundary and non-claims.** Authorization is still **not** physical
@@ -722,8 +722,8 @@ policy, state growth/write amplification (bounded by config/segment limits),
 and missing/failing history or telemetry surfaces being mistaken for healthy
 values (mitigated by explicit unknown/gap handling and design constraints).
 
-**Activation trigger and owners.** The bounded capacity slice is implemented
-only as the selected single-control-plane scope; before any higher
+**Activation trigger and owners.** The opt-in capacity implementation covers
+only the selected single-control-plane scope; before any higher
 qualification claim, record an operator baseline and clean-runner/multi-host
 caveat, and keep admission/quota/lease authority unchanged. Autoscaling,
 forecast-driven admission changes, capacity federation, and external metrics
@@ -736,39 +736,39 @@ requirements; approval per the capacity/quota/disk row in
 
 ## Qualification and single-host limits
 
-These limits constrain every claim in this document and in the expansion designs:
+Per-feature levels, evidence, and gaps are authoritative in the
+[qualification matrix](../contributing/qualification-matrix.md#summary),
+[qualification-registry.json](../qualification-registry.json), and
+[qualification-evidence.md](../contributing/qualification-evidence.md#explicit-limitations);
+see also [qualification-levels.md](../contributing/qualification-levels.md).
+No bounded implementation or design record in this document becomes a
+qualified feature or raises a level.
 
-- [qualification-matrix.md](../contributing/qualification-matrix.md#summary): 23 features
-  registered, all with executable evidence, but only 5 at L5 and **0 at L6**;
-  highest observed level L5. No bounded implementation or design record
-  becomes a qualified feature or raises a level.
-- `auth-security-secrets` is **L3**, with no independent security
-  audit/fuzz/adversarial qualification and L4–L6 gaps
-  ([qualification-levels.md](../contributing/qualification-levels.md),
-  [qualification-evidence.md](../contributing/qualification-evidence.md#explicit-limitations)).
-  The bounded RBAC/OIDC/session slice does not raise it; live IdP tests and
-  adversarial/redaction/rotation qualification remain gaps.
-- `worker-fleet-placement-draining` is **L4**; the live `worker-1` node
-  qualification remains deferred and there is no live-cluster or clean-env
-  fleet baseline (stub rollout/rollback only).
-- `streaming-transfer-service-spout` is **L4**; full 50 GiB / 8 GiB cgroup
-  worker-streaming qualification is unrun, as are the full 100 GiB object and
-  1M small-file transfer runs. Recorded transfer evidence is bounded
-  single-host loopback smoke and fault fixtures.
-- `quotas-notifications` is L4; L5/L6 gaps remain. The five L5 features
-  (`dataset-promotion`, `local-project-workflows`, `backup-restore`,
-  `recovery-transactions`, `observability-diagnostics`) are bounded to
-  recorded clean-environment workflows (six workflows / 15 commands,
-  three-sample process-backend loopback artifacts) with explicit
-  manual/stopwatch limits; Docker quickstart, dashboard, live
-  restore/off-host copy, live crash/restart, and rollback remain
-  manual/unrun.
+These limits constrain every claim in this document and in the expansion
+designs:
+
+- **Independent security qualification:** no independent security
+  audit/fuzz/adversarial qualification is recorded for auth/security/secrets,
+  and live IdP tests and adversarial/redaction/rotation qualification remain
+  gaps.
+- **Fleet qualification:** the live worker-node qualification, a live-cluster
+  baseline, and a clean-environment fleet baseline remain unrun; rollout and
+  rollback are deterministic stub-cluster drills only.
+- **Transfer scale:** full 50 GiB / 8 GiB cgroup worker-streaming
+  qualification is unrun, as are the full 100 GiB object and 1M small-file
+  transfer runs. Recorded transfer evidence is bounded single-host loopback
+  smoke and fault fixtures.
+- **Operator workflow limits:** the highest recorded operator-level workflows
+  are bounded to clean-environment workflows (six workflows / 15 commands,
+  three-sample process-backend loopback artifacts) with explicit manual/
+  stopwatch limits; Docker quickstart, dashboard, live restore/off-host copy,
+  live crash/restart, and rollback remain manual/unrun.
 - **Single host only:** all daemon/CLI, worker, and "distributed" evidence
   used loopback listeners and temporary state on one host; multi-machine
   evidence is multi-process/mixed-version fleet behavior and deterministic
   stub-cluster drills—not a second physical host or live Kubernetes
   ([explicit limitations](../contributing/qualification-evidence.md#explicit-limitations)).
-  The new identity, approvals, objectstore, replication, federation prototype,
+  The identity, approvals, objectstore, replication, federation prototype,
   and capacity history tests are deterministic in-process/loopback tests, not
   live multi-user/multi-host/WAN/cloud qualification.
 - The 72-hour/288-cycle multi-day sustained campaign is unrun; bounded
@@ -782,7 +782,7 @@ These limits constrain every claim in this document and in the expansion designs
 
 ## Explicit non-claims
 
-- The bounded `rbac`/session/OIDC slice does **not** establish complete route
+- The partial `rbac`/session/OIDC implementation does **not** establish complete route
   authorization, physical multi-tenant isolation, live IdP interoperability,
   daemon TLS, trusted-proxy header auth, dashboard login UI, durable sessions,
   per-worker identity/mTLS, or a qualified security boundary. In complete
@@ -795,10 +795,10 @@ These limits constrain every claim in this document and in the expansion designs
   readable on-path. Principal audit attribution exists where wired, but audit
   is best-effort and does not replace RBAC or prevent host-root tampering.
 - No production-ready principal-bound approval workflow claim: risk gates and
-  durable approvals are implemented as a bounded slice, but approval actor
-  resolution is not fully wired to RBAC session/token principals, partial
-  route authorization remains, and distinct-principal approvals must not be
-  claimed usable/qualified until that integration and qualification land.
+  durable approvals are implemented, but approval actor resolution is not
+  wired to RBAC session/token principals and partial route authorization
+  remains. Distinct-principal approvals are unusable until that integration,
+  and unqualified until that qualification, is recorded.
   `override.actor` is self-declared text, never an authenticated approver.
 - No worker direct read of shared object storage, worker-to-worker peer
   serving, capability-negotiated read transport, live cloud mirror driver, or
@@ -844,7 +844,7 @@ These limits constrain every claim in this document and in the expansion designs
 | Shared object storage | For any shared **read** path, all ADR 0014 gates: measured multi-host bottleneck, qualified full-scale transfer, accepted operational/security review (read credentials, GC read leases, outage fallback, new transport boundary); worker-to-worker also needs per-worker identity/mTLS and measured warm-cache overlap. For the implemented mirror backend/migration: operator baseline/verification and dedicated filesystem-root semantics. | Keep local CAS sole authority and mirror out of state/backup; qualification runner/multi-host or WAN measurement; capability negotiation and default-off opt-in for read paths; read-only credential/mount/redaction policy; GC lease/fallback semantics; firewall rules for any new listener; updated threat model/state inventory. | Platform-on-call + fleet-on-call + storage-on-call + security reviewer. |
 | Cross-installation replication | Real multi-installation/multi-cluster deployment after identity/RBAC and an authenticated transport/trust model exist, with business requirements for conflict/ordering/retention/failure semantics. | Full activation of the design beyond the bounded pull path: per-principal replication authorization, key rotation/revocation propagation, request signing/mTLS, conflict/idempotency contracts, retention/legal hold, outage/split-brain tests, backup/restore drill, security review, WAN/scale qualification. | Release owner + architecture owner + data owner + security reviewer. |
 | Federated execution | Multi-cluster/untrusted-worker trigger, successful multi-host/live-cluster qualification, accepted identity/worker-auth and cross-daemon scheduling contract. | Live per-installation/per-worker identity, mTLS/trust tiers, grants/offers, federation hard gates in real placement, durable leased/fenced dispatch and reconciliation, default-deny remote secrets, data-class limits, threat-model/state/audit updates, live multi-host and adversarial qualification (the in-process prototype is not a prerequisite substitute). | Platform-on-call + fleet-on-call + security reviewer. |
-| Capacity management | Higher qualification/operator baseline for the implemented bounded capacity slice; autoscaling/federation/external metrics/forecast-driven admission each need a separate design, safety case, and trigger. | Operator baseline and clean-runner/multi-host caveat; bounded sampling/retention already implemented; deterministic missing/unknown/stale tests; keep history advisory and v2/v3 fail-closed; no change to admission/lease/quota authority. | Platform-on-call + storage-on-call; data owner + pipeline owner for workload requirements. |
+| Capacity management | Higher qualification/operator baseline for the opt-in capacity implementation; autoscaling/federation/external metrics/forecast-driven admission each need a separate design, safety case, and trigger. | Operator baseline and clean-runner/multi-host caveat; bounded sampling/retention already implemented; deterministic missing/unknown/stale tests; keep history advisory and v2/v3 fail-closed; no change to admission/lease/quota authority. | Platform-on-call + storage-on-call; data owner + pipeline owner for workload requirements. |
 
 This record is re-evaluated when new checked-in evidence satisfies an
 activation trigger, or when the threat model, ADR 0013 §6, ADR 0014,

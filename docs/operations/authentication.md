@@ -1,7 +1,7 @@
 # Authentication and trust boundary
 
 Status: Stable — current authentication and trust-boundary contract; the opt-in
-`rbac`, session, and OIDC layer is a bounded implementation slice with partial
+`rbac`, session, and OIDC layer is a partial implementation with partial
 route authorization and the explicit gaps documented below.
 
 Sandman is built for a single team on a private network. The Sandman daemon
@@ -15,7 +15,7 @@ Optional layers:
 
 - **HTTP Basic Auth** gates the Sandman daemon's HTTP surface: the JSON API,
   MCP transport, and Sandman Console.
-- **Authentication modes** allow an opt-in bounded `rbac` slice with local
+- **Authentication modes** allow an opt-in `rbac` implementation with local
   principals, service accounts, tokens, scoped role bindings, in-memory
   sessions, OIDC providers, invitations, and audit.
 - **`SANDMAN_WORKER_TOKEN`** is a shared secret for worker registration

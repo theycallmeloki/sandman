@@ -20,16 +20,16 @@ the [qualification matrix](../contributing/qualification-matrix.md#summary).
 
 | Scenario | Recommendation today | Network and trust assumption | Qualification status |
 | --- | --- | --- | --- |
-| Single-machine / local-first | **Recommended default.** Use `sandman dev` or a loopback daemon on one host. | One host, loopback where possible, operator-owned state directory and Docker socket. | Core workflows and local-project workflows are implemented; local-project workflows are L5 with manual/stopwatch limits, and no feature is L6. |
-| Trusted-LAN control plane | **Recommended for one team sharing a control plane.** One daemon on a private LAN with operator clients. | Private LAN or an L2 segment you control; peer-only firewall on 4242; no internet or untrusted-LAN exposure. | Implemented and documented as a trusted-LAN boundary; authentication/security evidence is L3 with no independent security audit/qualification. |
-| Bounded worker fleet | **Supported within documented limits, not a multi-host qualification claim.** One control plane plus a small number of trusted workers you operate. | Same trusted private LAN; 4242 restricted to operator/worker CIDRs and 9595 restricted to the control-plane host on every worker node. | Worker fleet placement/draining is L4; transfer is L4; multi-host evidence is loopback/multi-process/stub-cluster, not a live second host or live Kubernetes cluster. |
-| Untrusted networks, broad multi-tenancy, federation/cloud/WAN | **Not yet qualified. Do not deploy for production data or isolation claims.** | Fails the threat model's deferral conditions or activation triggers. | Identity/RBAC is a bounded `Preview` slice; federation is design plus an in-memory `Experimental` prototype; replication and shared object storage are bounded `Preview` paths. |
+| Single-machine / local-first | **Recommended default.** Use `sandman dev` or a loopback daemon on one host. | One host, loopback where possible, operator-owned state directory and Docker socket. | Core and local-project workflows are implemented; per-capability levels are in the [qualification matrix](../contributing/qualification-matrix.md#summary), with manual/stopwatch limits on L5 workflows. |
+| Trusted-LAN control plane | **Recommended for one team sharing a control plane.** One daemon on a private LAN with operator clients. | Private LAN or an L2 segment you control; peer-only firewall on 4242; no internet or untrusted-LAN exposure. | Implemented and documented as a trusted-LAN boundary; auth/security/secrets has no independent security audit/qualification. |
+| Bounded worker fleet | **Supported within documented limits, not a multi-host qualification claim.** One control plane plus a small number of trusted workers you operate. | Same trusted private LAN; 4242 restricted to operator/worker CIDRs and 9595 restricted to the control-plane host on every worker node. | Per-capability levels are in the [qualification matrix](../contributing/qualification-matrix.md#summary); multi-host evidence is loopback/multi-process/stub-cluster, not a live second host or live Kubernetes cluster. |
+| Untrusted networks, broad multi-tenancy, federation/cloud/WAN | **Not yet qualified. Do not deploy for production data or isolation claims.** | Fails the threat model's deferral conditions or activation triggers. | Identity/RBAC is a partial `Preview` feature; federation is design plus an in-memory `Experimental` prototype; replication and shared object storage are `Preview` paths. |
 
 “Supported” here means implemented with a current contract under the
-documented scope. It does not mean release-qualified: the repository currently
-records **0 features at L6** and only five at L5
-([qualification levels](../contributing/qualification-levels.md),
-[explicit limitations](../contributing/qualification-evidence.md#explicit-limitations)).
+documented scope. It does not mean release-qualified: current per-feature
+levels and gaps are authoritative in the
+[qualification matrix](../contributing/qualification-matrix.md#summary) and
+[qualification evidence](../contributing/qualification-evidence.md#explicit-limitations).
 All daemon, worker, and “distributed” evidence currently uses loopback
 listeners on one host, multi-process/mixed-version behavior, or deterministic
 stub-cluster drills.
@@ -121,7 +121,7 @@ backup scheduling on a private network the team controls. See the
   - `legacy-basic` is one global HTTP Basic credential mapped to the
     compatibility operator principal; it is defence against accidental access,
     not transport security.
-  - `rbac` is an opt-in, bounded slice with local principals, service
+  - `rbac` is an opt-in, partial implementation with local principals, service
     accounts, hashed tokens, scoped roles, in-memory sessions, optional OIDC,
     invitations, and audit. It is **not complete route authorization** and
     must not be presented as full RBAC or tenant isolation. See
@@ -228,17 +228,19 @@ worker input cache; source-only connector ingestion. See
 
 **Limits and residuals.**
 
-- Worker fleet placement/draining is L4, streaming transfer is L4, and
-  compatibility/mixed-version behavior is L4. The live `worker-1` node
-  qualification remains deferred; there is no live-cluster or clean-environment
-  fleet baseline, and all recorded “distributed” evidence is single-host
-  loopback/multi-process or deterministic stub-cluster drills
-  ([qualification matrix](../contributing/qualification-matrix.md#summary)).
+- Worker fleet placement/draining, streaming transfer, and
+  compatibility/mixed-version behavior have bounded recorded evidence; their
+  per-capability levels are in the
+  [qualification matrix](../contributing/qualification-matrix.md#summary).
+  The live `worker-1` node qualification remains deferred; there is no
+  live-cluster or clean-environment fleet baseline, and all recorded
+  “distributed” evidence is single-host loopback/multi-process or
+  deterministic stub-cluster drills.
 - Full 100 GiB object, 1M small-file, and 50 GiB / 8 GiB cgroup transfer
   qualification runs are unrun. The default 1 GiB worker cache cannot hold a
   50 GiB input, and fleet cache hit rate/relay bottleneck is unmeasured.
 - Placement policy v2/v3, capacity history/forecast, disk pressure, and shared
-  object storage are bounded `Preview` slices. Predictive/locality signals are
+  object storage are `Preview` features. Predictive/locality signals are
   advisory/modeled and fail closed in strict mode; the runtime reports
   `worker_direct_read_unsupported`, so shared-store hints do not change
   transfer authority.
@@ -272,7 +274,7 @@ qualification work
 Sandman is positioned for one producing team. Workspaces and environments are
 ownership/configuration scopes; they do not provide tenant-isolated storage,
 backup, retention, capacity, network, worker, or audit boundaries. `rbac` is a
-bounded `Preview` slice with partial route authorization; workspace scope is
+partial `Preview` feature with partial route authorization; workspace scope is
 not authorization on many route families, approvals currently resolve their
 actor through the legacy Basic compatibility principal rather than fully wired
 RBAC session/token principals, and everything runs in one daemon process with
@@ -302,7 +304,7 @@ requires the deferred identity/RBAC/tenancy work before production data
   is not a general multi-cluster control plane
   ([dataset replication](../guides/dataset-replication.md#what-is-implemented),
   [replication boundary](../architecture/feature-boundaries.md#cross-installation-replication)).
-- **Shared object storage is a filesystem mirror only in this tree.** The
+- **Shared object storage is a filesystem mirror only.** The
   opt-in backend is daemon-written, filesystem-backed, and derived; local CAS
   remains sole authority. There are no live cloud/S3/GCS/Azure mirror drivers,
   worker direct reads, worker-to-worker reads, or peer listeners; locality
@@ -326,13 +328,13 @@ to distinguish implemented capability from maturity:
 
 | Capability area | Documented status today | Deployment implication |
 | --- | --- | --- |
-| Core content store, pipelines, promotion, backup/restore, recovery, quotas, worker placement, streaming transfer, and secret handling | `Stable` with documented limits (see the matrix for per-capability conditions) | Safe to rely on within the trusted-LAN and single-control-plane scope; not all capabilities are L5, and none is L6. |
-| Identity/RBAC/sessions/OIDC, deployment approvals, capacity planning, disk pressure, shared object storage, dataset replication, placement v2/v3 | `Preview` bounded/opt-in slices | Usable with documented caveats only; each page states its implemented slice and remaining gaps. Do not treat the slice as complete isolation, live cloud storage, or WAN replication. |
+| Core content store, pipelines, promotion, backup/restore, recovery, quotas, worker placement, streaming transfer, and secret handling | `Stable` with documented limits (see the matrix for per-capability conditions) | Safe to rely on within the trusted-LAN and single-control-plane scope; per-capability levels are in the qualification matrix. |
+| Identity/RBAC/sessions/OIDC, deployment approvals, capacity planning, disk pressure, shared object storage, dataset replication, placement v2/v3 | `Preview` opt-in implementations | Usable with documented caveats only; each page states its implemented scope and remaining gaps. Do not treat the implementation as complete isolation, live cloud storage, or WAN replication. |
 | Federated execution prototype, broker adapter | `Experimental` | Evaluation/development only; no production or compatibility guarantee. |
 | Federated execution design, replication design, shared storage design, approvals design, capacity design, other proposed designs | `Design` | No runtime support; review/planning only. |
 
-“Stable” capability maturity, “Preview” slices, and qualification levels are
-different axes. The feature boundary record is the consolidated
+“Stable” capability maturity, “Preview” implementations, and qualification
+levels are different axes. The feature boundary record is the consolidated
 implemented-versus-deferred map; the
 [explicit non-claims](../architecture/feature-boundaries.md#explicit-non-claims)
 and [qualification limitations](../contributing/qualification-evidence.md#explicit-limitations)
@@ -361,7 +363,7 @@ qualification work if any of these becomes true
 Until then, the security boundary is the set of peer CIDRs, the private
 network, and the operational discipline in the
 [host operations runbook](../../deploy/ops/README.md) and the threat model —
-not an optional Basic Auth password, not the bounded `rbac` slice, and not the
+not an optional Basic Auth password, not the opt-in `rbac` implementation, and not the
 non-root service unit alone.
 
 ## Related documents

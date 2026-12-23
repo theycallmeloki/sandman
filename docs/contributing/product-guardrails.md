@@ -74,7 +74,7 @@ a documentation, test, or operability improvement.
   reset/GC, and deep-check coverage together with tests.
 - Prefer default-off or opt-in, additive, compatibility-preserving delivery.
   State the remaining limitations and gaps explicitly rather than presenting
-  a bounded slice as the full design.
+  a partial opt-in implementation as the full design.
 
 ## Decision checklist
 
@@ -151,8 +151,8 @@ narrows the proposal or routes it to the owning record instead.
   changes. Identity, multi-tenancy, shared storage, replication, and
   federation each have additional gates in
   [expansion priorities](../architecture/expansion-priorities.md) and
-  [scope deferrals](../architecture/scope-deferrals.md); a bounded
-  implementation slice does not satisfy those gates.
+  [scope deferrals](../architecture/scope-deferrals.md); a partial
+  implementation does not satisfy those gates.
 - **Separate current rules from history.** A durable choice goes to an ADR, a
   current guarantee to its active contract page, and point-in-time evidence to
   the frozen engineering archive. Do not preserve a current rule only in a
@@ -169,7 +169,7 @@ narrows the proposal or routes it to the owning record instead.
 | Record that a deferral trigger fired, convene the listed owners, and update the boundary record, ADR, state lifecycle, and qualification evidence together. | Accept as a recorded review | A trigger starts review; the review decision and required contract changes precede implementation. |
 | Ship a bounded, default-off or opt-in slice inside an existing deferral when owners accept it and the active contract, tests, state ownership, and limits are updated. | Accept only with review | The slice must preserve the full deferral, cannot close it implicitly, and must state its limitations. |
 | Create a new roadmap, milestone-planning, sprint, or numbered audit/review document in active docs or the archive. | Reject | [Scope deferral 4](../architecture/scope-deferrals.md#4-roadmap-and-milestone-planning-documents) and the [documentation history policy](documentation-history-policy.md) route durable decisions to ADRs, schedules to release tickets, and dated evidence to the archive. |
-| Claim complete identity, RBAC, TLS, or tenant isolation because a bounded opt-in slice exists, without a threat-model trigger. | Reject | Broad multi-tenancy remains deferred; bounded slices do not close deferrals or establish tenant isolation. |
+| Claim complete identity, RBAC, TLS, or tenant isolation because a partial opt-in implementation exists, without a threat-model trigger. | Reject | Broad multi-tenancy remains deferred; partial implementations do not close deferrals or establish tenant isolation. |
 | Add worker direct-read or worker-to-worker shared object transfer without the ADR 0014 gates and full-scale transfer evidence. | Reject | [ADR 0014](../adr/0014-transfer-and-locality-decision.md) requires a measured multi-host bottleneck, qualified full-scale evidence, and security/operational review. |
 | Add an external scheduler, autoscaler, workflow engine, or DAG coordinator without a concrete workload and accepted single-authority lifecycle design. | Reject or narrow to existing triggers/placement/quotas/chains | The product positioning excludes preemption, autoscaling, and a cross-pipeline resource broker; a new abstraction would duplicate settlement and placement authority. |
 | Replace the embedded read-only console with a frontend SPA or full browser administration surface without a measured usability/accessibility gap and accepted build/asset-trust design. | Reject or narrow to bounded API/console fixes | The CLI/API/SDK/MCP surfaces are authoritative; a redesign adds frontend, supply-chain, accessibility, and qualification cost. |
@@ -191,7 +191,7 @@ narrows the proposal or routes it to the owning record instead.
    trigger fires or a listed contract, boundary, or registry changes.
 3. Gather current-tree evidence for the trigger and request a recorded review
    from the owner roles listed for that deferral. The review may decline the
-   proposal, authorize a bounded slice, or identify full-activation
+   proposal, authorize a partial opt-in implementation, or identify full-activation
    prerequisites. An activation trigger starts review; it does not approve the
    work by itself.
 4. Record the decision and update the owning contract/ADR, boundary record,
@@ -240,8 +240,8 @@ boundary, or documentation default remains in force.
 - **Scope and priority records.** [Scope deferrals](../architecture/scope-deferrals.md)
   defines what is deliberately not built, the current alternatives, activation
   triggers, and cadence. [Expansion priorities](../architecture/expansion-priorities.md)
-  records the evidence-based ranking and the rule that bounded slices do not
-  close deferrals. [Feature boundaries](../architecture/feature-boundaries.md)
+  records the evidence-based ranking and the rule that partial implementations
+  do not close deferrals. [Feature boundaries](../architecture/feature-boundaries.md)
   is the implemented-versus-deferred map. Update those records and their
   contracts together; do not create a competing roadmap.
 - **Documentation history and archive policy.** Active documentation states

@@ -254,7 +254,7 @@ transfer-path plan instead of the single uncached-bytes estimate.
   (fresh/stale link rate and cache report), measured vs configured labels,
   and an optional object-store hint. The shipped daemon reports a configured
   mirror as unavailable (`worker_direct_read_unsupported`) because no worker
-  direct-read transport exists in this tree; the hint is advisory and
+  direct-read transport exists; the hint is advisory and
   fail-closed, never a claim that a path is implemented.
 - Request-level measured hints (`host_zone`/`preferred_zone` with `measured`
   source and timestamp) are fresh only within `metricsTTL` (60 s default);

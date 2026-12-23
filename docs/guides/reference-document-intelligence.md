@@ -706,7 +706,7 @@ CI runs the reference as a bounded, deterministic integration workflow
 release qualification. It never skips required stages silently; missing
 required runtime capability fails with a named diagnostic.
 
-Implemented wiring in this tree: the checked-in reference assets live under
+Implemented wiring: the checked-in reference assets live under
 `examples/document-intelligence/`. The workflow runs on push to `main`, pull
 requests, and manual dispatch, pins Go from `go.mod` and Python 3.12, and
 executes `scripts/document-intelligence-reference-test.sh` via the Make target
@@ -779,9 +779,9 @@ unclaimed):
    artifacts include sanitized stage outcome JSON, job/quality/promotion
    IDs, and tree digests (no secrets, no host paths).
 
-## 10. Implementation slice map and acceptance checks
+## 10. Implementation map and acceptance checks
 
-| Slice | Scope in this reference | Acceptance checks |
+| Work area | Scope in this reference | Acceptance checks |
 |---|---|---|
 | Extraction | Fixtures/SHA256SUMS; `doc-tools` image; `extract` project/scripts/schema/quality; filesystem importer; raw golden outputs; CPU placement; failure fixtures and extraction tests. | `sandman validate` passes; fixed fixtures produce exact golden extract outputs; corrupt/encrypted fail deterministically; degraded low-confidence quarantines; filesystem ingest raw-1/2/3 snapshots; placement on `cpu` worker. |
 | Normalization, chunking, and embeddings | `normalize`, `chunk`, `embed` projects/scripts/model registry/pinned model artifacts/GPU placement/CPU CI overlay; deterministic normalization/chunking/vectors; dedup/cache-hit and model v1/v2 switching tests. | Exact golden normalized/chunk outputs and IDs; model v1 dim 64/v2 dim 96 exact CPU oracle/vector tolerance on GPU; repeated run cache hit; model switch produces new outputs without v1 reuse; GPU placement explains. |

@@ -353,7 +353,7 @@ A replay job that was queued/running when the daemon died is settled
 its replay lineage fields; retrying the replay creates a new linked attempt.
 A successfully completed replay is deduplicated on repeat calls.
 
-## Historical execution side-effect policy (B2 contract matrix)
+## Historical execution side-effect policy
 
 Replay (full and failed-only) and backfill are **historical executions**.
 Every historical job/record/manifest carries an explicit, versioned

@@ -44,8 +44,8 @@ Application, operator, and contributor pages belong under `docs/`.
 
 - **Docs home is the primary navigation map.** When adding, renaming, moving,
   or reclassifying a capability page, update its row in the matching
-  [docs home](../README.md) section and keep the row's status label aligned
-  with the page's `Status:` line.
+  [docs home](../README.md) section; the page's `Status:` line is authoritative
+  for its maturity.
 - **Use directory landing pages where they exist.** Connector docs link from
   [docs/connectors/README.md](../connectors/README.md); archived records are
   indexed only from the [engineering archive index](../audits/archive/README.md).
@@ -114,8 +114,7 @@ Use the canonical labels `Stable`, `Preview`, `Experimental`, `Design`,
 `Historical`, or `Generated` with exact capitalization, followed by an em dash
 and a short scope qualifier when useful. Do not use bold, code spans, image
 badges, YAML frontmatter, or a table in place of the inline line. The page
-`Status:` line is authoritative; the docs-home status cell must agree with it
-and may add a short parenthetical. ADRs keep their own `Proposed`, `Accepted`,
+`Status:` line is authoritative. ADRs keep their own `Proposed`, `Accepted`,
 and `Superseded` vocabulary. See
 [documentation-conventions.md](../documentation-conventions.md) for the full
 label definitions, promotion/demotion review rules, and generated-document

@@ -107,7 +107,8 @@ in [durability.md](durability.md) and [migrations.md](../operations/migrations.m
 - Identity and object-store migration families have their own strict schema
   refusal and preservation rules; baseline append-only families such as audit
   and logs follow their documented read-compatible contracts. Capability-gated
-  optional roots remain bounded slices with their own non-claims.
+  optional roots remain opt-in partial implementations with their own
+  non-claims.
 
 ### Backup and rollback compatibility
 
@@ -380,5 +381,5 @@ and [upgrade and interrupted-migration recovery](../operations/upgrade-recovery.
   recreated out of band after restore.
 - Compatibility does not create live federation, cross-installation
   active-active replication, cloud object-store authority, or multi-tenant
-  isolation; bounded slices and their non-claims remain authoritative in
-  [feature-boundaries.md](feature-boundaries.md).
+  isolation; opt-in partial implementations and their non-claims remain
+  authoritative in [feature-boundaries.md](feature-boundaries.md).

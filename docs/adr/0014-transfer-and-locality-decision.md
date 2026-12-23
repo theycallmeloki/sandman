@@ -1,11 +1,10 @@
-# ADR 0014: Transfer and locality architecture decision (spike)
+# ADR 0014: Transfer and locality architecture decision
 
-- Status: Proposed (spike decision note). Follow-up bounded slices now exist:
+- Status: Proposed decision note. An opt-in implementation now exists for:
   deterministic locality scheduling/placement policy v1 and opt-in v2/v3,
-  verified worker cache, control-plane streaming/resumable uploads, and an
-  opt-in daemon-written filesystem object-store mirror/migration; shared
-  worker read transports and worker-to-worker transfer remain unimplemented
-  and gated (see
+  verified worker cache, control-plane streaming/resumable uploads, and a
+  daemon-written filesystem object-store mirror/migration; shared worker read
+  transports and worker-to-worker transfer remain unimplemented and gated (see
   [feature-boundaries.md](../architecture/feature-boundaries.md#shared-object-storage-and-worker-transfer)).
 - Date: 2026-12-21
 - Scope: Transfer and locality architecture decision, with bounded
@@ -169,7 +168,7 @@ What is **not measured**:
   queue delay (150), historical duration (100), health (50), and soft affinity
   (50). Stale/missing metrics are explicitly landed in `unknownMetrics` or
   defaults rather than fabricated. Unconstrained jobs keep local execution.
-  The policy and explain surfaces exist in this tree, but there is no
+  The policy and explain surfaces exist today, but there is no
   fleet-scale performance measurement of the resulting scheduling decisions.
 - Transfer currently goes worker ← control plane over HTTP. For a worker that
   advertises `streamInputs`, the control plane sends an ordered list of CAS
@@ -186,7 +185,7 @@ What is **not measured**:
   become a connector credential path or expose source credentials to
   workers/containers.
 - Security baseline is a single-team trusted LAN with explicit auth modes:
-  optional Basic Auth, an opt-in bounded `rbac`/session/OIDC slice with
+  optional Basic Auth, an opt-in `rbac`/session/OIDC implementation with
   partial route authorization, an optional shared worker token
   (`SANDMAN_WORKER_TOKEN`, default off, additive header), no TLS by default,
   no per-worker identity/mTLS, no complete RBAC or tenancy, and `/exec` has

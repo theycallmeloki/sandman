@@ -187,7 +187,7 @@ The repository currently has deliberately single-installation authority:
   measurement is not present ([`streaming-transfer.md`](../contributing/streaming-transfer.md),
   [`adr/0014-transfer-and-locality-decision.md`](../adr/0014-transfer-and-locality-decision.md)).
 - The threat model is a trusted-LAN single-team deployment with explicit auth
-  modes including an opt-in bounded `rbac`/session/OIDC slice (partial route
+  modes including an opt-in `rbac`/session/OIDC implementation (partial route
   authorization), an optional shared worker token, no mTLS, no per-worker
   identity, and an explicit rule that full identity/RBAC/tenancy becomes
   required when the deployment becomes multi-cluster or multi-tenant
@@ -214,7 +214,7 @@ The repository currently has deliberately single-installation authority:
   peers, scoped read-only source grants, and signed manifests as documented
   in the operator guide. The full design additionally requires the complete
   scoped principal/RBAC authorization boundary designed in ADR 0013/0015/0016
-  (bounded opt-in `rbac` exists with partial route coverage); this design
+  (opt-in `rbac` exists with partial route coverage); this design
   specifies the additive peer principal, keys, grants, and transport on top
   of that boundary and does not itself implement full ADR 0013 enforcement.
 - Source and destination run compatible Sandman binaries that negotiate the
@@ -1112,14 +1112,14 @@ multi-cluster trigger and full identity/RBAC work
 | Tampered/forged quality/contract/assessment evidence | SHA-256/record/evidence anchors, subject binding, origin qualification, fail-closed verification, local re-evaluation option, imported assessments not auto-trusted | Cryptographic verification proves origin integrity/hash, not correctness of evaluator logic or source policy; local review/evaluation remains necessary |
 | SSRF / credential forwarding | Connector-style URL validation, reject userinfo/non-http(s), block metadata/link-local by default, same-origin redirect only/no credential forwarding, allowlist source endpoint | Local endpoints can still be targeted if misconfigured; admin authorization required to create links |
 | Key/identity clone or backup leakage | Private keys excluded from backup; explicit recovery procedure; backup clone requires new identity; rotation/revocation; never commit keys per public/private boundary | Backup custody/operator process is external; compromise before revocation is not preventable |
-| Audit attribution/misuse | Local observation events and value-free audit plus bounded opt-in `rbac` slice with partial route authorization; full per-principal auth + peer principal + mutation audit (actor, scope, outcome, redacted) | Full attribution depends on completing ADR 0013/0015/0016 route/actor authorization; bounded peer grants are not per-user principals and replication management routes are not in the complete RBAC inventory |
+| Audit attribution/misuse | Local observation events and value-free audit plus opt-in `rbac` implementation with partial route authorization; full per-principal auth + peer principal + mutation audit (actor, scope, outcome, redacted) | Full attribution depends on completing ADR 0013/0015/0016 route/actor authorization; bounded peer grants are not per-user principals and replication management routes are not in the complete RBAC inventory |
 
 ### Threat-model non-claims and required updates
 
 - Replication does not imply multi-tenant isolation. A peer with access to a
   workspace repo sees that repo's content per grant; complete workspace
-  route authorization must be implemented/enforced (the bounded opt-in `rbac`
-  slice has partial route coverage) before any untrusted-party sharing.
+  route authorization must be implemented/enforced (the opt-in `rbac`
+  implementation has partial route coverage) before any untrusted-party sharing.
 - Existing docker-socket/worker privileges, unauthenticated text protocol,
   and shared worker token limitations are unchanged; replicated data is not a
   security boundary between jobs on a destination installation.
@@ -1550,7 +1550,7 @@ non-production-qualified ([dataset-replication.md](../guides/dataset-replication
  replication activation remains deferred until:
  
  1. the expansion activation trigger is met (a real multi-installation/multi-cluster
-   deployment after complete identity/RBAC (bounded opt-in `rbac` exists with
+   deployment after complete identity/RBAC (opt-in `rbac` exists with
    partial route coverage) and an authenticated transport/trust model exist),
    and
  2. the threat-model and expansion prerequisites are accepted by `release owner`,
