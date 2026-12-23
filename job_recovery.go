@@ -110,7 +110,7 @@ func (d *daemon) reconcileManagedOutputCommits() {
 		// Crash recovery converges missing dispositions only for jobs that
 		// carry disposition anchors (new settlement contract) or whose managed
 		// output commit is still open. Historical unanchored jobs with closed
-		// outputs are left to the bounded backfill path (A4) so daemon startup
+		// outputs are left to the bounded backfill path so daemon startup
 		// does not synchronously rewrite the whole job history.
 		if rec.DispositionID != "" || rec.DispositionHash != "" || openCommit {
 			if err := d.ensureProducerDisposition(rec); err != nil {

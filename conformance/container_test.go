@@ -1132,8 +1132,8 @@ func TestUnsatisfiableResourcesAcceptedAndRecorded(t *testing.T) {
 // external-port proxy. The matrix daemon runs -runner process (where the
 // service process binds the host directly), so the container path was
 // untested — and broken: without a -p publish the container sits on the
-// docker bridge, unreachable at the loopback the proxy dials (reviewer
-// finding, fixed by publishing 127.0.0.1:<internal>:<internal>).
+// docker bridge, unreachable at the loopback the proxy dials (fixed by
+// publishing 127.0.0.1:<internal>:<internal>).
 func TestServiceLocalContainerReachable(t *testing.T) {
 	withContainerDaemon(t)
 	repo := uniq(t)

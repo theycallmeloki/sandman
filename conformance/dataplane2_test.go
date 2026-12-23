@@ -388,9 +388,8 @@ func httpPost(u, body string) (*http.Response, error) {
 	return http.Post(u, "application/json", strings.NewReader(body))
 }
 
-// TestTagDelete — tag delete (an outstanding reference item, now
-// implemented at the user's call): removing a tag drops the ref; the tag
-// is gone from the listing, reads error, and a missing tag errors.
+// TestTagDelete — tag delete: removing a tag drops the ref; the tag is
+// gone from the listing, reads error, and a missing tag errors.
 func TestTagDelete(t *testing.T) {
 	if err := c.PutTag("delme", []byte("payload")); err != nil {
 		t.Fatalf("put tag: %v", err)

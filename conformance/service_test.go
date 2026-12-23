@@ -188,13 +188,12 @@ func TestRejectsBadServiceSpecs(t *testing.T) {
 // worker's internal port. The worker is a sandman worker
 // process bearing the placement label; docker runs the service container.
 func TestRemoteServiceReachable(t *testing.T) {
-	// FIXED (api batch 60): the hang was a missing half-close propagation
-	// in proxyListener (service.go) — the relay's wg.Wait() coupled both
-	// copy directions, so a close-delimited (HTTP/1.0) service response
-	// never propagated its close to the keep-alive client and Go's
-	// transport blocked forever (reviewer verdict: the relay half-close
-	// fix removed the hang; the harness's PPID-scoped orphan pre-kill
-	// handles the leak class).
+	// Fixed: the hang was a missing half-close propagation in
+	// proxyListener (service.go) — the relay's wg.Wait() coupled both copy
+	// directions, so a close-delimited (HTTP/1.0) service response never
+	// propagated its close to the keep-alive client and Go's transport
+	// blocked forever (the relay half-close fix removed the hang; the
+	// harness's PPID-scoped orphan pre-kill handles the leak class).
 	if !dockerAvailable() {
 		t.Skip("docker not available")
 	}

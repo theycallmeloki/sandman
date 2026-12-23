@@ -93,8 +93,8 @@ func TestBackupSucceedsOnCompleteGzip(t *testing.T) {
 	}
 }
 
-// batch B: the raw-GET caps, the streaming FetchFileTo, the per-call
-// timeout override, and CommitHistory's cycle guard.
+// Client IO coverage: the raw-GET caps, the streaming FetchFileTo, the
+// per-call timeout override, and CommitHistory's cycle guard.
 
 func TestReadCappedLimit(t *testing.T) {
 	if _, err := readCappedLimit(strings.NewReader("hello"), 10); err != nil {
@@ -116,8 +116,8 @@ func TestCopyCapped(t *testing.T) {
 	}
 }
 
-// TestFetchFileToStreamsAndOverridesTimeout pins the batch B client
-// IO: FetchFileTo streams the body to the writer without buffering it in
+// TestFetchFileToStreamsAndOverridesTimeout pins the client IO:
+// FetchFileTo streams the body to the writer without buffering it in
 // the FileFetch (Data stays nil), and a per-call timeout override can be
 // shorter than the client's default 60s without touching other calls.
 func TestFetchFileToStreamsAndOverridesTimeout(t *testing.T) {

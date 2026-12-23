@@ -113,8 +113,8 @@ func TestMain(m *testing.M) {
 	stopDaemon()
 	// belt and braces: whatever the daemon's exit left behind (a spout
 	// straggler whose cleanup raced the process exit), remove it now —
-	// the same scoped sweep the next run's startup would do, so a
-	// batch's later tests never see a stale container.
+	// the same scoped sweep the next run's startup would do, so later
+	// tests never see a stale container.
 	if dockerAvailable() {
 		if out, err := exec.Command("docker", "ps", "-aq", "--filter", "name=sandman-conformance-").Output(); err == nil {
 			for _, id := range strings.Fields(string(out)) {

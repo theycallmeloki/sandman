@@ -73,7 +73,7 @@ func TestCustomEnvVarsVisible(t *testing.T) {
 
 // Jobs receive metadata through the environment: job id, output
 // commit id, per-input commit id, and the input path, alongside custom
-// variables. (Secret store values are deferred to the secrets batch.)
+// variables. (Secret store values are not exercised by this test.)
 func TestJobMetadataEnvVars(t *testing.T) {
 	repo := uniq(t)
 	mustRepo(t, repo)
