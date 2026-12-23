@@ -26,6 +26,7 @@ import (
 	"sandman/internal/contracts"
 	"sandman/internal/promotion"
 	"sandman/internal/quality"
+	"sandman/internal/revision"
 	"sandman/internal/store"
 )
 
@@ -68,29 +69,7 @@ func (d *daemon) registerDatasetPageRoutes(mux *http.ServeMux) {
 }
 
 func datasetPageNormalizeGaps(gaps []client.DatasetGap) []client.DatasetGap {
-	seen := map[string]bool{}
-	out := make([]client.DatasetGap, 0, len(gaps))
-	for _, g := range gaps {
-		if g.Code == "" && g.Subject == "" && g.Message == "" {
-			continue
-		}
-		key := g.Code + "\x00" + g.Subject + "\x00" + g.Message
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, g)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Code != out[j].Code {
-			return out[i].Code < out[j].Code
-		}
-		if out[i].Subject != out[j].Subject {
-			return out[i].Subject < out[j].Subject
-		}
-		return out[i].Message < out[j].Message
-	})
-	return out
+	return revision.NormalizeGaps(gaps)
 }
 
 func datasetEffectiveLifecycle(rec *store.CommitRec) string {
