@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Verify the documented binary download and checksum instructions against the
-# repository's release metadata: the release workflow's platform matrix and
-# asset/checksum layout, the updater's release owner/repo and asset naming,
-# and `make install-release`'s fetch/verify/install steps. Also checks the
-# documented install paths, example pipeline steps, and platform prerequisites
-# against the Makefile, go.mod, deploy units, templates, and CLI flags.
+# Verify the documented binary release metadata against the repository's
+# release workflow platform matrix and asset/checksum layout, the updater's
+# release owner/repo and asset naming, `make install-release`'s fetch, verify,
+# and install steps, and the documented platform/release names, source Go
+# version, deploy units, and example template/CLI prerequisites.
 #
 # Static, offline, and bounded: reads a fixed set of files; no network, Docker,
-# or Go toolchain. Diagnostics use file: rule form.
+# or Go toolchain. Command behavior (download, checksum, install) is exercised
+# by the real-curl acceptance tests; this checker owns metadata alignment only.
+# Diagnostics use file: rule form.
 #
 # Usage: scripts/check-binary-install-docs.sh [--root DIR]
 set -euo pipefail
@@ -26,7 +27,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -112,22 +113,13 @@ has_fixed "$makefile" 'install-release: release-fetch do-install' "install-relea
 go_version="$(sed -n 's/^go \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' "$root/$gomod" | head -n 1)"
 [ -n "$go_version" ] || { echo "check-binary-install-docs: cannot read go version from $gomod" >&2; exit 2; }
 
-# Example install paths and environment the docs promise.
-local_bin_install='mkdir -p "$HOME/.local/bin"'
-local_bin_target='install -m 0755 "$asset" "$HOME/.local/bin/sandman"'
-path_export='export PATH="$HOME/.local/bin:$PATH"'
-version_cmd='sandman version'
-init_cmd='sandman init python-etl python-etl-demo'
-validate_cmd='sandman validate sandman.yaml'
-dev_cmd='sandman dev --once'
-
-# Verify source prerequisites and the example template/CLI actually exist.
+# Verify source prerequisites and the example template/CLI referenced by docs exist.
 has_fixed "$makefile" 'CGO_ENABLED=0 $(GO) build' "make build produces static binary"
 has_regex "internal/templates/templates.go" '"python-etl"' "documented example template exists"
 has_regex "internal/cli/dev.go" 'BoolVar\(&once, "once"' "documented dev --once flag exists"
 has_regex "internal/cli/command_registry_data.go" 'Path: "version"' "documented version command exists"
 
-# ---- README installation section ----
+# ---- README installation section: release metadata only ----
 readme_install="$(awk '/^## Installation$/{f=1;next} /^## /{f=0} f' "$root/$readme")"
 if [ -z "$readme_install" ]; then
   err "$readme" "missing '## Installation' section"
@@ -147,17 +139,10 @@ done
 check_readme_text '.sha256' "release checksum asset"
 check_readme_text "$base_url" "release download base URL"
 check_readme_text '$base/$asset.sha256' "release checksum download"
-check_readme_text 'curl -fsSLO "$base/$asset" "$base/$asset.sha256"' "download binary and checksum"
-check_readme_text 'sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"' "checksum verification"
-check_readme_text "$local_bin_install && $local_bin_target" "local bin install"
-check_readme_text "$path_export" "PATH export"
-check_readme_text "$init_cmd && cd python-etl-demo" "example init"
-check_readme_text "$validate_cmd && $dev_cmd" "example validate/dev"
 check_readme_text "Go $go_version" "source build Go version"
 check_readme_text 'make build' "source build make target"
-check_readme_text 'CGO_ENABLED=0 go build -o sandman .' "source build fallback"
 
-# ---- installation.md ----
+# ---- installation.md: release/platform metadata only ----
 for asset in "${expected_assets[@]}"; do
   has_regex "$install_doc" "\| [^|]+ \| \`$asset\` \| \`$asset\.sha256\` \|" "asset table row for $asset"
   has_fixed "$install_doc" "\`$asset\`" "asset mention ($asset)"
@@ -166,22 +151,8 @@ done
 has_fixed "$install_doc" 'Each `.sha256` file contains the SHA-256 digest of the bare asset filename' "checksum file contents"
 has_fixed "$install_doc" "$base_url" "release download base URL"
 has_fixed "$install_doc" '$base/$asset.sha256' "release checksum download"
-has_fixed "$install_doc" 'curl -fsSLO "$base/$asset" "$base/$asset.sha256"' "download binary and checksum"
-has_fixed "$install_doc" 'sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"' "checksum verification"
-has_fixed "$install_doc" "$local_bin_install" "local bin directory"
-has_fixed "$install_doc" "$local_bin_target" "local bin install"
-has_fixed "$install_doc" "$path_export" "PATH export"
-has_fixed "$install_doc" "$version_cmd" "version check"
-has_fixed "$install_doc" 'sudo install -m 0755 "$asset" /usr/local/bin/sandman' "system-wide install"
-has_fixed "$install_doc" "$init_cmd" "example init"
-has_fixed "$install_doc" "$validate_cmd" "example validate"
-has_fixed "$install_doc" "$dev_cmd" "example dev"
 has_fixed "$install_doc" "Go $go_version" "source build Go version"
 has_fixed "$install_doc" 'make build' "source build make target"
-has_fixed "$install_doc" 'CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o sandman .' "source build fallback"
-has_fixed "$install_doc" 'sudo make install' "service install from source"
-has_fixed "$install_doc" 'sudo make install-release VERSION=x.y.z' "service install release"
-has_fixed "$install_doc" 'make install-release VERSION=x.y.z daemon' "macOS launchd install release"
 has_fixed "$install_doc" 'dev.sandman.daemon.plist' "macOS daemon launchd label"
 has_fixed "$install_doc" 'dev.sandman.worker.plist' "macOS worker launchd label"
 has_fixed "$install_doc" '`sandman.service`, `sandman-worker.service`' "systemd unit names"

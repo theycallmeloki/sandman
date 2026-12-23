@@ -41,16 +41,23 @@ Start here by audience:
 ## Installation
 
 Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
-Sandman service or sudo (container steps still need a running Docker daemon). Download the release binary (`sandman-linux-amd64`,
+Sandman service or sudo (container steps still need a running Docker daemon).
+Download the release binary (`sandman-linux-amd64`,
 `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and
-its matching `.sha256` file, verify the checksum, put it on `PATH`, and run:
+its matching `.sha256` file, verify the checksum, put it on `PATH`, and run.
+Each URL is downloaded separately because `curl -O` with multiple URLs writes
+only the first to disk; the install step runs only after checksum verification
+succeeds, so a missing or mismatched checksum aborts before replacing any
+existing binary:
 
 ```sh
 VERSION=x.y.z  # published release, no leading v
 asset=sandman-linux-amd64  # or sandman-linux-arm64, -darwin-amd64, -darwin-arm64
 base="https://github.com/theycallmeloki/sandman/releases/download/v$VERSION"
-curl -fsSLO "$base/$asset" "$base/$asset.sha256"
-sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"
+curl -fsSLO "$base/$asset"
+curl -fsSLO "$base/$asset.sha256"
+(sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256") || \
+  { echo "checksum verification failed; not installing $asset" >&2; exit 1; }
 mkdir -p "$HOME/.local/bin" && install -m 0755 "$asset" "$HOME/.local/bin/sandman"
 export PATH="$HOME/.local/bin:$PATH"  # add to your shell profile
 sandman init python-etl python-etl-demo && cd python-etl-demo

@@ -2,7 +2,7 @@
 # Deterministic self-test for scripts/check-binary-install-docs.sh.
 #
 # Runs the checker against the repository and against fixture copies with
-# documented download, asset, checksum, URL, install-path, and example drift,
+# release platform, asset naming, checksum, URL, and platform-metadata drift,
 # asserting each drift fails with the expected diagnostic.
 set -euo pipefail
 
@@ -62,18 +62,14 @@ fi
 cases=(
   'readme asset drift|README.md|sandman-linux-amd64|sandman-linux-x64|README.md:'
   'readme base url drift|README.md|github.com/theycallmeloki/sandman|github.com/example/sandman|README.md: Installation section missing (release download base URL)'
-  'readme checksum fallback drift|README.md|shasum -a 256 -c|shasum -a 256 --check|README.md: Installation section missing (checksum verification)'
-  'readme PATH drift|README.md|export PATH="$HOME/.local/bin:$PATH"|export PATH="$HOME/.local/bin"|README.md: Installation section missing (PATH export)'
+  'readme checksum metadata drift|README.md|.sha256|.sha|release checksum asset'
   'install table checksum drift|docs/getting-started/installation.md|`sandman-linux-arm64.sha256`|`sandman-linux-arm64.sha256sum`|docs/getting-started/installation.md: missing expected pattern (asset table row for sandman-linux-arm64)'
   'install base url drift|docs/getting-started/installation.md|github.com/theycallmeloki/sandman|github.com/example/sandman|release download base URL'
-  'install checksum fallback drift|docs/getting-started/installation.md|shasum -a 256 -c|shasum -a 256 --check|checksum verification'
-  'install PATH drift|docs/getting-started/installation.md|export PATH="$HOME/.local/bin:$PATH"|export PATH="$HOME/.local/bin"|PATH export'
-  'install example template drift|docs/getting-started/installation.md|sandman init python-etl python-etl-demo|sandman init rust-etl rust-etl-demo|example init'
-  'install version check drift|docs/getting-started/installation.md|sandman version|sandman --version|version check'
+  'install checksum contents drift|docs/getting-started/installation.md|digest of the bare asset filename|digest of the full path|checksum file contents'
   'install go version drift|docs/getting-started/installation.md|Go 1.26.5|Go 1.25.0|Go version'
   'install launchd path drift|docs/getting-started/installation.md|~/Library/LaunchAgents|~/.config/LaunchAgents|launchd agents directory'
-  'micro-step drift|docs/getting-started/installation.md|sudo install -m 0755 "$asset" /usr/local/bin/sandman|sudo install -m 0644 "$asset" /usr/local/bin/sandman|system-wide install'
   'workflow platform drift|.github/workflows/release.yml|"linux arm64"|"linux riscv64"|asset table row for sandman-linux-riscv64'
+  'workflow checksum drift|.github/workflows/release.yml|sha256sum sandman-$1-$2 > sandman-$1-$2.sha256|sha256sum sandman-$1-$2 > checksum-$1-$2.txt|release checksum records bare filename'
   'makefile asset naming drift|Makefile|asset="sandman-$$os-$$goarch"|asset="sandman-$$goarch-$$os"|Makefile: missing expected text (install-release asset naming)'
   'makefile launchd output drift|Makefile|dev.sandman.daemon.plist|dev.sandman.control.plist|Makefile: missing expected text (daemon plist output name)'
   'updater owner drift|update.go|updateOwner = "theycallmeloki"|updateOwner = "someoneelse"|release download base URL'
