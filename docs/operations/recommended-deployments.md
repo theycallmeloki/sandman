@@ -251,6 +251,86 @@ worker input cache; source-only connector ingestion. See
   there is no automatic failover, cross-daemon coordination, autoscaling,
   preemption, or automatic node provisioning.
 
+## Small-team reference deployment (lab shape)
+
+The smallest fleet worth calling distributed is one control plane plus two
+execution workers on a private LAN. The checked-in reference declaration is
+[`deploy/small-team/lab-fleet.env`](../../deploy/small-team/lab-fleet.env):
+one daemon (`lab-daemon`), two worker hosts (`lab-worker-a` with `cpu,batch`
+labels and `lab-worker-b` with `gpu,cpu,batch` labels), a 24h verified backup
+schedule, and per-host firewall peers. It is a declaration, not a secret
+store; credentials and `SANDMAN_WORKER_TOKEN` stay in the host-side
+`/etc/sandman/auth.env` described in
+[host operations](../../deploy/ops/README.md).
+
+```sh
+# Validate the shape and print the placement/capacity plan (offline).
+scripts/small-team-lab.sh --manifest deploy/small-team/lab-fleet.env --check
+
+# Print what would be rendered without writing anything.
+scripts/small-team-lab.sh --manifest deploy/small-team/lab-fleet.env --dry-run
+
+# Render host-local systemd units and fleet-summary.json into an empty tree.
+scripts/small-team-lab.sh --manifest deploy/small-team/lab-fleet.env \
+  --render /tmp/sandman-lab-manifests
+```
+
+`--render` writes a daemon firewall unit (`daemon/sandman-fabric-firewall.service`),
+one worker unit per host (the existing `deploy/sandman-worker.service` with
+only `ExecStart` flags filled in: name, control URL, exec port, advertise,
+labels, and explicit GPU indices), and a deterministic `fleet-summary.json`.
+It never applies units, opens ports, contacts hosts, or writes credentials.
+
+**Capacity and placement expectations.**
+
+- The daemon's local runner handles unlabelled pipelines. Remote pipelines
+  need a resource/label request matching a worker label; a job requesting
+  `gpu` is unplaceable when no live worker advertises a free GPU device.
+- Placement is deterministic and fail-closed. A `host=<name>` pin is a hard
+  filter: a pin to a drained, stale, or unknown host stays unplaceable rather
+  than falling back to another worker.
+- Worker host state is in-memory with a 30s heartbeat TTL; leases and
+  in-flight accounting are released on normal settlement. A worker loss
+  fails the affected attempt (it is not silently retried on another host),
+  and the queued work can re-place once a compatible worker is live. A
+  graceful worker shutdown deregisters immediately.
+- There is one authoritative state directory and no control-plane HA,
+  automatic failover, or automatic resume across a daemon crash. On daemon
+  restart, stale running jobs are reconciled to failed and their leases are
+  dropped; authoritative repository, tag, pipeline, job, backup, and
+  recovery state remains in the state directory.
+- Drain a worker (`sandman host drain <name> --timeout 5m`) before
+  maintenance; existing leases finish and queued work re-places after
+  `host undrain`. Do not delete drain state or write host registry files by
+  hand.
+- Capacity history/forecast and placement policies v2/v3 are opt-in
+  `Preview` features and are not required for this shape. Start on the
+  default `placement-policy-v1`; enable capacity history only when you want
+  the advisory forecast/diagnosis surfaces described in
+  [capacity-planning.md](capacity-planning.md).
+- Schedule verified backups (24h, retain 7 / 720h in the reference
+  declaration), copy archives off-host, and keep secrets out of backups;
+  recreate secret material from the operator store after a restore.
+
+**Recovery exercise.** Run the deterministic offline exercise to prove the
+operator path on a loopback daemon with the process runner:
+
+```sh
+scripts/small-team-recovery-exercise.sh
+```
+
+It runs the focused worker-loss/lease-release/restart Go probe, starts a
+real daemon and worker (registration plus graceful deregistration), snapshots
+a tagged state over the API, restarts the daemon, then runs `backup verify`,
+`backup restore-drill --deep`, and starts a daemon on the restored directory
+to read the tag back. It needs neither Docker jobs nor a cluster, and it
+never touches a live state directory. Its limits and the live-lab procedures
+are recorded in
+[runbook-operations.md](runbook-operations.md#small-team-worker-loss-and-daemon-restartrestore-exercise).
+For real hosts, also verify an abrupt worker kill (SIGKILL) ages out after
+the heartbeat TTL, and confirm 4242/9595 are unreachable from an allowed and
+a disallowed peer as described in [host operations](../../deploy/ops/README.md).
+
 ## Not yet qualified: do not deploy for these targets
 
 ### Untrusted networks and internet exposure
