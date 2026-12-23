@@ -502,7 +502,7 @@ if [ "$mode" = "extended" ]; then
   ACTIVE_JOBS_REASON=""
   RESULTS_TARGET="$case_dir/out.json"
 
-  case_begin "edge" "sandman-xix" "dim-edge" "from-edge" "to-edge" "pass" "edge desc"
+  case_begin "edge" "sandman-xix" "dim-edge" "from-edge" "to-edge" "pass" "edge desc" "previous-cli-current-daemon"
   case_step bash -c 'printf "12345678"'
   case_step bash -c 'printf "123456789"'
   case_step bash -c 'printf "a\tb\001c\n"'
@@ -518,10 +518,10 @@ if [ "$mode" = "extended" ]; then
   case_metric ms 12
   case_finish "pass" "edge detail"
 
-  case_begin "unsupported-matched" "sandman-ajr" "dim-uns" "from-uns" "to-uns" "pass" "expected pass desc"
+  case_begin "unsupported-matched" "sandman-ajr" "dim-uns" "from-uns" "to-uns" "pass" "expected pass desc" "current-cli-previous-daemon"
   case_finish "unsupported" "precondition missing" "true"
 
-  case_begin "forced-mismatch" "sandman-4nk" "dim-mis" "from-mis" "to-mis" "fail" "expected refusal desc"
+  case_begin "forced-mismatch" "sandman-4nk" "dim-mis" "from-mis" "to-mis" "fail" "expected refusal desc" "previous-worker-current-daemon"
   case_finish "fail" "forced false" "false"
 
   [ "$CASE_COUNT" -eq 3 ]

@@ -210,11 +210,13 @@ Qualification publishes two outputs:
    and retained work directory of daemon/worker logs, state directories, and
    backups. Result schema format and version are defined by the support policy;
    the current emitter writes `sandman-binary-compatibility-results` version
-   `1` with additive selection fields, additive `caseGroup`, and the
-   historical `bead` field; removing `bead` is a separate version `2` schema
-   migration. Raw result documents are qualification evidence only when the
-   strict result check accepts them; historical bead-only cases are read
-   through the deterministic bead -> caseGroup mapping.
+   `1` with additive selection fields and additive `caseGroup` (alongside the
+   historical `bead`) while the version `2` removal remains pending. Raw
+   result documents are qualification evidence only when the strict result
+   check accepts them; historical bead-only cases are read through the
+   deterministic bead -> caseGroup mapping. Schema version `2` documents
+   require `caseGroup` and reject any `bead` field; unknown versions fail
+   closed.
 2. **Verified-combinations report** with format
    `sandman-verified-combinations`, version `1`: status, `generatedAt`,
    release tag, resolved support window, policy reference, platform,

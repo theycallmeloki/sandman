@@ -20,7 +20,7 @@ cat > "$PIPE_ROLL_CANCEL_FAST" <<'JSON'
 {"name":"rollcancel","update":true,"transform":{},"input":{"name":"in","repo":"rollcancel-input","glob":"/*"},"placement":"prevcancel"}
 JSON
 
-case_begin "mixed-fleet-registration" "sandman-837" "mixed-version-fleet" "$PREV_TAG+$CURR_TAG/workers" "$CURR_TAG/daemon" "pass" "mixed-version previous and current workers register compatibly on current daemon"
+case_begin "mixed-fleet-registration" "sandman-837" "mixed-version-fleet" "$PREV_TAG+$CURR_TAG/workers" "$CURR_TAG/daemon" "pass" "mixed-version previous and current workers register compatibly on current daemon" "mixed-fleet-rolling-upgrade"
 case_step start_daemon_instance "roll-current" "$CURR_TAG" "$CURR_BIN" "$CURR_VERSION" "$WORK/state/roll-current"
 ROLL_ADDR=${DAEMON_ADDR_BY_INSTANCE[roll-current]}
 case_step start_worker_instance w-roll-prev-a roll-current "$ROLL_ADDR" "$PREV_TAG" "$PREV_BIN" "roll-prev-a" "roll,prevwait"
@@ -67,7 +67,7 @@ else
 fi
 
 if [ "$ACTIVE_JOBS_AVAILABLE" -eq 1 ]; then roll_wait_expected="pass"; else roll_wait_expected="unsupported"; fi
-case_begin "rolling-wait-drain-active-job" "sandman-837" "rolling-upgrade" "$PREV_TAG/worker(active job)" "$CURR_TAG/worker replacement" "$roll_wait_expected" "drain old worker with wait policy during an active job; job completes once and replacement current worker converges"
+case_begin "rolling-wait-drain-active-job" "sandman-837" "rolling-upgrade" "$PREV_TAG/worker(active job)" "$CURR_TAG/worker replacement" "$roll_wait_expected" "drain old worker with wait policy during an active job; job completes once and replacement current worker converges" "mixed-fleet-rolling-upgrade"
 case_step active_job_precondition
 if [ "$STEP_RC" -ne 0 ]; then
   case_finish "unsupported" "Active-job rolling drain fixture requires Docker with image ${ACTIVE_JOB_IMAGE}: ${ACTIVE_JOBS_REASON}. Worker registration/replacement convergence is still exercised by rolling-fleet-convergence; active-job drain/cancel/retry is covered by the offline self-test stub." "true"
@@ -144,7 +144,7 @@ else
 fi
 
 if [ "$ACTIVE_JOBS_AVAILABLE" -eq 1 ]; then roll_cancel_expected="pass"; else roll_cancel_expected="unsupported"; fi
-case_begin "rolling-cancel-active-job-retry" "sandman-837" "rolling-upgrade" "$PREV_TAG/worker(active job)" "$CURR_TAG/worker replacement" "$roll_cancel_expected" "drain old worker with cancel policy during an active job; job is cancelled and retried to success on replacement current worker with no loss/duplication"
+case_begin "rolling-cancel-active-job-retry" "sandman-837" "rolling-upgrade" "$PREV_TAG/worker(active job)" "$CURR_TAG/worker replacement" "$roll_cancel_expected" "drain old worker with cancel policy during an active job; job is cancelled and retried to success on replacement current worker with no loss/duplication" "mixed-fleet-rolling-upgrade"
 case_step active_job_precondition
 if [ "$STEP_RC" -ne 0 ]; then
   case_finish "unsupported" "Active-job cancellation/retry rolling fixture requires Docker with image ${ACTIVE_JOB_IMAGE}: ${ACTIVE_JOBS_REASON}. Convergence without active jobs is still exercised by rolling-fleet-convergence; active cancellation/retry semantics are covered by the offline self-test stub." "true"
@@ -222,7 +222,7 @@ else
   fi
 fi
 
-case_begin "rolling-fleet-convergence" "sandman-837" "rolling-upgrade" "mixed $PREV_TAG/$CURR_TAG workers" "$CURR_TAG fleet" "pass" "rolling replacement converges fleet to current-version workers with no incompatible/stale hosts and records convergence timing"
+case_begin "rolling-fleet-convergence" "sandman-837" "rolling-upgrade" "mixed $PREV_TAG/$CURR_TAG workers" "$CURR_TAG fleet" "pass" "rolling replacement converges fleet to current-version workers with no incompatible/stale hosts and records convergence timing" "mixed-fleet-rolling-upgrade"
 t_converge_start=$(now_ms)
 case_step stop_worker_instance w-roll-prev-a 15
 case_step stop_worker_instance w-roll-prev-b 15
@@ -267,7 +267,7 @@ else
 fi
 
 if [ "$ACTIVE_JOBS_AVAILABLE" -eq 1 ]; then roll_acct_expected="pass"; else roll_acct_expected="unsupported"; fi
-case_begin "rolling-job-accounting-no-loss-duplication" "sandman-837" "rolling-upgrade" "$PREV_TAG+$CURR_TAG/jobs" "$CURR_TAG/daemon" "$roll_acct_expected" "rolling-upgrade fixtures record every job exactly once with expected terminal outcomes and no duplicate/lost jobs"
+case_begin "rolling-job-accounting-no-loss-duplication" "sandman-837" "rolling-upgrade" "$PREV_TAG+$CURR_TAG/jobs" "$CURR_TAG/daemon" "$roll_acct_expected" "rolling-upgrade fixtures record every job exactly once with expected terminal outcomes and no duplicate/lost jobs" "mixed-fleet-rolling-upgrade"
 case_step active_job_precondition
 if [ "$STEP_RC" -ne 0 ]; then
   case_finish "unsupported" "No active-job fixtures were executed because Docker/image ${ACTIVE_JOB_IMAGE} is unavailable (${ACTIVE_JOBS_REASON}); job accounting for active rolling upgrades is not applicable. Offline self-test stub exercises this accounting path." "true"

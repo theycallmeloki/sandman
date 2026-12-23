@@ -13,7 +13,7 @@ cat > "$PIPE_PREVW" <<'JSON'
 {"name":"prevw-copy","transform":{},"input":{"name":"in","repo":"prevw-input","glob":"/*"},"placement":"compat-prev"}
 JSON
 
-case_begin "prev-worker-current-daemon-register" "sandman-4nk" "previous-worker-current-daemon" "$PREV_TAG/worker" "$CURR_TAG/daemon" "pass" "previous release worker registers with current daemon and negotiates compatible protocol with version-skew warning"
+case_begin "prev-worker-current-daemon-register" "sandman-4nk" "previous-worker-current-daemon" "$PREV_TAG/worker" "$CURR_TAG/daemon" "pass" "previous release worker registers with current daemon and negotiates compatible protocol with version-skew warning" "previous-worker-current-daemon"
 case_step start_worker_instance w-prev-4nk current "$CURR_ADDR" "$PREV_TAG" "$PREV_BIN" "prev-worker" "compat-prev"
 case_step wait_for_host_registered "$CURR_ADDR" "prev-worker" "$STARTUP_TIMEOUT"
 prevw_reg_rc=$STEP_RC
@@ -39,7 +39,7 @@ else
   case_finish "fail" "previous worker registration did not negotiate as expected (version='${ver_field}' protocol='${proto_field}' streamInputs='${stream_field}' compatible='${compat_field}' warning='${warning_field}')."
 fi
 
-case_begin "prev-worker-current-daemon-legacy-registration" "sandman-4nk" "legacy-worker-registration" "legacy registration shape (protocol/version/capabilities omitted)" "$CURR_TAG/daemon" "pass" "legacy host registration shape is accepted with legacyProtocol warning and no fabricated version/protocol"
+case_begin "prev-worker-current-daemon-legacy-registration" "sandman-4nk" "legacy-worker-registration" "legacy registration shape (protocol/version/capabilities omitted)" "$CURR_TAG/daemon" "pass" "legacy host registration shape is accepted with legacyProtocol warning and no fabricated version/protocol" "previous-worker-current-daemon"
 http_request_step POST "http://${CURR_ADDR}/api/v1/hosts" '{"name":"legacy-registered","addr":"127.0.0.1:59999","labels":["legacy"],"streamInputs":true}'
 legacy_post_out=$LAST_OUT; legacy_post_err=$LAST_ERR; legacy_post_rc=$STEP_RC
 legacy_status=$(http_status "$legacy_post_out" || true)
@@ -63,7 +63,7 @@ else
   case_finish "fail" "legacy registration precondition failed: status='${legacy_status}' legacyProtocol='${legacy_proto_field}' compatible='${legacy_compat_field}' version='${legacy_version_field}' protocol='${legacy_protocol_field}' warning='${legacy_warning_field}'."
 fi
 
-case_begin "prev-worker-current-daemon-placement-execution" "sandman-4nk" "previous-worker-current-daemon" "$PREV_TAG/worker" "$CURR_TAG/daemon" "pass" "current daemon places and executes a job on the previous worker"
+case_begin "prev-worker-current-daemon-placement-execution" "sandman-4nk" "previous-worker-current-daemon" "$PREV_TAG/worker" "$CURR_TAG/daemon" "pass" "current daemon places and executes a job on the previous worker" "previous-worker-current-daemon"
 run_cli_step "$CURR_BIN" "$CURR_ADDR" repo create prevw-input
 step1_rc=$STEP_RC
 run_cli_step "$CURR_BIN" "$CURR_ADDR" commit start prevw-input@master
@@ -114,7 +114,7 @@ cat > "$PIPE_PREVW_FAST" <<'JSON'
 {"name":"prevw-cancel","update":true,"transform":{},"input":{"name":"in","repo":"prevw-cancel-input","glob":"/*"},"placement":"compat-prev"}
 JSON
 if [ "$ACTIVE_JOBS_AVAILABLE" -eq 1 ]; then prevw_cancel_expected="pass"; else prevw_cancel_expected="unsupported"; fi
-case_begin "prev-worker-current-daemon-cancel-retry" "sandman-4nk" "previous-worker-current-daemon" "$PREV_TAG/worker" "$CURR_TAG/daemon" "$prevw_cancel_expected" "active job on previous worker is cancelled by host drain and retried to success after undrain"
+case_begin "prev-worker-current-daemon-cancel-retry" "sandman-4nk" "previous-worker-current-daemon" "$PREV_TAG/worker" "$CURR_TAG/daemon" "$prevw_cancel_expected" "active job on previous worker is cancelled by host drain and retried to success after undrain" "previous-worker-current-daemon"
 case_step active_job_precondition
 if [ "$STEP_RC" -ne 0 ]; then
   case_finish "unsupported" "Drain cancellation/retry of an active job on the actual previous worker requires Docker with image ${ACTIVE_JOB_IMAGE}: ${ACTIVE_JOBS_REASON}. Registration, placement, and no-Docker execution are covered by prev-worker-current-daemon-register/placement-execution; cancellation contract is covered by the offline self-test stub." "true"
@@ -187,7 +187,7 @@ fi
 run_current_worker_previous_daemon_cases() {
 # ---- current worker -> previous daemon (sandman-ihj) ----------------------
 
-case_begin "cur-worker-prev-daemon-register" "sandman-ihj" "current-worker-previous-daemon" "$CURR_TAG/worker" "$PREV_TAG/daemon" "pass" "current release worker registers with previous daemon and negotiates additive compatibility with version-skew warning"
+case_begin "cur-worker-prev-daemon-register" "sandman-ihj" "current-worker-previous-daemon" "$CURR_TAG/worker" "$PREV_TAG/daemon" "pass" "current release worker registers with previous daemon and negotiates additive compatibility with version-skew warning" "current-worker-previous-daemon"
 case_step start_worker_instance w-curr-ihj previous "$PREV_ADDR" "$CURR_TAG" "$CURR_BIN" "curr-worker" "compat-curr"
 case_step wait_for_host_registered "$PREV_ADDR" "curr-worker" "$STARTUP_TIMEOUT"
 ihj_reg_rc=$STEP_RC
@@ -217,7 +217,7 @@ PIPE_CURW="$WORK/cases/curr-worker-pipeline.json"
 cat > "$PIPE_CURW" <<'JSON'
 {"name":"curw-copy","transform":{},"input":{"name":"in","repo":"curw-input","glob":"/*"},"placement":"compat-curr"}
 JSON
-case_begin "cur-worker-prev-daemon-placement-execution" "sandman-ihj" "current-worker-previous-daemon" "$CURR_TAG/worker" "$PREV_TAG/daemon" "pass" "previous daemon places and executes a job on the current worker (additive protocol compatibility)"
+case_begin "cur-worker-prev-daemon-placement-execution" "sandman-ihj" "current-worker-previous-daemon" "$CURR_TAG/worker" "$PREV_TAG/daemon" "pass" "previous daemon places and executes a job on the current worker (additive protocol compatibility)" "current-worker-previous-daemon"
 run_cli_step "$PREV_BIN" "$PREV_ADDR" repo create curw-input
 q1=$STEP_RC
 run_cli_step "$PREV_BIN" "$PREV_ADDR" commit start curw-input@master
@@ -246,7 +246,7 @@ else
   case_finish "fail" "current worker execution on previous daemon failed: state='${curw_state}' job='${curw_jid}' rc=${q1},${q2},${q3},${q4},${q5},${q6},${curw_out_rc}."
 fi
 
-case_begin "cur-worker-prev-daemon-refuse-protocol" "sandman-ihj" "capability-refusal" "incompatible protocol 2 worker declaration" "$PREV_TAG/daemon" "fail" "previous daemon refuses unsupported worker protocol 2 with HTTP 426 before registry mutation"
+case_begin "cur-worker-prev-daemon-refuse-protocol" "sandman-ihj" "capability-refusal" "incompatible protocol 2 worker declaration" "$PREV_TAG/daemon" "fail" "previous daemon refuses unsupported worker protocol 2 with HTTP 426 before registry mutation" "current-worker-previous-daemon"
 http_request_step POST "http://${PREV_ADDR}/api/v1/hosts" '{"name":"incompatible-proto","addr":"127.0.0.1:59998","labels":["compat"],"streamInputs":true,"version":"0.3.31","protocol":2,"capabilities":["streamInputs"]}'
 proto_refuse_out=$LAST_OUT; proto_refuse_err=$LAST_ERR; proto_refuse_rc=$STEP_RC
 proto_status=$(http_status "$proto_refuse_out" || true)
@@ -261,7 +261,7 @@ else
   case_finish "fail" "protocol refusal had unexpected result: status='${proto_status}' host_present_rc=${proto_present_rc} rc=${proto_refuse_rc}." "false"
 fi
 
-case_begin "cur-worker-prev-daemon-refuse-major" "sandman-ihj" "capability-refusal" "major-version 1.0.0 worker declaration" "$PREV_TAG/daemon" "fail" "previous daemon refuses major-version 1.0.0 worker with HTTP 426 before registry mutation"
+case_begin "cur-worker-prev-daemon-refuse-major" "sandman-ihj" "capability-refusal" "major-version 1.0.0 worker declaration" "$PREV_TAG/daemon" "fail" "previous daemon refuses major-version 1.0.0 worker with HTTP 426 before registry mutation" "current-worker-previous-daemon"
 http_request_step POST "http://${PREV_ADDR}/api/v1/hosts" '{"name":"incompatible-major","addr":"127.0.0.1:59997","labels":["compat"],"streamInputs":true,"version":"1.0.0","protocol":1,"capabilities":["streamInputs"]}'
 major_refuse_out=$LAST_OUT; major_refuse_err=$LAST_ERR; major_refuse_rc=$STEP_RC
 major_status=$(http_status "$major_refuse_out" || true)

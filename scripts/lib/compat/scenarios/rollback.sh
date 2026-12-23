@@ -6,7 +6,7 @@
 run_rollback_scenarios() {
 # ---- current state -> previous binary / rollback (sandman-1hh) ------------
 
-case_begin "supported-rollback-pre-upgrade-backup-prev-binary" "sandman-1hh" "rollback" "pre-upgrade $PREV_TAG backup" "$PREV_TAG binary" "pass" "supported rollback: restore verified pre-upgrade backup into stopped state dir and start previous binary"
+case_begin "supported-rollback-pre-upgrade-backup-prev-binary" "sandman-1hh" "rollback" "pre-upgrade $PREV_TAG backup" "$PREV_TAG binary" "pass" "supported rollback: restore verified pre-upgrade backup into stopped state dir and start previous binary" "current-state-backup-previous-binary"
 case_step mkdir -p "$WORK/state/rollback-prev"
 case_step tar -xzf "$UPGRADE_BACKUP" -C "$WORK/state/rollback-prev"
 rb_tar_rc=$STEP_RC
@@ -32,7 +32,7 @@ else
   case_finish "fail" "supported rollback path failed: tar=${rb_tar_rc} file=${rb_file_rc} exec=${rb_exec} execfile=${rb_exec_file_rc}."
 fi
 
-case_begin "current-state-prev-binary-supported-start" "sandman-1hh" "current-state-previous-binary" "$CURR_TAG/state" "$PREV_TAG/daemon" "pass" "current daemon state is accepted by previous binary for this release pair (observed supported read-compatible rollback)"
+case_begin "current-state-prev-binary-supported-start" "sandman-1hh" "current-state-previous-binary" "$CURR_TAG/state" "$PREV_TAG/daemon" "pass" "current daemon state is accepted by previous binary for this release pair (observed supported read-compatible rollback)" "current-state-backup-previous-binary"
 case_step start_daemon_instance "downgrade-seed" "$CURR_TAG" "$CURR_BIN" "$CURR_VERSION" "$WORK/state/downgrade-seed"
 DOWN_SEED_ADDR=${DAEMON_ADDR_BY_INSTANCE[downgrade-seed]}
 run_cli_step "$CURR_BIN" "$DOWN_SEED_ADDR" repo create currepo
@@ -79,7 +79,7 @@ else
   case_finish "fail" "current state did not start under previous binary as expected: rc=${d1},${d2},${d3},${d4},${d5},${d6},${d7},${d8},${d9} file=${down_file_rc} version='${down_ver_out}'."
 fi
 
-case_begin "current-state-prev-binary-execute" "sandman-1hh" "current-state-previous-binary" "$CURR_TAG/state" "$PREV_TAG/daemon" "pass" "previous binary executes a new job on state produced by current daemon"
+case_begin "current-state-prev-binary-execute" "sandman-1hh" "current-state-previous-binary" "$CURR_TAG/state" "$PREV_TAG/daemon" "pass" "previous binary executes a new job on state produced by current daemon" "current-state-backup-previous-binary"
 run_cli_step "$PREV_BIN" "$DOWN_PREV_ADDR" pipeline run curcopy --wait
 de1=$STEP_RC; de_out=$LAST_OUT; de_err=$LAST_ERR
 run_cli_step "$PREV_BIN" "$DOWN_PREV_ADDR" file get curcopy@master:f.txt
@@ -91,7 +91,7 @@ else
   case_finish "fail" "previous binary execution on current state failed: rc=${de1},${de2}."
 fi
 
-case_begin "current-backup-prev-binary-verify-restore" "sandman-1hh" "current-backup-previous-binary" "$CURR_TAG/backup" "$PREV_TAG/verify+restore" "pass" "previous binary verifies/restore-drills current backup and starts on extracted restored state"
+case_begin "current-backup-prev-binary-verify-restore" "sandman-1hh" "current-backup-previous-binary" "$CURR_TAG/backup" "$PREV_TAG/verify+restore" "pass" "previous binary verifies/restore-drills current backup and starts on extracted restored state" "current-state-backup-previous-binary"
 run_local_step "$PREV_BIN" backup verify "$DOWNGRADE_BACKUP"
 cb1=$STEP_RC; cb_verify_out=$LAST_OUT; cb_verify_err=$LAST_ERR
 drill_prev_dir="$WORK/tmp/drill-current-backup-prev"
@@ -118,7 +118,7 @@ else
   case_finish "fail" "current backup compatibility with previous binary failed: verify=${cb1} drill=${cb2} extract=${cb3} file=${cb_file_rc}."
 fi
 
-case_begin "current-state-prev-binary-refuses-newer-registry" "sandman-1hh" "current-state-previous-binary" "current-state copy with newer metadata family version" "$PREV_TAG/daemon" "fail" "previous binary safely refuses state whose metadata family version exceeds its supported version, before serving and without rewriting state"
+case_begin "current-state-prev-binary-refuses-newer-registry" "sandman-1hh" "current-state-previous-binary" "current-state copy with newer metadata family version" "$PREV_TAG/daemon" "fail" "previous binary safely refuses state whose metadata family version exceeds its supported version, before serving and without rewriting state" "current-state-backup-previous-binary"
 case_step cp -R "$WORK/state/downgrade-seed" "$WORK/state/newer-registry"
 nr_copy=$STEP_RC
 case_step bump_metadata_family_version "$WORK/state/newer-registry/metadata/versions.json" backfills 3

@@ -21,7 +21,7 @@ JSON
 UPGRADE_BACKUP="$WORK/backups/upgrade-prev.tar.gz"
 DOWNGRADE_BACKUP="$WORK/backups/current-pre-downgrade.tar.gz"
 
-case_begin "prev-state-current-migrate-start" "sandman-z0f" "previous-state-current-daemon" "$PREV_TAG/state" "$CURR_TAG/daemon" "pass" "state created by previous daemon loads and starts under current daemon with metadata preserved"
+case_begin "prev-state-current-migrate-start" "sandman-z0f" "previous-state-current-daemon" "$PREV_TAG/state" "$CURR_TAG/daemon" "pass" "state created by previous daemon loads and starts under current daemon with metadata preserved" "previous-state-backup-current-daemon"
 case_step start_daemon_instance "upgrade-prev" "$PREV_TAG" "$PREV_BIN" "$PREV_VERSION" "$WORK/state/upgrade-prev"
 UP_PREV_ADDR=${DAEMON_ADDR_BY_INSTANCE[upgrade-prev]}
 run_cli_step "$PREV_BIN" "$UP_PREV_ADDR" repo create uprepo
@@ -77,7 +77,7 @@ else
   case_finish "fail" "previous state upgrade failed: rc=${z1},${z2},${z3},${z4},${z5},${z6},${z7},${z8},${z9},${z10},${z11},${z12},${z13},${z14},${z15} metadata_ok=$(contains_fixed "$meta_out" '"format": "sandman-metadata"' && echo true || echo false)."
 fi
 
-case_begin "prev-state-current-execute" "sandman-z0f" "previous-state-current-daemon" "$PREV_TAG/state" "$CURR_TAG/daemon" "pass" "current daemon executes a new job on state created by previous daemon"
+case_begin "prev-state-current-execute" "sandman-z0f" "previous-state-current-daemon" "$PREV_TAG/state" "$CURR_TAG/daemon" "pass" "current daemon executes a new job on state created by previous daemon" "previous-state-backup-current-daemon"
 run_cli_step "$CURR_BIN" "$UP_CURR_ADDR" pipeline run upcopy --wait
 exec1=$STEP_RC; exec_out=$LAST_OUT; exec_err=$LAST_ERR
 run_cli_step "$CURR_BIN" "$UP_CURR_ADDR" file get upcopy@master:f.txt
@@ -93,7 +93,7 @@ else
   case_finish "fail" "execution on upgraded previous state failed: rc=${exec1},${exec2} output_rc=${exec2}."
 fi
 
-case_begin "prev-backup-current-verify-restore-drill" "sandman-z0f" "previous-backup-current-daemon" "$PREV_TAG/backup" "$CURR_TAG/verify+restore" "pass" "current daemon verifies/restore-drills previous backup and starts on extracted restored state"
+case_begin "prev-backup-current-verify-restore-drill" "sandman-z0f" "previous-backup-current-daemon" "$PREV_TAG/backup" "$CURR_TAG/verify+restore" "pass" "current daemon verifies/restore-drills previous backup and starts on extracted restored state" "previous-state-backup-current-daemon"
 run_local_step "$CURR_BIN" backup verify "$UPGRADE_BACKUP"
 b1=$STEP_RC; verify_out=$LAST_OUT; verify_err=$LAST_ERR
 drill_dir="$WORK/tmp/drill-upgrade-prev"
@@ -129,7 +129,7 @@ else
   case_finish "fail" "previous backup verify/restore/drill failed: verify=${b1} drill=${drill_rc} restore=${restore_rc} file=${up_rest_file_rc} nomig=${up_rest_nomig}."
 fi
 
-case_begin "prev-backup-current-restored-execute" "sandman-z0f" "previous-backup-current-daemon" "$PREV_TAG/backup" "$CURR_TAG/daemon" "pass" "current daemon executes a job on state restored from previous backup"
+case_begin "prev-backup-current-restored-execute" "sandman-z0f" "previous-backup-current-daemon" "$PREV_TAG/backup" "$CURR_TAG/daemon" "pass" "current daemon executes a job on state restored from previous backup" "previous-state-backup-current-daemon"
 run_cli_step "$CURR_BIN" "$UP_REST_ADDR" pipeline run upcopy --wait
 re1=$STEP_RC; re_out=$LAST_OUT; re_err=$LAST_ERR
 run_cli_step "$CURR_BIN" "$UP_REST_ADDR" file get upcopy@master:f.txt

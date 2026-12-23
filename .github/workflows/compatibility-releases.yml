@@ -131,6 +131,12 @@ jobs:
           print(report)
           PY
 
+      - name: Validate matrix result schema (version and caseGroup)
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          scripts/compat-verified-combinations.sh check-schema --result "$COMPAT_RESULTS"
+
       - name: Upload compatibility matrix report and work artifacts
         if: always()
         uses: actions/upload-artifact@v4
