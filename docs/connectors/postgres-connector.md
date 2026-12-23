@@ -250,11 +250,7 @@ PostgreSQL payload in `sourceCheckpoint`:
 
 ## Failure modes
 
-Runs settle with a structured error code, `retryable` flag, redacted message,
-unchanged checkpoint on failure, and an incremented failure counter. Repeated
-failures can auto-pause the connector per
-`policy.pauseAfterConsecutiveFailures`; transient retries back off with jitter
-inside the run timeout.
+Runs settle with a structured error code, `retryable` flag, redacted message, unchanged checkpoint on failure, and an incremented failure counter; repeated failures can auto-pause per `policy.pauseAfterConsecutiveFailures`, and transient retries back off with jitter inside the run timeout.
 
 | Code | Retryable | Typical cause and operator action |
 |---|---|---|

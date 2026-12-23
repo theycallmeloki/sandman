@@ -16,9 +16,12 @@ sandman dev --once
 ```
 
 `dev` starts an isolated local control plane and worker on loopback, runs the
-sample pipeline in a container, and leaves a versioned output commit you can
-inspect.
+sample pipeline in a container, and leaves a versioned `transform` commit with
+`clean.csv`, `summary.json`, and recorded provenance.
 
+- **Install:** download the prebuilt release binary and its matching `.sha256`
+  checksum, verify it, and put it on `PATH`; see [Installation](#installation).
+  `make build` builds the same static binary from source.
 - **Local requirements:** Linux or macOS, Docker, and `python:3.12-slim`
   available locally (or network access to pull it).
 - **Distributed:** run one `sandman daemon` control plane on a host and
@@ -28,19 +31,18 @@ inspect.
   LAN. The daemon owns the Docker socket; keep fabric ports private. See
   [Security](#security).
 
-Next: [Quickstart](docs/getting-started/quickstart.md) ·
-[Local workflows](docs/getting-started/local-workflows.md) ·
-[Workflows](docs/guides/workflows.md)
+Start here by audience:
+
+- **Data engineering teams:** [Quickstart](docs/getting-started/quickstart.md) · [Local workflows](docs/getting-started/local-workflows.md) · [Workflows](docs/guides/workflows.md)
+- **ML and document-processing teams:** [Document ingestion](docs/guides/document-ingestion-reference.md) · [Reference application](examples/document-intelligence/README.md)
+- **Operators and laboratories:** [Installation](docs/getting-started/installation.md) · [Operations](docs/operations/operations.md) · [Security](#security)
 
 ## Installation
 
 Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
-system daemon or sudo. You need Linux or macOS, Docker, and the project's
-declared image available locally or pullable from a registry.
-
-Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`,
-`sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256`
-file, verify the checksum, put it on `PATH`, and run:
+system daemon or sudo. Download the release binary (`sandman-linux-amd64`,
+`sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and
+its matching `.sha256` file, verify the checksum, put it on `PATH`, and run:
 
 ```sh
 VERSION=x.y.z  # published release, no leading v
@@ -70,9 +72,7 @@ read, 4 written, total 272.5), and state/logs under `.sandman/dev/`. A cold
 host pulls `python:3.12-slim`; `dev` checks `docker version` first. Run
 `sandman dev` to keep it running and watch `sandman.yaml` and `data/`; use
 the banner address for `sandman ls`, `get`, and `trace`, or `--clean` to
-reset. See [Quickstart](docs/getting-started/quickstart.md),
-[Local workflows](docs/getting-started/local-workflows.md), and
-[Project definition](docs/guides/project-definition.md).
+reset. See [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), and [Project definition](docs/guides/project-definition.md).
 
 ## Why Sandman
 
@@ -154,11 +154,10 @@ equivalent to running containers as a privileged user on that host. See
 - Document ingestion and OCR-style pipelines with mixed CPU/GPU stages,
   quality checks, quarantine, and serving a built index.
 - Embeddings, evaluation, image processing, and repository snapshot analysis
-  with deterministic or GPU-accelerated batch jobs.
-- Chained pipelines with revision-level provenance; scheduled (`@every`),
-  size-triggered, watched, or backfilled ingestion.
-- Dataset exploration, promotion, and rollback; long-lived service pipelines
-  consuming a promoted dataset; ad-hoc debugging with `sandman run`.
+  with deterministic or GPU-accelerated batch jobs; chained pipelines with
+  scheduled (`@every`), size-triggered, watched, or backfilled ingestion.
+- Dataset exploration, promotion, and rollback; long-lived service pipelines;
+  ad-hoc debugging with `sandman run`.
 - Not a fit for hostile/multi-tenant networks, strict tenant isolation, a
   full cluster scheduler, managed cloud hosts, or training/serving frameworks.
 

@@ -136,25 +136,14 @@ and inbound links atomically.
 
 ## Current documentation, history, and the archive
 
-- Active docs describe what the product, contract, or contributor workflow
-  does now, in the present tense, with one authoritative active home.
-- Dated investigation, audit, verification, planning, and sprint records are
-  not current documentation. Extract any lasting guarantee into an active
-  behavior-named doc or ADR first, then move only the historical remainder to
-  the [engineering archive](../audits/archive/README.md) using the dated layout
-  in the naming policy, or delete it to git history when it has no remaining
-  evidence value.
-- Do not create new numbered or sequentially named audit documents,
-  completed-work inventories, closure/sign-off records, or new process layers.
-- Link the archive only as optional historical evidence; do not make archive
-  paths or anchors required dependencies of tests, gates, scripts, or
-  procedures.
-- State each status, maturity, qualification, compatibility, and scope fact
-  from its owning source in the
-  [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership).
-  Prefer linking to the capability registry, feature guide, ADR, qualification
-  registry, compatibility policy, scope record, or issue over copying its
-  mutable content; generate a view only when a script owns the source.
+Follow the [documentation history policy](documentation-history-policy.md) and
+[naming and archive policy](../naming-and-archive-policy.md): active docs
+describe current behavior in the present tense, each fact has one authoritative
+source per [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership),
+and dated investigation, audit, verification, planning, and sprint records
+stay out of active docs in the [engineering archive](../audits/archive/README.md)
+(or git history when no evidence value remains). Do not add new process layers,
+and link the archive only as optional historical evidence.
 
 ## Generated documents
 
@@ -183,36 +172,21 @@ and no-hand-edit warning.
 
 ## Validation commands
 
-Run the checks that cover the files you changed. Exact commands:
+Run the checks that cover the files you changed:
 
 ```sh
-# Full documentation policy gate (static checks plus Go sync/alignment guards)
-scripts/check-lifecycle-docs-policy.sh
-make check-lifecycle-docs-policy
-
-# Static-only policy checks (docs existence, fixed anchors, links, terminology)
-scripts/check-lifecycle-docs-policy.sh --static-only
-
-# Individual guards
+scripts/check-lifecycle-docs-policy.sh          # full policy gate plus Go sync guards
+scripts/check-lifecycle-docs-policy.sh --static-only   # links, anchors, terminology
 scripts/check-markdown-links.sh
 scripts/check-terminology.sh
 
-# Checker and policy self-tests
-scripts/check-markdown-links-test.sh
+scripts/check-markdown-links-test.sh            # checker self-tests
 scripts/check-terminology-test.sh
 scripts/check-lifecycle-docs-policy-test.sh
 
-# Documentation sync Go tests (also run by the full policy gate)
-go test -count=1 ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'
-go test -count=1 . -run '^(TestStateOwnershipRegistryGuard|TestStateOwnershipOperatorDocLinks)$'
-
-# Qualification records, when the registry or matrix changes
-make check-qualification-registry
+make check-qualification-registry               # when registry/matrix changes
 scripts/qualification-matrix.sh --check
-scripts/qualification-matrix-test.sh
-
-# Public/private boundary and secret scan before publishing content
-scripts/release-hygiene.sh
+scripts/release-hygiene.sh                      # public/private boundary
 scripts/secret-scan.sh --tree
 ```
 
