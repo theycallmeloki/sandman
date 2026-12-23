@@ -6,9 +6,9 @@ risk gates, durable approval requests/decisions/consumption under `approvals/`,
 API/CLI/events/audit, fail-closed `approvals_require_identity`). Approval actor
 identity is only partially wired to RBAC principals; see
 [feature-boundaries.md](feature-boundaries.md#approvals-and-risk-gates). No
-qualification-level or milestone change. Date: 2026-12-21. Bead:
-`sandman-xnrx`. Evidence baseline: repository tree at commit `7e45a3d` plus
-the checked-in M11/M12/M14 evidence cited below.
+qualification-level change. Date: 2026-12-21. Evidence baseline: repository
+tree at commit `7e45a3d` plus the checked-in qualification,
+reference-application, and operations benchmark evidence cited below.
 
 Related: [ADR 0004](../adr/0004-dataset-promotion.md) (promotion plan/apply/
 rollback/audit), [ADR 0009](../adr/0009-revision-assessment.md) (production
@@ -101,18 +101,18 @@ The design must compose with the contracts already checked in:
 | Threat model ([sandman-threat-model.md](../concepts/sandman-threat-model.md#the-seven-deferral-conditions-2026-11-24-memo), [sandman-threat-model.md](../concepts/sandman-threat-model.md#when-full-rbactenancy-becomes-required)) | Tenancy/RBAC deferred only while seven conditions hold; principal-level audit attribution is an explicit trigger. | Approvals are not a substitute for RBAC; the identity prerequisite is governed by the same deferral conditions and triggers. |
 | Audit/usage surfaces ([state-ownership.md](../operations/state-ownership.md#daemon-state-directory-state), [usage-attribution.md](../reference/usage-attribution.md#storage-and-immutability)) | Mutation audit is best-effort, value-free observability; usage is measured/derived job and pipeline attribution with explicit unknown values and no principal fields. | Approval state transitions need authoritative durable records, not best-effort audit alone. Usage accounting is unchanged and cannot fabricate principal or monetary attribution. |
 
-M11/M12/M14 evidence boundaries constrain what this design may claim:
+Qualification, reference-application, and benchmark evidence boundaries constrain what this design may claim:
 [qualification-matrix.md](../contributing/qualification-matrix.md#summary) records all 23
 implemented features with 0 at L6, `auth-security-secrets` at L3 with no
 independent security audit, and bounded L4/L5 evidence for promotion/
-operator flows; the M11 clean-environment operator baseline covers six
+operator flows; the clean-environment operator baseline covers six
 workflows and does not include approval workflows
 ([operator-experience-metrics.md](../contributing/operator-experience-metrics.md#metric-definitions),
 [clean-environment-qualification.md](../contributing/clean-environment-qualification.md));
-M12 reference-application evidence is same-repository branch CAS promotion
+Reference-application evidence is same-repository branch CAS promotion
 with an explicitly bounded process-backend run
 ([reference-document-intelligence.md](../guides/reference-document-intelligence.md#11-non-goals-and-limits));
-and M11/M14 benchmark/qualification captures are single-sample or bounded and
+and operations benchmark/qualification captures are single-sample or bounded and
 do not establish a live-cluster or multi-principal baseline
 ([benchmark-history.md](../contributing/benchmark-history.md#checked-in-history),
 [qualification-evidence.md](../contributing/qualification-evidence.md#explicit-limitations)).
@@ -690,7 +690,7 @@ deferred; the documented API/CLI slice is implemented as recorded in
      `rbac`/Bearer deployments; the legacy compatibility principal cannot
      satisfy multi-principal policy.
 - **No qualification claim:** the bounded implementation slice does not
-  change the qualification matrix, MILESTONE status, M13 ranking dispositions,
+  change the qualification matrix, milestone status, expansion ranking dispositions,
   or claim a production-ready/qualified multi-stage approval capability. Full
   multi-stage approvals remain gated behind complete identity/actor
   resolution and qualification; this document specifies the full contract

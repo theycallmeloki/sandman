@@ -1,9 +1,10 @@
 # ADR 0008: Source connector framework with immutable revisions and durable checkpoints
 
-- Status: Accepted (design contract; implementation tracked by `sandman-d7i`
-  through `sandman-cfy` and `sandman-2s6` through `sandman-5qs`)
+- Status: Accepted (design contract; implementation covers shared core, S3/MinIO
+  and PostgreSQL adapters, and later adapters)
 - Date: 2026-12-19
-- Bead: `sandman-khh` (M12-SRC-1), parent `sandman-v99`
+- Scope: Source connector framework with immutable revisions and durable
+  checkpoints.
 - Related: [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md),
   [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md),
   [`0004-dataset-promotion.md`](0004-dataset-promotion.md),
@@ -526,7 +527,7 @@ bounded exponential backoff with jitter and respect the run timeout.
 
 ### 8. First implementation plan
 
-Shared core (`sandman-d7i` and follow-ups):
+Shared core:
 
 - `internal/connectors` (or equivalent isolated package): declaration
   parser/validator and immutable version archive, secret-reference
@@ -541,9 +542,9 @@ Shared core (`sandman-d7i` and follow-ups):
   and compatibility fixtures; unknown newer connector schemas/checkpoints
   are refused rather than rewritten.
 - CLI/API routes, client package methods/types, JSON contract fixtures, and
-  sentinel-secret redaction tests are part of `sandman-d7i`.
+  sentinel-secret redaction tests are part of the shared core.
 
-S3/MinIO (`sandman-ce1`, `sandman-1ev`, `sandman-cfy`):
+S3/MinIO:
 
 1. Adapter with SigV4 signing, configurable endpoint/region/path-style,
    system/secret CA TLS, no cross-host credential forwarding on redirects,
@@ -560,7 +561,7 @@ S3/MinIO (`sandman-ce1`, `sandman-1ev`, `sandman-cfy`):
    fixtures and operator docs cover bucket configuration, credentials,
    prefixes, schedules, checkpoints, reset, and limits.
 
-PostgreSQL (`sandman-2s6`, `sandman-j1r`, `sandman-5qs`):
+PostgreSQL:
 
 1. Adapter with connection string construction from config + secret refs,
    TLS modes, read-only transaction/session safety, statement/connect
@@ -575,8 +576,7 @@ PostgreSQL (`sandman-2s6`, `sandman-j1r`, `sandman-5qs`):
 3. Contract fixtures/docs cover configuration, secret references,
    schema/query mapping, checkpoints, bounds, and failure modes.
 
-Later adapters (`sandman-otq`, `sandman-aiq`, `sandman-izo`,
-`sandman-1fh`, `sandman-e1z`, `sandman-hca`) implement the extension points
+Later adapters implement the extension points
 below without changing the shared core, declaration schema semantics, or
 commit/checkpoint protocol.
 
@@ -588,7 +588,7 @@ status. A source adapter is a compiled-in Go implementation registered by
 source type name (no dynamically loaded plugins or user code in v1):
 
 ```go
-// Package layout is illustrative; names are fixed by the implementation bead.
+// Package layout is illustrative; names are fixed by the implementation.
 type Adapter interface {
     Type() string
     Validate(raw Config) (Spec, error)                 // strict schema
@@ -613,8 +613,7 @@ bounded planning/staging, deterministic materialization, checkpoint codec
 with version, and contract/failure fixtures. Authentication differences
 (AWS workload identity, GCS/Azure, Kafka SASL/TLS, HTTP bearer/ETag/Last-
 Modified, Hugging Face revisions) belong to adapters; provider-specific
-extension beyond S3-compatible bindings is tracked separately by
-`sandman-e1z`/`sandman-hca`.
+extension beyond S3-compatible bindings is tracked separately.
 
 ### 10. Compatibility, security, and limits
 
@@ -697,11 +696,11 @@ Security (extending the threat model's trusted-LAN, single-team boundary):
 
 ## Consequences and enforcement
 
-- `sandman-d7i` implements the declaration schema, validation, secret
+- The implementation includes the declaration schema, validation, secret
   references, control-plane state/API/CLI/status, and shared run/checkpoint
-  scaffolding; `sandman-ce1`/`sandman-1ev` and `sandman-2s6`/`sandman-j1r`
-  implement the two first adapters on the shared protocol;
-  `sandman-cfy`/`sandman-5qs` add contract fixtures and operator docs.
+  scaffolding; the S3/MinIO and PostgreSQL adapters implement the two first
+  adapters on the shared protocol; contract fixtures and operator docs cover
+  both.
 - Tests pin: strict schema/secret rejection and sentinel redaction; version
   freeze on update; source-identity reset rules; checkpoint-commit crash
   points (stage/commit/publish/checkpoint) never duplicate/skip; S3

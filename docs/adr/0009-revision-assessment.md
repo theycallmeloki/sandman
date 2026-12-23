@@ -1,8 +1,9 @@
 # ADR 0009: Immutable revision assessment and production eligibility
 
-- Status: Accepted (design contract; implementation pending under `sandman-8o5`)
+- Status: Accepted (design contract; implementation covers schema, persisted
+  settlement, and promotion/query integration)
 - Date: 2026-12-19
-- Bead: `sandman-b2l` (M10 revision assessment)
+- Scope: Immutable revision assessment and production eligibility.
 - Related:
   [`0001-input-binding-late-binding-replay.md`](0001-input-binding-late-binding-replay.md)
   (bindings, manifests, replay identity),
@@ -60,8 +61,8 @@ query, but it has no immutable, addressable decision document:
    suppressed is spread across `JobOutcome`, quality settings, pipeline
    partial-output policy, and commit lifecycle. The policy snapshot that
    produced the outcome is not stored as one value with the evidence.
-4. **Failed or unverified output must be blocked by default.** The M10
-   contract requires failed, killed, skipped, partial-output, and unverified
+4. **Failed or unverified output must be blocked by default.** The revision
+   assessment contract requires failed, killed, skipped, partial-output, and unverified
    producer revisions to be ineligible under required validation. That rule
    needs one implemented classifier, not per-consumer interpretations.
 
@@ -361,7 +362,7 @@ explicit gaps.
 
 ### 8. Query/API surface
 
-The implementation bead fixes exact route/client naming; the contract is:
+The implementation fixes exact route/client naming; the contract is:
 
 - **Per-job assessment** (`GET /api/v1/jobs/{jobId}/assessment`,
   `client.GetJobAssessment`): `schemaVersion: 1` response containing
@@ -500,7 +501,7 @@ The implementation bead fixes exact route/client naming; the contract is:
     redaction sentinel tests (no secret/env values in assessments, API JSON,
     reasons, or logs), and deep-check consistency validation of assessment
     hashes/evidence anchors.
-- Implementation order under `sandman-8o5`: schema/classifier + persisted
+- Implementation order: schema/classifier + persisted
   settlement write and fail-closed publication ordering; promotion/query
   integration with legacy derivation; state inventory/migration/backup
   wiring; optional offline legacy backfill and reverse-provenance index

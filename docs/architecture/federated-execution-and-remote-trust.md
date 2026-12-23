@@ -3,7 +3,7 @@
 Status: Design — design contract for federated workload execution and remote
 trust/placement policies (documentation only). No runtime, wire, schema, state,
 qualification-level, or milestone changes are included. Implementation is
-**deferred and not scheduled** under the M13 expansion ranking and the
+**deferred and not scheduled** under the expansion ranking and the
 threat-model activation triggers below. A bounded in-memory, in-process
 fake-peer prototype is documented in
 [federated-execution-prototype.md](federated-execution-prototype.md); it
@@ -12,9 +12,10 @@ and does not change this deferral
 ([feature-boundaries.md](feature-boundaries.md#federated-execution)).
 
 - Date: 2026-12-21
-- Bead: `sandman-hzvq`
+- Scope: Federated workload execution and remote trust/placement policies
+  design.
 - Evidence baseline: repository tree at `7e45a3d`, plus the checked-in
-  M11/M12/M13/M14 documents and tests cited throughout.
+  qualification, design, ranking, and benchmark documents and tests cited throughout.
 - Related:
   [`expansion-priorities.md`](expansion-priorities.md),
   [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
@@ -55,7 +56,7 @@ and reconciliation behavior, data locality/transfer rules, secret isolation,
 bounded resource limits, compatibility, and explicit non-goals.
 
 The design is bounded and deliberately does **not** approve implementation.
-The M13 ranking keeps federated execution deferred until its activation
+The expansion ranking keeps federated execution deferred until its activation
 triggers and prerequisites are met
 ([`expansion-priorities.md`](expansion-priorities.md), "Deferred:
 Federated execution"). This ADR supplies the contract to evaluate when those
@@ -653,7 +654,7 @@ re-enrollment.
   permitted remote worker, but it must not introduce shared read-only object
   storage, worker-to-worker transfer, or cross-installation dataset
   replication. Shared read/peer transports and full replication activation
-  remain deferred under M13 rankings 4 and 5 and the ADR 0014 decision gates;
+  remain deferred under expansion rankings 4 and 5 and the ADR 0014 decision gates;
   the bounded filesystem mirror and selected one-way pull path exist
   separately and do not approve federation use
   ([feature-boundaries.md](feature-boundaries.md#shared-object-storage-and-worker-transfer),
@@ -998,16 +999,16 @@ unearned, and the live-cluster/second-host runs remain unrun
 
 Primary grounding for this record:
 
-- M13 ranking and deferral: [`expansion-priorities.md`](expansion-priorities.md)
+- Expansion ranking and deferral: [`expansion-priorities.md`](expansion-priorities.md)
   (deferred federated execution; identity/RBAC prerequisite; shared storage
   and replication deferrals; qualification limits).
-- M12 design contracts: [`ADR 0013`](../adr/0013-workspace-environments.md),
+- Design contracts: [`ADR 0013`](../adr/0013-workspace-environments.md),
   [`workspace-model.md`](../concepts/workspace-model.md) (ownership versus
   authz; full identity/RBAC deferred, bounded opt-in `rbac` with partial route
   coverage), [`ADR 0008`](../adr/0008-source-connectors.md),
   [`ADR 0011`](../adr/0011-dataset-contracts.md),
   [`ADR 0012`](../adr/0012-event-bus.md) (non-goals).
-- M11/M14 verification and boundaries: [`deep-check.md`](../operations/deep-check.md),
+- Consistency and operations verification boundaries: [`deep-check.md`](../operations/deep-check.md),
   [`ADR 0007`](../adr/0007-deep-consistency-check.md),
   [archived scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md) (deferrals, qualification
   limits), [archived verification record](../audits/archive/fourth/verification-evidence.md),
@@ -1056,7 +1057,7 @@ Primary grounding for this record:
 | Split-brain or stale authority | Partitioned network produces conflicting work or stale results. | Single origin authority, monotonic fencing, clock-skew bounds, expiry, reject stale tokens; no co-scheduling. |
 | State growth and backup/restore loss | Unbounded leases/audit or keys lost/leaked through backup. | Declared state root, bounded retention, excluded private keys, migration/backup/restore/reset tests. |
 | Capability/limit spoofing | Origin overestimates provider capacity or isolation. | Declared profiles bound by offer/grant, provider-side enforcement, explicit trust tiers, qualification and audits. |
-| Operational complexity and scope creep | Federation evolves into multi-installation state replication. | Explicit non-goals, ADR 0014 gates, M13 ranking deferral, bounded grants and canary rollout. |
+| Operational complexity and scope creep | Federation evolves into multi-installation state replication. | Explicit non-goals, ADR 0014 gates, expansion ranking deferral, bounded grants and canary rollout. |
 | Unrun qualification | Loopback/stub results overstate real WAN/multi-host behavior. | Require second host/live cluster, partition/fault, full-scale transfer, security audit, and updated evidence before claims. |
 
 ### Open questions

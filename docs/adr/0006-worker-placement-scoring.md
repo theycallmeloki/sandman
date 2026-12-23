@@ -1,8 +1,7 @@
 # ADR 0006: Deterministic data-aware worker placement scoring
 
-- Status: Proposed (design for `sandman-9j9.3.40`; implementation follow-ups
-  `sandman-9j9.3.41`, explain surface `sandman-9j9.3.42`, test matrix
-  `sandman-9j9.3.43`)
+- Status: Proposed (design contract; implementation slices cover scheduler,
+  explain output, and heterogeneous multi-worker tests)
 - Date: 2026-12-17
 - Related: [`worker-cache.md`](../reference/worker-cache.md) (cache state, digest
   verification, transfer fallback), [`benchmarks.md`](../contributing/benchmarks.md)
@@ -609,14 +608,14 @@ compatibility and are derived from the same decision snapshot.
   values, and the exact `waitingReason`; an override that pins an ineligible
   host yields a deterministic rejection, not a silent fallback.
 
-### 9. Test cases for .3.41–.3.43
+### 9. Test cases for scheduler, explain, and multi-worker stability
 
 All tests must inject a fixed decision clock and build snapshots explicitly
 (no wall-clock sleeps), sort/compare JSON deterministically, and keep
 existing placement/conformance tests passing. They should use tiny synthetic
 metrics rather than containers.
 
-#### `sandman-9j9.3.41` — scheduler implementation
+#### Scheduler implementation
 
 | ID | Scenario | Expected |
 |---|---|---|
@@ -640,7 +639,7 @@ metrics rather than containers.
 | S18 | Cancellation/release and failed placement | Reservations made for a selected job are released exactly once on settle/cancel; no ghost load in later decisions |
 | S19 | Legacy compatibility: unconstrained job, and label/GPU-only fleet with equal metrics | Unconstrained job remains `local_default`; equal metrics fall back to existing free-GPU/name ordering; existing cache/hard-constraint behavior preserved |
 
-#### `sandman-9j9.3.42` — explain human/JSON output
+#### Explain human/JSON output
 
 | ID | Scenario | Expected |
 |---|---|---|
@@ -650,7 +649,7 @@ metrics rather than containers.
 | E4 | Unconstrained/local job and unplaceable job | `mode=local_default` / `unplaceable` with waiting reasons and no fabricated scores for ineligible hosts |
 | E5 | Stale/unknown metrics (cache, capacity, link, health) | `metricsFreshness` and `unknownMetrics` expose stale/unknown status; no fabricated measured values |
 
-#### `sandman-9j9.3.43` — multi-worker heterogeneous tests and stability
+#### Multi-worker heterogeneous tests and stability
 
 | ID | Scenario | Expected |
 |---|---|---|

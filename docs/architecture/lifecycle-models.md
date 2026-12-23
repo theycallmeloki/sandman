@@ -1,14 +1,13 @@
-# Lifecycle state-machine models and properties (M6)
+# Lifecycle state-machine models and properties
 
 Status: Stable — authoritative lifecycle state-machine model definitions and
 properties mapping the durable state constants and recovery boundaries.
 
 This document describes the reusable lifecycle model definitions in
-`internal/lifecycle` (bead `sandman-9j9.2.28`) and maps them to the durable
+`internal/lifecycle` and maps them to the durable
 state constants and recovery boundaries in the daemon. The models are
 deterministic, stateless definitions (no package-level mutable state) and are
-shared by the model tests and the generated-sequence runner added by
-`sandman-9j9.2.29`.
+shared by the model tests and the generated-sequence runner.
 
 Normative behavior remains [correctness-invariants.md](correctness-invariants.md),
 [recovery-indexes.md](../operations/recovery-indexes.md), and durable state

@@ -11,8 +11,9 @@ This document specifies the design contract for a continuously tested
 production reference project covering document ingestion,
 OCR/extraction, normalization, chunking, GPU embeddings,
 quality/quarantine, promotion/rollback, historical backfill, and search
-serving. It is the design contract for `sandman-6au`, `sandman-gtz`,
-`sandman-p7y`, `sandman-6do`, and `sandman-828`, and complements
+serving. It is the design contract for the extraction, normalization and
+embedding, search-index and serving, continuous CI qualification, and
+operator runbook slices, and complements
 [ADR 0008](../adr/0008-source-connectors.md), [project definitions](project-definition.md),
 [quality gates](../reference/quality-gates.md), [promotion](promotion.md),
 [backfill](backfill.md), and [worker placement](../operations/worker-placement.md).
@@ -46,7 +47,7 @@ layout is:
 
 ```text
 reference/document-intelligence/
-  README.md                         operator-facing overview (sandman-828)
+  README.md                         operator-facing overview
   images.lock.json                  pinned image refs/digests and tool versions
   models/embedding-models.json      model registry (names, revisions, digests)
   models/<model-revision>/          pinned model/tokenizer artifacts (small, offline)
@@ -211,7 +212,7 @@ Common conventions across stages:
   emitted only for documents that complete extraction but fail content
   quality checks (handled by quality gates).
 
-### 3.1 `extract` — CPU OCR/extraction (bead `sandman-6au`)
+### 3.1 `extract` — CPU OCR/extraction
 
 Project `docs-extract` (`projects/extract/sandman.yaml`), pipeline `extract`,
 image `doc-tools` (pinned digest; contains PyMuPDF/poppler, Tesseract with
@@ -270,7 +271,7 @@ Expected outputs (per fixture, pinned by `expected/`):
   job fails quality and a quarantine commit is written while `candidate` is
   not published.
 
-### 3.2 `normalize` — CPU normalization (bead `sandman-gtz`)
+### 3.2 `normalize` — CPU normalization
 
 Project `docs-normalize`, pipeline `normalize`, image `doc-tools`, placement
 `cpu`, resources `cpu-small`, input `extractions` =
@@ -306,7 +307,7 @@ Expected outputs: all six valid docs produce exact golden `normalized.json`
 and `text.txt`; `unicode-notice` is NFC-identical; `digital-invoice` retains
 all table tokens in order; page offsets equal page text boundaries.
 
-### 3.3 `chunk` — CPU deterministic chunking (bead `sandman-gtz`)
+### 3.3 `chunk` — CPU deterministic chunking
 
 Project `docs-chunk`, pipeline `chunk`, image `doc-tools`, placement `cpu`,
 resources `cpu-small`, input `normalized` = `normalize@master:/docs/*`,
@@ -345,7 +346,7 @@ Expected outputs: exact golden `chunks.jsonl` per fixture, deterministic
 characters covered match `text.txt`; `unicode-notice` chunks preserve NFC
 offsets. Golden chunk counts/digests are recorded in `expected/outcomes.json`.
 
-### 3.4 `embed` — GPU embeddings and model versions (bead `sandman-gtz`)
+### 3.4 `embed` — GPU embeddings and model versions
 
 Project `docs-embed`, pipeline `embed`, image `embed-gpu` (pinned digest;
 CUDA runtime, offline runtime, both pinned model artifacts, helper script),
@@ -416,7 +417,7 @@ records dim 64, v2 records dim 96; `vectorSha256` matches golden; repeated
 run produces zero processed datums; search query embedding for a query using
 the same preprocessing matches the pipeline embedding within tolerance.
 
-### 3.5 `search-index` — CPU deterministic index build (bead `sandman-p7y`)
+### 3.5 `search-index` — CPU deterministic index build
 
 Project `docs-index`, pipeline `search-index`, image `doc-tools`, placement
 `cpu`, resources `cpu-small`, input dataset = cross-join of the dataset-wide
@@ -456,7 +457,7 @@ version; counts equal sum of document chunk counts; model v1/v2 manifests
 differ correctly; no vector columns missing. `expected/outcomes.json`
 records exact file tree digests except vector numeric tolerance fields.
 
-### 3.6 `search-api` — live serving service (bead `sandman-p7y`)
+### 3.6 `search-api` — live serving service
 
 Project `docs-serve`, pipeline `search-api`, image `search-api` (pinned;
 includes sandbox HTTP server, model artifacts for both `mini-embed-v1` and
@@ -621,7 +622,7 @@ Golden rules:
   checks (`maxAbsDiff <= 2e-3`, cosine similarity >= 0.9999) are design
   targets, not executed in the checked-in workflow. Search results compare
   ordered IDs and rounded scores within `1e-4`; top-1 document is exact.
-- `expected/outcomes.json` is the single source for `sandman-6do` assertions:
+- `expected/outcomes.json` is the single source for CI qualification assertions:
   live flow (raw-1→raw-2→raw-3) waits for each stage candidate, verifies
   quality, promotes, verifies golden tree digests/counts; model v1→v2 switch
   with backfill; degraded failure/quarantine; rollback; search API queries;
@@ -697,7 +698,7 @@ asserts the listed postconditions:
 | Secret rotation/missing | Rotate MinIO secret; delete referenced secret before sync | Next attempt uses rotated value; missing secret blocks with `secret_missing` and no credential leak; checkpoint unchanged | Recreate secret, run resumes; sentinel never appears in output/logs/status. |
 | Disk pressure/quota | Exercise low-disk/disk-pressure pause or quota exhaustion during staging/job | Admission pauses or staging fails cleanly without advancing checkpoints; no partial publication; existing production/serving remains healthy | Free space/resume; retry succeeds; scratch cleaned. |
 
-## 9. Continuous CI qualification (bead `sandman-6do`)
+## 9. Continuous CI qualification
 
 CI runs the reference as a bounded, deterministic integration workflow
 (`.github/workflows/reference-document-intelligence.yml`, driven by
@@ -778,15 +779,15 @@ unclaimed):
    artifacts include sanitized stage outcome JSON, job/quality/promotion
    IDs, and tree digests (no secrets, no host paths).
 
-## 10. Implementation bead map and acceptance checks
+## 10. Implementation slice map and acceptance checks
 
-| Bead | Scope in this reference | Acceptance checks |
+| Slice | Scope in this reference | Acceptance checks |
 |---|---|---|
-| `sandman-6au` | Fixtures/SHA256SUMS; `doc-tools` image; `extract` project/scripts/schema/quality; filesystem importer; raw golden outputs; CPU placement; failure fixtures and extraction tests. | `sandman validate` passes; fixed fixtures produce exact golden extract outputs; corrupt/encrypted fail deterministically; degraded low-confidence quarantines; filesystem ingest raw-1/2/3 snapshots; placement on `cpu` worker. |
-| `sandman-gtz` | `normalize`, `chunk`, `embed` projects/scripts/model registry/pinned model artifacts/GPU placement/CPU CI overlay; deterministic normalization/chunking/vectors; dedup/cache-hit and model v1/v2 switching tests. | Exact golden normalized/chunk outputs and IDs; model v1 dim 64/v2 dim 96 exact CPU oracle/vector tolerance on GPU; repeated run cache hit; model switch produces new outputs without v1 reuse; GPU placement explains. |
-| `sandman-p7y` | `search-index` and `search-api` projects/services; quality checks/quarantine config; promotion C1 evidence checks; rollback; serving API endpoints and reload; backfill driver and model-version backfill scenario. | Quality reject/quarantine prevents promotion; index golden/counts; promotion plan/apply/rollback with audit and serving reload; search golden queries/errors; staged backfill over raw history succeeds and final index promotable/rollbackable. |
-| `sandman-6do` | `tools/verify_goldens.py`, `ci/expected-outcomes.json`, CI workflow/make target, bounded CPU/golden lane, failure drills, artifact reporting; GPU and MinIO lanes remain design targets. | CI runs the bounded reference workflow and fails on any injected regression (golden, quality, rollback, restart, duplicate commit, placement, secret leak, determinism); bounded runtime/timeouts. No GPU or MinIO qualification lane is wired or claimed. |
-| `sandman-828` | Operator runbook/README referring to this spec: bootstrap, workers/labels, images/models, live flow, backfill, rollback, quarantine cleanup, CI run and troubleshooting ([operator runbook](../operations/reference-document-intelligence-runbook.md), [asset README](../../examples/document-intelligence/README.md)). | Documented commands reproduce the golden workflow on a clean deployment with required workers. |
+| Extraction | Fixtures/SHA256SUMS; `doc-tools` image; `extract` project/scripts/schema/quality; filesystem importer; raw golden outputs; CPU placement; failure fixtures and extraction tests. | `sandman validate` passes; fixed fixtures produce exact golden extract outputs; corrupt/encrypted fail deterministically; degraded low-confidence quarantines; filesystem ingest raw-1/2/3 snapshots; placement on `cpu` worker. |
+| Normalization, chunking, and embeddings | `normalize`, `chunk`, `embed` projects/scripts/model registry/pinned model artifacts/GPU placement/CPU CI overlay; deterministic normalization/chunking/vectors; dedup/cache-hit and model v1/v2 switching tests. | Exact golden normalized/chunk outputs and IDs; model v1 dim 64/v2 dim 96 exact CPU oracle/vector tolerance on GPU; repeated run cache hit; model switch produces new outputs without v1 reuse; GPU placement explains. |
+| Search index, quality/quarantine, and serving | `search-index` and `search-api` projects/services; quality checks/quarantine config; promotion eligibility evidence checks; rollback; serving API endpoints and reload; backfill driver and model-version backfill scenario. | Quality reject/quarantine prevents promotion; index golden/counts; promotion plan/apply/rollback with audit and serving reload; search golden queries/errors; staged backfill over raw history succeeds and final index promotable/rollbackable. |
+| Continuous CI qualification | `tools/verify_goldens.py`, `ci/expected-outcomes.json`, CI workflow/make target, bounded CPU/golden lane, failure drills, artifact reporting; GPU and MinIO lanes remain design targets. | CI runs the bounded reference workflow and fails on any injected regression (golden, quality, rollback, restart, duplicate commit, placement, secret leak, determinism); bounded runtime/timeouts. No GPU or MinIO qualification lane is wired or claimed. |
+| Operator runbook | Operator runbook/README referring to this spec: bootstrap, workers/labels, images/models, live flow, backfill, rollback, quarantine cleanup, CI run and troubleshooting ([operator runbook](../operations/reference-document-intelligence-runbook.md), [asset README](../../examples/document-intelligence/README.md)). | Documented commands reproduce the golden workflow on a clean deployment with required workers. |
 
 ---
 

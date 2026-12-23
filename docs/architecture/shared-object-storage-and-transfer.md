@@ -13,7 +13,8 @@ capability negotiation, or cloud driver) is documented in
 [feature-boundaries.md](feature-boundaries.md#shared-object-storage-and-worker-transfer).
 
 - Date: 2026-12-21
-- Bead: `sandman-m8l` (M13 shared distributed object storage design)
+- Scope: Shared distributed object storage and worker-to-worker object
+  transfer design.
 - Related:
   [`adr/0014-transfer-and-locality-decision.md`](../adr/0014-transfer-and-locality-decision.md),
   [`expansion-priorities.md`](expansion-priorities.md),
@@ -199,11 +200,11 @@ The recorded evidence is bounded and single-host. Per
   [`benchmarks.md`](../contributing/benchmarks.md)), but fleet-scale hit rate,
   bytes saved, report payload, and hotspot behavior are not measured. The
   default 1 GiB cache cannot hold a 50 GiB input.
-- M13 explicitly **deferred** shared distributed object storage and recorded
+- The expansion ranking explicitly **deferred** shared distributed object storage and recorded
   the ADR 0014 activation gates: measured multi-host bottleneck, qualified
   full-scale transfer results, and accepted operational/security review of
   read credentials, GC leases, fallback, and any new transport boundary
-  ([`expansion-priorities.md`](expansion-priorities.md)). The archived M14
+  ([`expansion-priorities.md`](expansion-priorities.md)). The archived operations
   [verification record](../audits/archive/fourth/verification-evidence.md)
   likewise preserves these qualification limits; they remain current limits,
   not historical claims.
@@ -864,5 +865,5 @@ declaration. The migration is an additive, capability-negotiated rollout.
 - Immediate effect of this record: none on runtime behavior or state. The
   existing verified control-plane streaming path, local CAS, worker cache,
   and locality scheduling remain the supported implementation; ADR 0014
-  and the M13 deferral remain the decision of record until the gates and
+  and the expansion deferral remain the decision of record until the gates and
   open questions above are resolved.

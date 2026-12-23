@@ -470,7 +470,7 @@ logs and state. To record a new release pair:
 
 ### CLI/daemon contract matrix
 
-Bead `sandman-xix` (previous CLI -> current daemon):
+Previous CLI -> current daemon:
 
 | Case id | Expected | What is executed/checked |
 | --- | --- | --- |
@@ -485,7 +485,7 @@ Bead `sandman-xix` (previous CLI -> current daemon):
 | `prev-cli-missing-job-error-current-daemon` | fail | Missing job returns readable `job "..." not found ... (404)`. |
 | `prev-cli-override-flags-unavailable` | unsupported | v0.3.30 CLI has no `--override-actor`/`--override-reason`; flags are rejected locally (`unknown flag`). |
 
-Bead `sandman-ajr` (current CLI -> previous daemon):
+Current CLI -> previous daemon:
 
 | Case id | Expected | What is executed/checked |
 | --- | --- | --- |
@@ -503,7 +503,7 @@ Bead `sandman-ajr` (current CLI -> previous daemon):
 
 ### Previous worker -> current daemon
 
-Bead `sandman-4nk`. The actual previous release worker binary runs against the
+The actual previous release worker binary runs against the
 current daemon:
 
 | Case id | Expected | What is executed/checked |
@@ -515,7 +515,7 @@ current daemon:
 
 ### Current worker -> previous daemon
 
-Bead `sandman-ihj`:
+Cases:
 
 | Case id | Expected | What is executed/checked |
 | --- | --- | --- |
@@ -530,7 +530,7 @@ path against the same registration endpoint with incompatible declarations.
 
 ### Mixed-version fleet rolling upgrade
 
-Bead `sandman-837`. A dedicated current daemon runs two previous workers and
+A dedicated current daemon runs two previous workers and
 one current worker:
 
 | Case id | Expected | What is executed/checked |
@@ -543,7 +543,7 @@ one current worker:
 
 ### Previous state/backup -> current daemon
 
-Bead `sandman-z0f`. State and a backup are created by the actual previous
+State and a backup are created by the actual previous
 release daemon/CLI, then loaded by the actual current daemon:
 
 | Case id | Expected | What is executed/checked |
@@ -555,7 +555,7 @@ release daemon/CLI, then loaded by the actual current daemon:
 
 ### Current state -> previous binary and rollback
 
-Bead `sandman-1hh`. A pure current-created state directory and a current
+A pure current-created state directory and a current
 backup are tested against the actual previous binary:
 
 | Case id | Expected | What is executed/checked |

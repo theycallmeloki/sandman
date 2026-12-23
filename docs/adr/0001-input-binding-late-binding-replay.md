@@ -2,27 +2,27 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Bead: `sandman-q9y.4.7`
-- Related: A4 `sandman-q9y.1.7` (commit `b3e2085`), A5 `sandman-q9y.1.8`
-  and A7 `sandman-q9y.1.10` (commit `41968d0`), A10 `sandman-q9y.1.13`,
-  M3 manifests `sandman-q9y.3.1` (commit `419f315`), reproduce
-  `sandman-q9y.3.2` (commit `419f315`), replay
-  `sandman-q9y.3.3` / `sandman-q9y.3.4` (commit `a2ee4a3`), and
+- Scope: Input binding at durable request creation, watched-branch retarget
+  identity, replay versus current-pipeline rerun, and manifest preservation.
+- Related: input-binding and retarget enforcement (commit `b3e2085`),
+  queued-head suppression and explicit unresolved inputs (commit `41968d0`),
+  manifest and replay schemas (commit `419f315`), replay lineage
+  (commit `a2ee4a3`), rebuildable recovery projections, and
   [`0002-immutable-execution-plan.md`](0002-immutable-execution-plan.md)
-  (M6 immutable execution plan: intent fixed before dispatch, manifest
+  (immutable execution plan: intent fixed before dispatch, manifest
   remains observed evidence)
 
 ## Context
 
-A5 and A7 found two conflicting readings of the input contract. One reading
+Two conflicting readings of the input contract were possible. One reading
 resolved each input side's branch head at dispatch or first execution; the
 other froze the pairing when the job request was created. The dispatch-time
 reading let a queued job expand to a newer branch head, and it made replay
-ambiguous. A5 also found that reconstructing inputs from a commit's original
-`repo/branch` loses the watched branch identity after a branch retarget
+ambiguous. Reconstructing inputs from a commit's original
+`repo/branch` also loses the watched branch identity after a branch retarget
 (for example a commit created on `staging` and promoted to `production`).
 
-M3 added immutable job manifests and replay. Those features depend on one
+Immutable job manifests and replay depend on one
 unambiguous answer to four questions:
 
 1. When and how are input bindings fixed?
@@ -33,8 +33,8 @@ unambiguous answer to four questions:
 
 This ADR fixes those answers for input-binding schema version 1, manifest
 schema version 1, and reproduce schema version 1. It codifies the behavior
-established by A4, A5, A7, and M3 rather than introducing a new execution
-model.
+established by durable input binding, retarget enforcement, and immutable
+manifests and replay rather than introducing a new execution model.
 
 ## Decision
 
@@ -108,15 +108,15 @@ Input-binding version 1 supports no late-binding state.
   not late input binding. The input bindings remain frozen in all of those
   states.
 
-This removes queued-time head expansion (A7) and keeps an unresolved input
-an explicit request property (A5).
+This removes queued-time head expansion and keeps an unresolved input
+an explicit request property.
 
 ### 3. Branch retarget identity is the watched branch, not the commit's origin
 
 A commit record keeps the repository and branch on which it was started.
 A branch retarget (`CreateBranch` / `RetargetBranch`) moves a branch ref to
 an existing finished commit; it does not rewrite the commit's origin
-branch. A4 (`sandman-q9y.1.7`, commit `b3e2085`) enforces that the target
+branch. The retarget contract (commit `b3e2085`) enforces that the target
 must be finished and journals the retarget durably.
 
 Input binding identity is the tuple:
@@ -237,7 +237,7 @@ the original manifest. A missing manifest field is reported by reproduce's
 `missingFields` rather than invented; an empty binding commit is reported
 as a missing commit binding.
 
-A10 (`sandman-q9y.1.13`) permits rebuildable indexes/checkpoints and
+The recovery-projection contract permits rebuildable indexes/checkpoints and
 compaction of terminal publication-delivery history. Those structures are
 derived acceleration state, never the authority for input bindings,
 manifests, retarget identity, replay lineage, or delivery recovery

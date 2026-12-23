@@ -1,7 +1,7 @@
 # ADR 0015: Project-scoped identity, roles, and access policies
 
 - Status: Proposed (design contract only; no runtime, schema, API, state, or
-  qualification change in this bead). The identity/RBAC deferral in
+  qualification change in this record). The identity/RBAC deferral in
   [ADR 0013](0013-workspace-environments.md#6-rbac-boundary) and
   [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
   remains active until a threat-model activation trigger is recorded.
@@ -12,7 +12,8 @@
   [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access). The full design,
   complete route inventory, TLS, and qualification remain deferred.
 - Date: 2026-12-21
-- Bead: `sandman-bi2` (M13 expansion prerequisite design)
+- Scope: Project-scoped identity, roles, and access policies prerequisite
+  design.
 - Related:
   [`0013-workspace-environments.md`](0013-workspace-environments.md),
   [`0012-event-bus.md`](0012-event-bus.md),

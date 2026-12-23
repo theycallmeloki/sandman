@@ -10,9 +10,9 @@ trust/transport/qualification scope. This note defines the contract that an
 implementation must satisfy once its activation gate is met.
 
 - Date: 2026-12-21
-- Bead: `sandman-8t7` (M13 dataset replication design)
+- Scope: Cross-installation dataset replication design and trust model.
 - Owners: `release owner` + architecture owner + `data owner`, with security
-  reviewer review (matching the M13 ranking owner list in
+  reviewer review (matching the expansion ranking owner list in
   [`expansion-priorities.md`](expansion-priorities.md))
 - Related:
   [`expansion-priorities.md`](expansion-priorities.md),
@@ -122,13 +122,13 @@ activation and remaining trust/transport/qualification scope stay deferred.
 8. **Reuse existing primitives where they already exist.** The design builds
    on the content-addressed store (`repos/.objects`, commit ops and resolved
    views), connector bounds/checkpoint/retry/lease patterns, the streaming
-   upload/digest/crash-reconciliation contract, M11 backup consistency rules,
+   upload/digest/crash-reconciliation contract, deep-check/backup consistency rules,
    immutable assessment and contract evidence, promotion audit manifests, the
    event bus as an observation surface only, and the object-store driver port
    only as an optional blob transport.
 
 This is an architecture decision and threat-model extension, not a claim of
-implementation or qualification. It satisfies no M13 prerequisite by itself.
+implementation or qualification. It satisfies no expansion prerequisite by itself.
 
 ## Context and evidence
 
@@ -193,7 +193,7 @@ The repository currently has deliberately single-installation authority:
   required when the deployment becomes multi-cluster or multi-tenant
   ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
   [`feature-boundaries.md`](feature-boundaries.md#identity-and-access)).
-- M13 ranks full cross-installation replication activation as deferred and
+- The expansion ranking ranks full cross-installation replication activation as deferred and
   sets its activation trigger and prerequisites: per-installation identity
   and authorization; explicit ownership, conflict/idempotency/precedence,
   durable cursor/tombstone/GC, authenticated encrypted transport,
@@ -1127,7 +1127,7 @@ multi-cluster trigger and full identity/RBAC work
   and operator contract and has deterministic tests for redaction, key
   handling, SSRF/path traversal, replay/conflict, quota/DoS, and
   backup/restore secret exclusion. Full activation or any expansion must
-  update those surfaces and keep the M13 owner/security-reviewer sign-off;
+  update those surfaces and keep the owner/security-reviewer sign-off;
   no production readiness or WAN/scale qualification is claimed.
 
 ## State, configuration, and manifest sketch
@@ -1415,7 +1415,7 @@ and redacted.
 | Quotas/admission, disk pressure, alerts/owners | [`quotas.md`](../operations/quotas.md), [`disk-pressure.md`](../operations/disk-pressure.md), [`runbook-alerts.md`](../operations/runbook-alerts.md) |
 | State ownership/GC/backup/migrations/compatibility rules | [`state-ownership.md`](../operations/state-ownership.md), [`migrations.md`](../operations/migrations.md), [`compatibility.md`](../reference/compatibility.md), [`persistence-classification.md`](persistence-classification.md) |
 | Trusted-LAN threat model, multi-cluster trigger, no mTLS/per-principal identity currently, public/private boundary | [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md), [`security/public-private-boundary.md`](../contributing/public-private-boundary.md) |
-| Deep consistency/M11 backup/index evidence and qualification limits | [`adr/0007-deep-consistency-check.md`](../adr/0007-deep-consistency-check.md), [`backup.md`](../operations/backup.md#property-fault-injection-and-restore-qualification-gate), [`adr/0010-reverse-provenance-index.md`](../adr/0010-reverse-provenance-index.md), [`qualification-matrix.md`](../contributing/qualification-matrix.md) |
+| Deep consistency, backup, and index evidence and qualification limits | [`adr/0007-deep-consistency-check.md`](../adr/0007-deep-consistency-check.md), [`backup.md`](../operations/backup.md#property-fault-injection-and-restore-qualification-gate), [`adr/0010-reverse-provenance-index.md`](../adr/0010-reverse-provenance-index.md), [`qualification-matrix.md`](../contributing/qualification-matrix.md) |
 
 ## Risks and mitigations
 
@@ -1454,7 +1454,7 @@ and redacted.
   multi-host/WAN benchmark exists yet. Mitigation: activation gate,
   design-first review, bounded qualification with fault/outage tests before
   any production claim.
-- **Overclaiming backup as replication.** Explicitly separated in M13, backup
+- **Overclaiming backup as replication.** Explicitly separated in the expansion ranking, backup
   docs, and this ADR; backup/restore tests remain single-installation.
 - **Documentation/implementation drift.** The bounded selected path landed
   with state ownership, migrations, threat-model updates, API/JSON contracts,
@@ -1545,15 +1545,15 @@ least:
 
 The bounded selected one-way pull path is implemented and
 non-production-qualified ([dataset-replication.md](../guides/dataset-replication.md),
-[ADR 0024](../adr/0024-cross-installation-dataset-replication.md)); it does
-not activate the full design or change the M13 ranking. Full cross-installation
-replication activation remains deferred until:
-
-1. the M13 activation trigger is met (a real multi-installation/multi-cluster
+[ADR 0024](../adr/0024-cross-installation-dataset-replication.md)); it  does
+ not activate the full design or change the expansion ranking. Full cross-installation
+ replication activation remains deferred until:
+ 
+ 1. the expansion activation trigger is met (a real multi-installation/multi-cluster
    deployment after complete identity/RBAC (bounded opt-in `rbac` exists with
    partial route coverage) and an authenticated transport/trust model exist),
    and
-2. the threat-model and M13 prerequisites are accepted by `release owner`,
+ 2. the threat-model and expansion prerequisites are accepted by `release owner`,
    architecture owner, `data owner`, and security reviewer, including
    per-installation identity/authorization, complete scoped principal
    enforcement, owner/conflict/idempotency/precedence contracts, durable

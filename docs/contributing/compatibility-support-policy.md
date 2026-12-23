@@ -390,8 +390,9 @@ This policy does not change the current emitters, tests, fixtures, or
 workflows. Until the atomic schema migration lands, those consumers continue
 to produce and validate version `1` with the temporary `bead` field, which
 remains a recorded exception in
-[naming-and-archive-policy.md](../naming-and-archive-policy.md) and the
-terminology allowlist.
+[naming-and-archive-policy.md](../naming-and-archive-policy.md); the active
+documentation already labels case groups by behavior and has no terminology
+allowlist entry.
 
 ### 5.2 Target result schema direction (version 2)
 
@@ -471,8 +472,8 @@ limitations offline against fixture data.
   for terminology cleanup; those are compatibility surfaces with their own
   versioning rules.
 - When the atomic schema migration lands, remove the compatibility `bead`
-  exception row and the temporary `bead-id` allowlist entry for the
-  compatibility documentation in the same change.
+  exception row in the same change; the compatibility documentation no longer
+  has a temporary `bead-id` allowlist entry.
 
 ## 6. Compatibility guarantees and non-goals
 

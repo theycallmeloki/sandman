@@ -315,7 +315,7 @@ strength of the fixed-pair observation.
   `supportWindow`, `selection`, and `baseline`; the observation document moves
   to version 2 with `outcomes[].caseGroup`; version 1 documents are rejected as
   moving-qualification evidence; the temporary tracker-identifier `bead` field
-  and its allowlist/policy exception are removed in the same atomic change.
+  and its policy exception are removed in the same atomic change.
 - **Qualification gating and reporting:** required moving scenarios run in
   nightly and release qualification on `linux-amd64` with Docker active-job
   cases executed; any mismatch, missing required scenario, failed asset
@@ -388,7 +388,7 @@ and scenario entry points must be recorded in
   runtime limits; PR `correctness` is renamed or made to depend on network,
   Docker, or GitHub release downloads; version-2 migration is incomplete
   across emitter, self-test, observation fixture, docs, registry, and
-  allowlist/policy exception.
+  policy exception.
 - Any current command/gate above fails, selects zero tests, or the
   compatibility docs/links/terminology policy check fails.
 
@@ -398,7 +398,7 @@ and scenario entry points must be recorded in
    provenance handling, and parameterized scenario expectations in the harness.
 2. Implement all six scenarios and seven case-group names with schema version
    2 result/observation documents; atomically remove the temporary `bead`
-   field, allowlist entry, and policy exception.
+   field and policy exception.
 3. Extend the offline self-test for moving paths while preserving fixed
    baseline coverage and bounded runtime.
 4. Wire required moving scenarios into nightly and release qualification with

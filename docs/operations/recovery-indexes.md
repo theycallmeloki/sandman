@@ -5,8 +5,8 @@ and terminal compaction; authoritative delivery records remain the source of
 truth.
 
 This document describes the bounded-cost recovery state added for
-`sandman-q9y.1.13` (A10), together with the related durable trigger ledger
-compaction (A6/A8). Authoritative delivery records (including per-subscriber
+rebuildable provenance projections, together with the related durable trigger
+ledger compaction. Authoritative delivery records (including per-subscriber
 ledgers), operation journals, commit records, trigger ledgers, and branch refs
 remain the source of truth. Everything added here is either an authoritative
 per-record acknowledgement tombstone or rebuildable derived state. The
@@ -89,10 +89,10 @@ the operation journal directly. This closes the crash window after the
 terminal record is saved (and leaves the unresolved index) but before the
 journal is removed.
 
-## Terminal-history compaction and M2 retention interface
+## Terminal-history compaction and retention interface
 
 `publication.Store.CompactTerminal(cutoff time.Time) (CompactionReport, error)`
-is the safe compaction primitive for M2 retention (`sandman-q9y.2.11`):
+is the safe compaction primitive for terminal-history retention:
 
 - Only `delivered` and `suppressed` records may be selected.
 - Records are selected only when their terminal timestamp (`FinishedAt`, then
@@ -108,7 +108,7 @@ is the safe compaction primitive for M2 retention (`sandman-q9y.2.11`):
 - The report returns scanned, compacted, retained, reclaimed/tombstone bytes
   for retention accounting and dry-run planning.
 
-M2 retention wiring (`.2.11`) runs a terminal-delivery sweep at startup and
+Terminal-history retention runs a terminal-delivery sweep at startup and
 hourly using `SANDMAN_DELIVERY_RETENTION` (default `168h`; `0` disables).
 `CompactTerminal` also retains records with pending or failed subscriber
 ledger entries, so unresolved/retryable work is never compacted.

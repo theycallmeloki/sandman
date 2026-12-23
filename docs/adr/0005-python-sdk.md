@@ -2,19 +2,17 @@
 
 - Status: Accepted
 - Date: 2026-12-17
-- Bead: `sandman-9j9.3.20` (M7 developer adoption)
-- Follow-ups: `sandman-9j9.3.21` (repository/commit/streaming),
-  `sandman-9j9.3.22` (pipelines/jobs/artifacts),
-  `sandman-9j9.3.23` (replay/backfill/promotion/quality),
-  `sandman-9j9.3.24` (async and extras),
-  `sandman-9j9.3.25` (integration/error/docs tests),
-  `sandman-9j9.3.26` (packaging and release)
+- Scope: Python SDK package, API surface, auth/config, typed errors,
+  streaming/pagination, async parity, extras, and packaging/release.
+- Implemented slices: repository/commit/streaming, pipelines/jobs/artifacts,
+  replay/backfill/promotion/quality, async and extras, integration/error/docs
+  tests, and packaging and release.
 
 ## Context
 
 Sandman's public programmatic interface is currently the Go client package
-(`sandman/client`) over the daemon's HTTP JSON API, plus the CLI. The M7
-adoption track needs a first-class Python SDK so Python data and ML users
+(`sandman/client`) over the daemon's HTTP JSON API, plus the CLI. Python
+data and ML users need a first-class Python SDK so they
 can commit data, manage pipelines, submit and wait for jobs, fetch
 artifacts, replay jobs, run backfills, promote revisions, and read quality
 reports without shelling out to the CLI or hand-rolling HTTP calls.
@@ -33,7 +31,8 @@ This ADR fixes the package layout, public API surface, sync/async model,
 configuration and authentication precedence, transport behavior (TLS,
 timeouts, retries, idempotency), streaming and pagination interfaces, typed
 exception hierarchy, optional extras, compatibility/versioning/release
-workflow, and the test strategy for beads `.3.21` through `.3.26`.
+workflow, and the test strategy for repository, pipeline, replay, async,
+integration, and packaging slices.
 
 ## Decision
 
@@ -459,8 +458,8 @@ Core model groups:
 | `models.resources` | `HostInfo`, `GpuInfo`, `PlacementExplanation`, `PlacementCandidate` |
 | `models.backfills` | `BackfillRequest`, `BackfillPlan`, `BackfillRecord`, `BackfillItem`, `BackfillProgress`, `BackfillPipelineSnapshot`, `BackfillInputBinding`, `BackfillPlanRequest` |
 | `models.replay` | `ReproducibilityManifest`, `ManifestInput`, `ManifestTransform`, `ManifestWorker`, `ManifestRuntime`, `ManifestDatumResult`, `ManifestAttempt`, `ManifestTimestamps`, `ReproduceExport`, `ReplayResult`, `ReplayCarriedOutput`, `ExecutionPlanSummary`, `PlanComparison`, `PlanMismatch`, `ExecutionIdentity`, `SideEffectPolicy` |
-| `models.promotions` | `PromotionRequest`, `PromotionPlan`, `PromotionApplyResult`, `PromotionRollbackRequest`, `PromotionRollbackResult`, `PromotionAudit` — thin mappings of the schema-versioned promotion contract from `sandman-9j9.3.8`/`.3.12`; this SDK defines no separate promotion schema |
-| `models.quality` | `QualityReport`, `QualityCheckResult`, `QualityGate`, `QualityPolicy` — thin mappings of the quality contract from `sandman-9j9.3.14`-`.3.19` |
+| `models.promotions` | `PromotionRequest`, `PromotionPlan`, `PromotionApplyResult`, `PromotionRollbackRequest`, `PromotionRollbackResult`, `PromotionAudit` — thin mappings of the schema-versioned promotion contract; this SDK defines no separate promotion schema |
+| `models.quality` | `QualityReport`, `QualityCheckResult`, `QualityGate`, `QualityPolicy` — thin mappings of the recorded quality contract |
 | `models.artifacts` | `ArtifactDeclaration`, `JobArtifact`, `JobArtifacts`, `JobArtifactsPage`, `ArtifactFetch` |
 | `models.system` | `VersionInfo`, `HealthReport`, `StorageReport`, `RetentionPlan`, `RetentionApplyResult` (read helpers only where exposed) |
 
@@ -607,13 +606,13 @@ existing capacity and placement surfaces:
 | Method | HTTP contract | Returns |
 | --- | --- | --- |
 | `hosts()` | `GET /api/v1/hosts` | `list[HostInfo]` (address, labels, GPUs, last seen) |
-| `explain_placement(job_id)` | `GET /api/v1/explain/placement/{job_id}` (landing with `sandman-9j9.3.42`) | `PlacementExplanation` |
+| `explain_placement(job_id)` | `GET /api/v1/explain/placement/{job_id}` (when the daemon exposes it) | `PlacementExplanation` |
 
 `explain_placement` is a target endpoint from the data-aware placement work.
 Against a daemon without it, the SDK raises `UnsupportedFeatureError` with
 `feature="explain_placement"` and the endpoint path; it never recomputes
-placement scoring client-side. Host/resource quota management (for example
-M8 quotas) is outside this SDK version (section 13).
+placement scoring client-side. Host/resource quota management is outside
+this SDK version (section 13).
 
 #### 7.5 Jobs, logs, artifacts, replay, and reproduce (`client.jobs`)
 
@@ -721,8 +720,9 @@ relative-path validation as the Go client; unavailable content maps to
   planner in Python (it would drift from frozen-plan/historical-pairing
   rules). `backfills.plan()` targets a read-only HTTP planning endpoint
   returning the same schema-version-2 `backfill.Plan` document as
-  `sandman backfill plan --json`; bead `.3.23` coordinates adding/exposing
-  that endpoint (`POST /api/v1/backfills/plan` is the proposed route). If
+  `sandman backfill plan --json`; adding/exposing that endpoint
+  (`POST /api/v1/backfills/plan` is the proposed route) is coordinated with
+  the backfill contract. If
   the daemon lacks it, the SDK raises `UnsupportedFeatureError` with the
   guidance to use the CLI or upgrade the daemon; it never fabricates a plan
   locally.
@@ -742,8 +742,8 @@ relative-path validation as the Go client; unavailable content maps to
 
 #### 7.7 Promotions (`client.promotions`)
 
-Promotion is the M7 safe dataset promotion/rollback workflow
-(`sandman-9j9.3.8`-`.3.13`). The SDK exposes only thin typed calls over the
+Promotion is the safe dataset promotion/rollback workflow defined by the
+promotion contract. The SDK exposes only thin typed calls over the
 promotion HTTP/JSON contract; it never classifies files, evaluates impact,
 or decides whether a promotion is safe.
 
@@ -754,8 +754,8 @@ or decides whether a promotion is safe.
 | `rollback(request: PromotionRollbackRequest, *, idempotency_key=None)` | Roll back to the recorded rollback revision once, with validation/impact preview and audit trail. | `PromotionRollbackResult` |
 | `get(idempotency_key)` | Discover a durable promotion/deployment outcome by idempotency key. | `PromotionApplyResult` when supported; `UnsupportedFeatureError` if the daemon has no lookup |
 
-- Request/result/plan field names mirror the contract locked by
-  `sandman-9j9.3.8`/`.3.12` (for example source/destination revisions,
+- Request/result/plan field names mirror the promotion contract
+  (for example source/destination revisions,
   expected destination head, validation evidence, audit manifest, rollback
   target). This ADR fixes method boundaries, types, idempotency, and error
   mapping, not a second schema: `models/promotions.py` is updated in lockstep
@@ -780,8 +780,8 @@ or decides whether a promotion is safe.
 #### 7.8 Quality (`client.quality`)
 
 Quality gate declarations are defined by the project schema in
-`docs/reference/quality-gates.md` (`sandman-9j9.3.14`), and runtime checks/quarantine
-by `sandman-9j9.3.15`-`.3.19`. The SDK reads and enforces typed quality
+`docs/reference/quality-gates.md`, and runtime checks/quarantine
+are implemented by the quality subsystem. The SDK reads and enforces typed quality
 results without re-running checks locally:
 
 | Method | Purpose | Returns |
@@ -794,7 +794,7 @@ results without re-running checks locally:
 - `QualityReport` exposes `schema_version`, `job_id`, `pipeline`,
   `output_commit`, `passed`, `quarantined`, `checks` (name, kind, status,
   expected/observed evidence, reason, severity), and policy fields as locked
-  by `.3.15`-`.3.19`; check names/kinds match the declared quality schema
+  by the daemon quality contract; check names/kinds match the declared quality schema
   (`nonempty`, `minFiles`, `minDatums`, `maxFailureRatio`, `requiredPaths`,
   `expectedExtensions`, `schema`, `maxSizeReduction`, `previousOutput`, and
   custom command checks) without SDK-side renames. Unknown additive fields
@@ -955,9 +955,9 @@ class FileReader:
   blocking the stream); callback exceptions abort the transfer and are
   propagated after cleanup. `max_bytes_per_second` applies token-bucket
   pacing; `concurrency` is reserved for chunked/resumable transfers when the
-  server advertises chunk support (bead `.3.32`). No progress output is
+  server advertises chunk support. No progress output is
   printed by the SDK; CLI behavior is unchanged.
-- **Resumable/chunked sessions (beads `.3.28`/`.3.31` target):**
+- **Resumable/chunked sessions (planned when server contracts exist):**
   `client.commits.create_upload_session(...)` / `open_download_session(...)`
   are added when the server exposes chunk-level addressing and resume
   contracts. The server-side bounded-memory target and chunk/transfer
@@ -971,7 +971,7 @@ class FileReader:
   `resumable=True` raises `UnsupportedFeatureError` rather than pretending
   to resume. A non-resumable streamed transfer still works against the
   current chunked-upload endpoint and is bounded client-side; server-side
-  bounded-memory handling is `.3.28`/`.3.29` work.
+  bounded-memory handling is separate server-side work.
 - **Logs follow:** `LogStream` yields decoded `str` lines from the NDJSON
   stream and is an iterator/context manager; closing it cancels the HTTP
   connection. It never buffers the entire stream.
@@ -1070,7 +1070,7 @@ Rules:
   behavior, compatibility, and removal changes, never implementation
   details or session narratives.
 
-#### 11.2 Release workflow (bead `sandman-9j9.3.26`)
+#### 11.2 Release workflow
 
 1. Update `_version.py`, `CHANGELOG.md`, and the SDK compatibility table in
    this ADR/docs as needed; run the full SDK test matrix.
@@ -1288,7 +1288,7 @@ if not report.passed:
             print(check.name, check.status, check.reason)
 
 # Read-only promotion preview; exact request/plan fields follow the
-# promote JSON contract from sandman-9j9.3.8/.3.12.
+# promote JSON contract (see the promotion ADR).
 request = PromotionRequest(
     source="repo@main",
     destination="prod/repo@main",
@@ -1318,7 +1318,7 @@ print(rollback.audit_manifest_id)
 ```
 
 The exact field names of `PromotionRequest`/`PromotionPlan` are locked by the
-promotion contract bead; the SDK maps them directly and rejects a daemon
+promotion contract; the SDK maps them directly and rejects a daemon
 feature that is absent with `UnsupportedFeatureError`. Quality evidence shown
 in the promotion plan is the same structured report shape.
 
@@ -1401,10 +1401,10 @@ The initial Python SDK (and this design) does **not**:
   first surface; project deployment and CLI workflows stay in the Go
   tooling. (The deployment idempotency HTTP helpers may be added later when
   a Python project workflow is designed.)
-- Include dataset diff/lineage/impact/trace APIs (`sandman-9j9.3.34`-`.3.39`)
+- Include dataset diff/lineage/impact/trace APIs
   or placement scoring explain beyond the `resources.explain_placement` call
   when the server exposes it.
-- Include resource quota management (M8 `sandman-9j9.4.8`), fleet node
+- Include resource quota management, fleet node
   administration, daemon/worker installation, backup/restore streaming,
   storage/retention/GC or pruning admin operations in the initial surface
   beyond the read helpers listed above.
@@ -1425,7 +1425,7 @@ The initial Python SDK (and this design) does **not**:
   failed backfill records, and unreplayable replay results are returned as
   typed data; callers choose explicit `require_success()`-style checks.
 
-### 14. Test strategy for `sandman-9j9.3.21` through `.3.26`
+### 14. Test strategy
 
 All test code lives under `sdk/python/tests/`; CI runs it with the Go daemon
 built from the same tree for integration tests. Unit tests use
@@ -1435,14 +1435,14 @@ state directory and real HTTP API; they do not mock API responses. Tests use
 `SANDMAN_TEST_TMP` and `SANDMAN_TEST_TIMEOUT_FACTOR` conventions where
 applicable, and never assert wall-clock-only speeds.
 
-| Bead | Test focus | Key cases |
+| Slice | Test focus | Key cases |
 | --- | --- | --- |
-| `.3.21` repo & streaming commits | Real daemon HTTP integration + unit | Repo create/open/inspect/list/delete; commit context manager success/finish and body-exception abandon; stale-head 409 leaves commit open and raises structured `ConflictError`; `put_bytes`/`put_text`/`put_file`/`put_stream`/append/copy/delete; `list_files`/`get_bytes`/`open_file`/`download`; large synthetic file (for example 64 MiB or configured by `SANDMAN_TEST_LARGE_MB`) uploads and downloads with bounded Python memory audited via `tracemalloc`/RSS and chunk sizes; exact byte round-trip and digest; unreplayable generator retry behavior; no full-file buffering in `put_file`/`download`; file path validation. |
-| `.3.22` pipelines, jobs, artifacts | Real daemon HTTP integration + unit | Pipeline create/list/inspect/delete/start/stop/run/trigger; invalid spec returns typed API error; manual run vs replay distinction; job query pagination (limit/offset/cursor), `iter` stopping/guard behavior; `wait` long-poll success/failure/timeout (`OperationTimeoutError`), cancel/delete; logs bounded query + follow NDJSON lazy decode + close; artifact declaration/list/pagination/availability/streamed download; digest mismatch removes temp file and raises `IntegrityError`; 404 unavailable artifact; cancel/artifacts error paths. |
-| `.3.23` replay, backfill, promotion, quality | Contract fixtures + real daemon where endpoints exist | `reproduce`/`manifest` schema v1 decode incl. `imageDigest: null`, `missingFields`, `datumResults`; replay full/failed-only, deduplicated, unreplayable, `wait=True` merge and `require_success`; compare report JSON parity with CLI `job compare --json`; backfill create/status/cancel/wait, schema v2 record/item/progress decode, corrupt/newer schema rejection, `plan()` and reserved input policies → `UnsupportedFeatureError` when endpoint/feature absent; promotion plan/apply/rollback against contract fixtures/daemon when landed, idempotency key reuse, stale precondition `ConflictError`, failed quality `QualityGateError`, audit/rollback fields; quality report pass/fail/quarantine and `require_passed`; every unsupported daemon endpoint 404→`UnsupportedFeatureError` vs missing resource 404→`NotFoundError`; CLI/HTTP JSON shape parity fixture tests. |
-| `.3.24` async & extras | Async integration + separate venvs | Signature and behavior parity between `Sandman` and `AsyncSandman` (introspection + mirrored cases); async repo/commit/job/wait/download/streaming concurrency; async cancellation closes streams and does not leak tasks/connections; async iterators/context managers; base venv without pandas/pyarrow imports `sandman` and core APIs (assert `pandas`/`pyarrow` not in `sys.modules`); pandas helper tests in pandas venv (read/write CSV, DataFrame round-trip, streaming), PyArrow helper tests in pyarrow venv (Parquet batch read/write); missing extra raises `MissingOptionalDependencyError` with install hint. |
-| `.3.25` integration, error, docs/example tests | Cross-cutting suite | End-to-end against real daemon/CLI: sentinel credential redaction across `repr`, exceptions, envelopes, logs and error text (no sentinel appears); every error type mapping asserted against the table in section 8 and CLI `classifyProductError` behavior (status/code/exit); `to_error_envelope()` exact key/shape tests incl. optional status omission; malformed/non-JSON error bodies; TLS HTTPS test with self-signed CA in temp dir (verified success, verify failure typed, non-loopback HTTP+auth refusal); timeouts/retries with attempt counting and `Retry-After`; all examples in this ADR/docs extracted and executed against the daemon or fixtures so docs examples are verified; async/error/streaming regression runs in CI matrix. |
-| `.3.26` packaging/release | CI packaging workflow | `python -m build` produces sdist and wheel; `twine check`; wheel contains `sandman` + `py.typed`; clean-venv installs of wheel and sdist succeed; `import sandman` version matches metadata; base install smoke test has no pandas/pyarrow; extras install matrix; install from built artifact with no network? (offline wheel install) succeeds; `User-Agent` includes version; version policy compatibility tests assert `UnsupportedSchemaVersionError` on a synthetic v99 document and additive-field tolerance on a document with extra fields; release workflow dry-run verifies tag/publish steps without publishing credentials. |
+| Repo and streaming commits | Real daemon HTTP integration + unit | Repo create/open/inspect/list/delete; commit context manager success/finish and body-exception abandon; stale-head 409 leaves commit open and raises structured `ConflictError`; `put_bytes`/`put_text`/`put_file`/`put_stream`/append/copy/delete; `list_files`/`get_bytes`/`open_file`/`download`; large synthetic file (for example 64 MiB or configured by `SANDMAN_TEST_LARGE_MB`) uploads and downloads with bounded Python memory audited via `tracemalloc`/RSS and chunk sizes; exact byte round-trip and digest; unreplayable generator retry behavior; no full-file buffering in `put_file`/`download`; file path validation. |
+| Pipelines, jobs, and artifacts | Real daemon HTTP integration + unit | Pipeline create/list/inspect/delete/start/stop/run/trigger; invalid spec returns typed API error; manual run vs replay distinction; job query pagination (limit/offset/cursor), `iter` stopping/guard behavior; `wait` long-poll success/failure/timeout (`OperationTimeoutError`), cancel/delete; logs bounded query + follow NDJSON lazy decode + close; artifact declaration/list/pagination/availability/streamed download; digest mismatch removes temp file and raises `IntegrityError`; 404 unavailable artifact; cancel/artifacts error paths. |
+| Replay, backfill, promotion, and quality | Contract fixtures + real daemon where endpoints exist | `reproduce`/`manifest` schema v1 decode incl. `imageDigest: null`, `missingFields`, `datumResults`; replay full/failed-only, deduplicated, unreplayable, `wait=True` merge and `require_success`; compare report JSON parity with CLI `job compare --json`; backfill create/status/cancel/wait, schema v2 record/item/progress decode, corrupt/newer schema rejection, `plan()` and reserved input policies → `UnsupportedFeatureError` when endpoint/feature absent; promotion plan/apply/rollback against contract fixtures/daemon when landed, idempotency key reuse, stale precondition `ConflictError`, failed quality `QualityGateError`, audit/rollback fields; quality report pass/fail/quarantine and `require_passed`; every unsupported daemon endpoint 404→`UnsupportedFeatureError` vs missing resource 404→`NotFoundError`; CLI/HTTP JSON shape parity fixture tests. |
+| Async and extras | Async integration + separate venvs | Signature and behavior parity between `Sandman` and `AsyncSandman` (introspection + mirrored cases); async repo/commit/job/wait/download/streaming concurrency; async cancellation closes streams and does not leak tasks/connections; async iterators/context managers; base venv without pandas/pyarrow imports `sandman` and core APIs (assert `pandas`/`pyarrow` not in `sys.modules`); pandas helper tests in pandas venv (read/write CSV, DataFrame round-trip, streaming), PyArrow helper tests in pyarrow venv (Parquet batch read/write); missing extra raises `MissingOptionalDependencyError` with install hint. |
+| Integration, error, and docs/example tests | Cross-cutting suite | End-to-end against real daemon/CLI: sentinel credential redaction across `repr`, exceptions, envelopes, logs and error text (no sentinel appears); every error type mapping asserted against the table in section 8 and CLI `classifyProductError` behavior (status/code/exit); `to_error_envelope()` exact key/shape tests incl. optional status omission; malformed/non-JSON error bodies; TLS HTTPS test with self-signed CA in temp dir (verified success, verify failure typed, non-loopback HTTP+auth refusal); timeouts/retries with attempt counting and `Retry-After`; all examples in this ADR/docs extracted and executed against the daemon or fixtures so docs examples are verified; async/error/streaming regression runs in CI matrix. |
+| Packaging and release | CI packaging workflow | `python -m build` produces sdist and wheel; `twine check`; wheel contains `sandman` + `py.typed`; clean-venv installs of wheel and sdist succeed; `import sandman` version matches metadata; base install smoke test has no pandas/pyarrow; extras install matrix; install from built artifact with no network? (offline wheel install) succeeds; `User-Agent` includes version; version policy compatibility tests assert `UnsupportedSchemaVersionError` on a synthetic v99 document and additive-field tolerance on a document with extra fields; release workflow dry-run verifies tag/publish steps without publishing credentials. |
 
 Cross-cutting test rules:
 
@@ -1475,22 +1475,22 @@ Cross-cutting test rules:
 
 ### 15. Consequences and follow-ups
 
-- `.3.21` implements `sandman` package skeleton, config/auth/transport,
+- The repository/commit/streaming slice implements `sandman` package skeleton, config/auth/transport,
   errors, repos/commits/files, and streaming upload/download against the
   existing HTTP API. It must not add whole-file buffering on streaming
   paths and must preserve commit-conflict cleanup semantics.
-- `.3.22` implements job/pipeline/log/artifact methods and pagination; it
+- The pipeline/job/artifact slice implements job/pipeline/log/artifact methods and pagination; it
   decodes the existing schema-versioned JSON contracts and exposes artifact
   verification atomically.
-- `.3.23` implements replay/reproduce/compare, backfill execute/status/
+- The replay/backfill/promotion/quality slice implements replay/reproduce/compare, backfill execute/status/
   cancel/wait, promotion plan/apply/rollback, and quality reporting. It
   coordinates the read-only server planning endpoint for `backfills.plan`
   (or raises `UnsupportedFeatureError` against daemons without it) and
   aligns `models/promotions.py`/`models/quality.py` with the promotion and
   quality contracts as they land.
-- `.3.24` adds `AsyncSandman` parity and the optional pandas/PyArrow extras
+- The async/extras slice adds `AsyncSandman` parity and the optional pandas/PyArrow extras
   without adding base-install dependencies.
-- `.3.25` locks the error/redaction/contract/docs-example test suite.
-- `.3.26` adds `pyproject.toml` packaging, wheel/sdist CI jobs, the version
+- The integration/error/docs slice locks the error/redaction/contract/docs-example test suite.
+- The packaging/release slice adds `pyproject.toml` packaging, wheel/sdist CI jobs, the version
   compatibility policy implementation (`SUPPORTED_SCHEMA_VERSIONS`), and
   trusted-publishing release documentation.

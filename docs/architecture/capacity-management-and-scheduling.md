@@ -10,9 +10,10 @@ does not itself implement runtime, API, schema, state-inventory, migration,
 cluster, or qualification-level changes; higher bets remain deferred.
 
 - Date: 2026-12-21
-- Bead: `sandman-d8ff`
-- Evidence baseline: the worktree at `7e45a3d` plus the checked-in M11/M12/M13/
-  M14 documents, benchmark artifacts, and qualification evidence cited below.
+- Scope: Capacity history, forecast, diagnosis, and opt-in predictive
+  placement design.
+- Evidence baseline: the worktree at `7e45a3d` plus the checked-in design,
+  benchmark artifacts, and qualification evidence cited below.
 - Owner roles: `platform-on-call` + `storage-on-call`; workload requirements
   reviewed by data owner + pipeline owner. Approval follows the capacity/quota/
   disk-pressure row in [operations.md](../operations/operations.md#owners-and-approvals).
@@ -98,7 +99,7 @@ claim).
 | [expansion-priorities.md](expansion-priorities.md) | Ranks advanced capacity management first and selects only a bounded single-control-plane history/diagnosis scope; explicitly defers full identity/RBAC, shared read storage, replication, federation, and autoscaling (bounded opt-in slices for these are recorded in [feature-boundaries.md](feature-boundaries.md)). | Keep this design inside the existing daemon, state root, worker fleet, and trust boundary. Do not imply deferred bets. |
 | [capacity-planning.md](../operations/capacity-planning.md) and `capacity.go` | Capacity report is a pure point-in-time projection from capacity/health/quota/disk-pressure/host snapshots. It emits threshold forecasts with `trend: "unknown: no historical samples"`, always lists `trend.history` missing without history, and never fabricates missing metrics as zero. | Preserve the pure builder and explicit `unknown`/`missing` contract. Add history as an explicit input, not an implicit daemon global. |
 | [benchmarks.md](../contributing/benchmarks.md#operations-benchmarks) | Audited operation fixtures include usage queries over 5,000 jobs (913.5 ms single-sample on `/tmp` tmpfs, 178.83 MB shared peak RSS) and explicitly caveat single-sample tmpfs captures. | Bound report/history work; do not scan all job history during a capacity sample; measure new paths separately and preserve provenance caveats. |
-| [benchmark-history.md](../contributing/benchmark-history.md) | Checked-in history stops at `v0.3.25`; no current-release capture. Full M6 baselines ran on a near-full ext4; M14 full captures ran on tmpfs; samples are single observations. | Evaluation must not claim release-over-release capacity trends or forecast accuracy from these artifacts alone. |
+| [benchmark-history.md](../contributing/benchmark-history.md) | Checked-in history stops at `v0.3.25`; no current-release capture. Full large-scale baselines ran on a near-full ext4; operations full captures ran on tmpfs; samples are single observations. | Evaluation must not claim release-over-release capacity trends or forecast accuracy from these artifacts alone. |
 | [qualification-levels.md](../contributing/qualification-levels.md), [qualification-matrix.md](../contributing/qualification-matrix.md), [qualification-evidence.md](../contributing/qualification-evidence.md) | 23 features: 5 at L5, 0 at L6. `worker-fleet-placement-draining` is L4 without live-cluster/`worker-1` evidence; `streaming-transfer-service-spout` is L4 with full 50 GiB/8 GiB and 100 GiB/1M-file runs unrun; `quotas-notifications` is L4; `observability-diagnostics` is L5 for bounded workflows with manual/stopwatch limits. | Treat all fleet/multi-host/large-scale behavior as unproven until separately qualified. Capacity diagnosis needs its own baseline before any higher level claim. |
 | [operator-experience-metrics.md](../contributing/operator-experience-metrics.md), [qualification-evidence.md](../contributing/qualification-evidence.md) E18 | Clean-environment baseline covers 6 workflows / 15 commands (first run, queue diagnosis, failed datum, stale-head recovery, promotion, restore), 3 samples, process backend, loopback sandbox; no capacity or fleet diagnosis workflow. | Add a capacity-diagnosis operator workflow with its own bounded capture; do not overclaim existing L5 coverage. |
 | [quotas.md](../operations/quotas.md) | Hard admission limits at fleet, workspace, environment, project, and pipeline scopes; overrides with priority and specificity; refuse/queue modes; durable reservations under `quotas/`; stale terminal/missing reservations dropped on restart; release on every terminal path. | Reuse this as the only quota/reservation authority. Do not predict around a refusal or reserve capacity in history. |
@@ -751,10 +752,10 @@ The following invariants are mandatory for implementation and tests:
 
 | Area | Disposition in this design | Scope / boundary | Activation prerequisites if later |
 | --- | --- | --- | --- |
-| Capacity history, forecast, diagnosis, and opt-in predictive placement in one control plane | **In scope (selected M13 bounded step)** | One daemon, one state directory, registered workers, existing trust boundary; local bounded history; advisory predictions. | Implementation tests, bounded measurements, operator baseline; no change to trust boundary or auth. |
+| Capacity history, forecast, diagnosis, and opt-in predictive placement in one control plane | **In scope (selected bounded expansion step)** | One daemon, one state directory, registered workers, existing trust boundary; local bounded history; advisory predictions. | Implementation tests, bounded measurements, operator baseline; no change to trust boundary or auth. |
 | Autoscaling / provisioning / node or worker lifecycle automation | **Deferred** | No launch/terminate/scale/scale-to-zero/provisioning or external API calls; forecasts are advisory input only. | Separate design/ADR and safety case for an external controller, idempotent provisioning, credentials/trust boundary, rollback/outage behavior, quota interaction, and measured benefit; never fold into admission. |
 | Multi-cluster, multi-installation, or federated capacity | **Deferred** | One history plane and fleet; no cross-daemon queries, merges, shared reservations, or remote worker placement. | Identity/RBAC and authenticated transport first, per-installation identity, clock/order/conflict/ownership semantics, partition/outage tests, state inventory/migrations/backups, operator runbooks; threat-model multi-cluster trigger. |
-| Federated execution | **Deferred** | No cross-daemon schedule/lease/authority; loopback/stub evidence is not federation evidence. | Same prerequisites as M13 deferral 6 plus worker auth/TLS and multi-host/live-cluster qualification. |
+| Federated execution | **Deferred** | No cross-daemon schedule/lease/authority; loopback/stub evidence is not federation evidence. | Same prerequisites as the deferred federation expansion bet plus worker auth/TLS and multi-host/live-cluster qualification. |
 | Shared distributed object storage / worker-to-worker transfer | **Deferred** | Not needed by capacity design; locality scheduling remains the transport-unchanged path. | ADR 0014 decision gates: measured multi-host bottleneck, qualified full-scale transfer, operational/security review, read-lease/fallback/identity work. |
 | External metrics/TSDB or cloud cost/energy optimizer | **Deferred** | No external source of truth, no cost/energy scheduling, no provider API. | Separate design with auth/data-sharing review, query cost/failure semantics, and measured need; local history remains bounded. |
 | Automatic forecast-driven admission pause/preemption/reclaim changes | **Deferred** | Existing disk-pressure critical pause and safe reclaim remain; forecasts do not trigger mutations. | Separate safety decision with false-positive analysis, hysteresis, rollback, and operator approval; never silently change admission. |
@@ -972,7 +973,7 @@ paths, workspace/project/pipeline names, job IDs, digests, or secret values.
   until a dedicated campaign exists.
 - **Cost/performance measurements:** sample write size/day and query/report
   latency at default cadence/retention and at capped scope/host counts;
-  compare report overhead against existing bounded M14 operation fixtures
+  compare report overhead against existing bounded operations benchmark fixtures
   without extrapolating from tmpfs/single-sample captures. Verify no history
   scan of all jobs, bounded memory, and scheduler activity under load.
 - **Placement comparison:** compare v1 and v2 on deterministic heterogeneous
@@ -991,7 +992,7 @@ paths, workspace/project/pipeline names, job IDs, digests, or secret values.
 - Evidence today is single-host, loopback, process-backend, or bounded
   multi-process/stub-cluster; live Kubernetes/second physical host and
   `worker-1` qualification remain unqualified. Full 100 GiB/1M-file and 50 GiB/8 GiB
-  cgroup transfer runs are unrun; multi-day soak is unrun; M14/M6 captures are
+  cgroup transfer runs are unrun; multi-day soak is unrun; operations and large-scale captures are
   single-sample tmpfs or near-full ext4 with caveats.
 - The reference workflow's bounded run does not enforce container resource
   requests or execute GPU work; GPU forecast/placement behavior is not backed
@@ -1022,7 +1023,7 @@ paths, workspace/project/pipeline names, job IDs, digests, or secret values.
 | Prediction feedback/hotspot shifts | Predictive scoring sends work toward hosts and reinforces itself, mis-ranking noisy history. | Opt-in v2; only positive slope; hard constraints unchanged; keep current load/cache/queue factors; compare v1/v2; version weights and require measured evidence before default change. |
 | False confidence or accidental automation | Forecast warning pauses work or causes unsafe scale decisions. | Predictions never gate admission/cancel/preempt/scale; overall status remains snapshot semantics; strict mode only explicit opt-in; operator controls remain existing reviewed paths. |
 | Stale/corrupt state or clock gaps | Old data treated as current; wrong trend. | Freshness/gap rules; torn-tail truncation and corrupt-record exclusion; strict schema refusal; doctor/report missing codes; no indefinite last-known reuse. |
-| Scope creep into federation/autoscaling/identity | New trust boundaries and unqualified distributed semantics. | Explicit non-goals, activation gates, owners, and re-evaluation rule in M13; one daemon/state root/fleet only. |
+| Scope creep into federation/autoscaling/identity | New trust boundaries and unqualified distributed semantics. | Explicit non-goals, activation gates, owners, and the re-evaluation rule in expansion-priorities.md; one daemon/state root/fleet only. |
 | Privacy/redaction leakage | Host details, secrets, or tenant data enter reports/metrics. | No payloads/paths/addresses/digests/secrets in samples or metrics; fixed metric labels; credential redaction at render; ownership filtering not authorization; threat model unchanged. |
 | Compatibility or downgrade surprise | Existing clients/jobs behave differently or rollback is unsafe. | v1/default unchanged; additive JSON fields/schema versioning; strict config/migration family; backup-before-upgrade and restore rollback; mixed-version tests; no worker protocol break. |
 | Backup/restore size or verification mismatch | History increases archive size or old verifier refuses. | Bounded history; root lifecycle declared/tested; restore torn-tail behavior; pre-upgrade backup requirement; explicit verifier compatibility tests. |
