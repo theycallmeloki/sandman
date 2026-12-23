@@ -336,9 +336,10 @@ func ApplyRootCommandMetadata(root *cobra.Command) {
 }
 
 // ApplyGeneratedCommandMetadata initializes Cobra's generated help and
-// completion commands and installs the registry Short description and group on
-// them so grouped Cobra help and the static registry renderer agree. Their
-// generated flags, aliases, and runtime behavior are left untouched.
+// completion commands and installs the registry Short description, examples,
+// and group on them so grouped Cobra help and the static registry renderer
+// agree. Their generated flags, aliases, and runtime behavior are left
+// untouched.
 func ApplyGeneratedCommandMetadata(root *cobra.Command) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
@@ -352,6 +353,7 @@ func ApplyGeneratedCommandMetadata(root *cobra.Command) {
 			continue
 		}
 		c.Short = m.Short
+		c.Example = m.Example
 		if m.Group != "" {
 			c.GroupID = string(m.Group)
 		}

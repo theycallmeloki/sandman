@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/spf13/cobra"
 )
@@ -90,6 +91,9 @@ var helpSurfaceCases = []helpSurfaceCase{
 	{"help_connector", []string{"help", "connector"}},
 	{"help_compare", []string{"help", "compare"}},
 	{"help_explain_revision", []string{"help", "explain", "revision"}},
+	{"help_help", []string{"help", "help"}},
+	{"help_completion", []string{"help", "completion"}},
+	{"completion_--help", []string{"completion", "--help"}},
 	{"init_--help", []string{"init", "--help"}},
 	{"dev_--help", []string{"dev", "--help"}},
 	{"plan_--help", []string{"plan", "--help"}},
@@ -427,57 +431,98 @@ func TestCLIHelpGroupSynopsesAndExamples(t *testing.T) {
 	}
 }
 
-// TestCLIHelpCommandExamples checks representative non-legacy `help <path>`
-// surfaces and legacy `<verb> --help` surfaces render the registry examples.
+// TestCLIHelpCommandExamples checks that every registry example renders in
+// its command's `help <path>` surface, and that legacy flag-parsing verbs also
+// render the same examples for `<verb> --help`.
 func TestCLIHelpCommandExamples(t *testing.T) {
-	paths := []string{
-		"init", "validate", "dev", "plan", "apply",
-		"job", "job list", "job inspect", "job replay", "logs",
-		"pipeline", "pipeline create", "pipeline run",
-		"diff", "lineage", "impact", "trace",
-		"connector", "connector validate", "connector create", "connector run", "connector runs",
-		"promote", "promote plan", "promote apply", "promote rollback",
-		"backup", "backup verify", "backup restore-drill",
-	}
-	for _, path := range paths {
-		m, ok := CommandMetadataFor(path)
-		if !ok || strings.TrimSpace(m.Example) == "" {
-			t.Errorf("missing example metadata for %q", path)
+	for _, m := range DefaultCommandRegistry.Commands() {
+		if m.Path == "sandman" || strings.TrimSpace(m.Example) == "" {
 			continue
 		}
-		args := append([]string{"help"}, strings.Fields(path)...)
+		want := "Examples:\n" + strings.TrimRight(m.Example, "\n")
+		args := append([]string{"help"}, strings.Fields(m.Path)...)
 		got := runHelpSurface(t, args...)
 		if got.ExitCode != 0 || got.Stderr != "" {
 			t.Errorf("`sandman %s` exit=%d stderr=%q", strings.Join(args, " "), got.ExitCode, got.Stderr)
 			continue
 		}
-		want := "Examples:\n" + strings.TrimRight(m.Example, "\n")
 		if !strings.Contains(got.Stdout, want) {
 			t.Errorf("`sandman %s` missing registry examples %q:\n%s", strings.Join(args, " "), want, got.Stdout)
 		}
+		if m.DisableFlagParsing {
+			flagArgs := append(strings.Fields(m.Path), "--help")
+			flagHelp := runHelpSurface(t, flagArgs...)
+			if flagHelp.ExitCode != 0 || flagHelp.Stderr != "" {
+				t.Errorf("`sandman %s` exit=%d stderr=%q", strings.Join(flagArgs, " "), flagHelp.ExitCode, flagHelp.Stderr)
+				continue
+			}
+			if !strings.Contains(flagHelp.Stdout, want) {
+				t.Errorf("`sandman %s` missing registry examples %q:\n%s", strings.Join(flagArgs, " "), want, flagHelp.Stdout)
+			}
+		}
 	}
-	for _, path := range []string{"daemon", "worker", "nodes"} {
-		m, ok := CommandMetadataFor(path)
-		if !ok || strings.TrimSpace(m.Example) == "" {
-			t.Errorf("missing legacy example metadata for %q", path)
+}
+
+// TestCLIHelpCommandDescriptionsAndSynopses checks that every public
+// non-generated registry command renders its registry description and
+// synopsis in `help <path>`. Generated Cobra help/completion commands are
+// covered separately because Cobra owns their long text and nested verbs.
+func TestCLIHelpCommandDescriptionsAndSynopses(t *testing.T) {
+	for _, m := range DefaultCommandRegistry.Commands() {
+		if m.Path == "sandman" || m.Hidden || IsCobraGeneratedCommand(m.Path) {
 			continue
 		}
-		want := "Examples:\n" + strings.TrimRight(m.Example, "\n")
-		got := runHelpSurface(t, path, "--help")
+		args := append([]string{"help"}, strings.Fields(m.Path)...)
+		got := runHelpSurface(t, args...)
 		if got.ExitCode != 0 || got.Stderr != "" {
-			t.Errorf("`sandman %s --help` exit=%d stderr=%q", path, got.ExitCode, got.Stderr)
+			t.Errorf("`sandman %s` exit=%d stderr=%q", strings.Join(args, " "), got.ExitCode, got.Stderr)
 			continue
 		}
-		if !strings.Contains(got.Stdout, want) {
-			t.Errorf("`sandman %s --help` missing registry examples %q:\n%s", path, want, got.Stdout)
+		desc := strings.TrimRightFunc(m.Long, unicode.IsSpace)
+		if strings.TrimSpace(desc) == "" {
+			desc = strings.TrimRightFunc(m.Short, unicode.IsSpace)
 		}
-		viaHelp := runHelpSurface(t, "help", path)
-		if viaHelp.ExitCode != 0 || viaHelp.Stderr != "" {
-			t.Errorf("`sandman help %s` exit=%d stderr=%q", path, viaHelp.ExitCode, viaHelp.Stderr)
+		if !strings.HasPrefix(got.Stdout, desc+"\n\n") {
+			t.Errorf("`sandman %s` does not start with registry description %q:\n%s",
+				strings.Join(args, " "), desc, got.Stdout)
+		}
+		fullSynopsis := m.Path + strings.TrimPrefix(m.Synopsis(), m.Name())
+		if !strings.Contains(got.Stdout, "Usage:\n  sandman "+fullSynopsis) {
+			t.Errorf("`sandman %s` missing registry synopsis %q:\n%s",
+				strings.Join(args, " "), fullSynopsis, got.Stdout)
+		}
+	}
+}
+
+// TestCLIHelpGeneratedCommandsHaveDescriptionsAndExamples checks Cobra's
+// generated help and completion commands (and completion's shell verbs) keep a
+// non-empty description, and that registry metadata such as the completion
+// example is installed on the generated command.
+func TestCLIHelpGeneratedCommandsHaveDescriptionsAndExamples(t *testing.T) {
+	for _, path := range []string{"help", "completion"} {
+		got := runHelpSurface(t, "help", path)
+		if got.ExitCode != 0 || got.Stderr != "" {
+			t.Errorf("`sandman help %s` exit=%d stderr=%q", path, got.ExitCode, got.Stderr)
 			continue
 		}
-		if !strings.Contains(viaHelp.Stdout, want) {
-			t.Errorf("`sandman help %s` missing registry examples %q:\n%s", path, want, viaHelp.Stdout)
+		if strings.TrimSpace(strings.SplitN(got.Stdout, "\n", 2)[0]) == "" {
+			t.Errorf("`sandman help %s` has no description:\n%s", path, got.Stdout)
+		}
+		if m, ok := CommandMetadataFor(path); ok && strings.TrimSpace(m.Example) != "" {
+			want := "Examples:\n" + strings.TrimRight(m.Example, "\n")
+			if !strings.Contains(got.Stdout, want) {
+				t.Errorf("`sandman help %s` missing registry examples %q:\n%s", path, want, got.Stdout)
+			}
+		}
+	}
+	for _, shell := range []string{"bash", "fish", "powershell", "zsh"} {
+		got := runHelpSurface(t, "completion", shell, "--help")
+		if got.ExitCode != 0 || got.Stderr != "" {
+			t.Errorf("`sandman completion %s --help` exit=%d stderr=%q", shell, got.ExitCode, got.Stderr)
+			continue
+		}
+		if strings.TrimSpace(strings.SplitN(got.Stdout, "\n", 2)[0]) == "" {
+			t.Errorf("`sandman completion %s --help` has no description:\n%s", shell, got.Stdout)
 		}
 	}
 }

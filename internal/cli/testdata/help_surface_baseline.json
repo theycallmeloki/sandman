@@ -138,6 +138,36 @@
       "stderr": ""
     },
     {
+      "name": "help_help",
+      "args": [
+        "help",
+        "help"
+      ],
+      "exitCode": 0,
+      "stdout": "Help provides help for any command in the application.\nSimply type sandman help [path to command] for full details.\n\nUsage:\n  sandman help [command] [flags]\n\nFlags:\n  -h, --help   help for help\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n",
+      "stderr": ""
+    },
+    {
+      "name": "help_completion",
+      "args": [
+        "help",
+        "completion"
+      ],
+      "exitCode": 0,
+      "stdout": "Generate the autocompletion script for sandman for the specified shell.\nSee each sub-command's help for details on how to use the generated script.\n\nUsage:\n  sandman completion [command]\n\nExamples:\n  sandman completion bash\n  sandman completion zsh\n\nAvailable Commands:\n  bash        Generate the autocompletion script for bash\n  fish        Generate the autocompletion script for fish\n  powershell  Generate the autocompletion script for powershell\n  zsh         Generate the autocompletion script for zsh\n\nFlags:\n  -h, --help   help for completion\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n\nUse \"sandman completion [command] --help\" for more information about a command.\n",
+      "stderr": ""
+    },
+    {
+      "name": "completion_--help",
+      "args": [
+        "completion",
+        "--help"
+      ],
+      "exitCode": 0,
+      "stdout": "Generate the autocompletion script for sandman for the specified shell.\nSee each sub-command's help for details on how to use the generated script.\n\nUsage:\n  sandman completion [command]\n\nExamples:\n  sandman completion bash\n  sandman completion zsh\n\nAvailable Commands:\n  bash        Generate the autocompletion script for bash\n  fish        Generate the autocompletion script for fish\n  powershell  Generate the autocompletion script for powershell\n  zsh         Generate the autocompletion script for zsh\n\nFlags:\n  -h, --help   help for completion\n\nGlobal Flags:\n      --addr string                 control-plane address (overrides $SANDMAN_ADDR)\n      --auth-password string        control-plane HTTP Basic Auth password (prefer $SANDMAN_AUTH_PASSWORD or --auth-password-file)\n      --auth-password-file string   read the control-plane HTTP Basic Auth password from a file\n      --auth-token string           control-plane Bearer token (overrides $SANDMAN_AUTH_TOKEN)\n      --auth-token-file string      read the control-plane Bearer token from a file (default $SANDMAN_AUTH_TOKEN_FILE)\n      --auth-user string            control-plane HTTP Basic Auth user (overrides $SANDMAN_AUTH_USER)\n\nUse \"sandman completion [command] --help\" for more information about a command.\n",
+      "stderr": ""
+    },
+    {
       "name": "init_--help",
       "args": [
         "init",
