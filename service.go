@@ -570,7 +570,7 @@ func (d *daemon) listServicesH(w http.ResponseWriter, r *http.Request) error {
 // serviceViewFiles returns the side's current head view as shipped files,
 // prefixed with the side's served directory name (the service serves
 // /<side>/<path>, matching the materialized local mount).
-func (d *daemon) serviceViewFiles(side client.Input, headID string) ([]shipFile, error) {
+func (d *daemon) serviceViewFiles(side client.Input, headID string) ([]execution.ShipFile, error) {
 	name := side.Name
 	if name == "" {
 		name = side.Repo
@@ -579,13 +579,13 @@ func (d *daemon) serviceViewFiles(side client.Input, headID string) ([]shipFile,
 	if err != nil {
 		return nil, err
 	}
-	files := make([]shipFile, 0, len(view))
+	files := make([]execution.ShipFile, 0, len(view))
 	for p, f := range view {
 		data, err := f.Bytes(d.store)
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, shipFile{Path: name + "/" + p, Data: data})
+		files = append(files, execution.ShipFile{Path: name + "/" + p, Data: data})
 	}
 	return files, nil
 }
@@ -630,7 +630,7 @@ func remoteServicePost(host, path string, body any) (string, error) {
 // remoteServiceStart asks the placed host to run the service process and
 // serve the input's current head.
 func (d *daemon) remoteServiceStart(host string, spec JobSpec, internalPort int, side client.Input) (string, error) {
-	var files []shipFile
+	var files []execution.ShipFile
 	if h, err := d.store.HeadCommitRec(side.Repo, inputBranch(side)); err == nil && h.Finished {
 		if files, err = d.serviceViewFiles(side, h.ID); err != nil {
 			return "", err

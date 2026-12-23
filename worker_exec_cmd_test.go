@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 )
 
@@ -123,7 +124,7 @@ func TestResolveWorkerHostUnknownWorker(t *testing.T) {
 // env value never reaches the operator-facing log.
 func TestClientWorkerStreamsLiveOutput(t *testing.T) {
 	var hostAddr string
-	var got execRequest
+	var got execution.ExecRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/hosts":
@@ -134,10 +135,10 @@ func TestClientWorkerStreamsLiveOutput(t *testing.T) {
 				http.Error(w, "bad request", 400)
 				return
 			}
-			w.Header().Set("Content-Type", execStreamType)
+			w.Header().Set("Content-Type", execution.StreamType)
 			enc := json.NewEncoder(w)
-			_ = enc.Encode(execStreamEvent{Type: "out", Data: []byte("hello from the worker\n")})
-			_ = enc.Encode(execStreamEvent{Type: "result", Result: &execResult{
+			_ = enc.Encode(execution.ExecStreamEvent{Type: "out", Data: []byte("hello from the worker\n")})
+			_ = enc.Encode(execution.ExecStreamEvent{Type: "result", Result: &execution.ExecResult{
 				PrimaryCode: 7,
 				Log:         "hello from the worker\n",
 			}})
@@ -178,7 +179,7 @@ func TestClientWorkerStreamsLiveOutput(t *testing.T) {
 func TestExecOnWorkerAcceptsLegacyJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(execResult{PrimaryCode: 3, Log: "legacy worker output\n"})
+		_ = json.NewEncoder(w).Encode(execution.ExecResult{PrimaryCode: 3, Log: "legacy worker output\n"})
 	}))
 	defer srv.Close()
 

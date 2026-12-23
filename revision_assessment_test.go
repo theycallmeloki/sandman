@@ -454,7 +454,7 @@ func TestRevisionAssessmentZeroDatumNoOutput(t *testing.T) {
 	if a.Classification != assessment.ClassificationNoOutput || a.ProductionEligible {
 		t.Fatalf("classification/eligible = %s/%v reasons=%+v", a.Classification, a.ProductionEligible, a.Reasons)
 	}
-	if a.Subject.OutputCommit != "" || a.Execution.ZeroDatumCategory != string(zeroDatumCategoryLegitimateEmpty) {
+	if a.Subject.OutputCommit != "" || a.Execution.ZeroDatumCategory != string(quality.ZeroDatumCategoryLegitimateEmpty) {
 		t.Fatalf("zero-datum subject/execution = %+v / %+v", a.Subject, a.Execution)
 	}
 	if !hasReasonCode(a.Reasons, assessment.ReasonNoOutputCommit) ||

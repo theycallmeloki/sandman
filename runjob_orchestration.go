@@ -724,12 +724,12 @@ func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propaga
 			return
 		}
 		beginPublication()
-		outcome := classifyZeroDatumOutcome(pl, rec, inputs, gate.Report, gate.Declared, gate.Err)
-		if err := saveZeroDatumOutcome(dir, outcome); err != nil {
+		outcome := quality.ClassifyZeroDatum(zeroDatumInput(pl, rec, inputs, gate.Report, gate.Declared, gate.Err))
+		if err := quality.SaveZeroDatumOutcome(dir, outcome); err != nil {
 			log.Printf("job %s (%s): persist zero-datum outcome: %v", id, pl.Pipeline.Name, err)
 		}
 		if gate.Failed {
-			reason := annotateZeroDatumQualityReason(gate.Reason, outcome)
+			reason := quality.AnnotateZeroDatumQualityReason(gate.Reason, outcome)
 			if rec.Quality != nil {
 				rec.Quality.Reason = reason
 			}

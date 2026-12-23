@@ -155,7 +155,7 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		warnings = append(warnings, fmt.Sprintf("destination branch has %d open commit(s): %s; finishing them after rollback requires rebase",
 			len(openCommits), strings.Join(openCommits, ", ")))
 	}
-	if w := promotionManagedCommitWarning(destRepo, managedCommits); w != "" {
+	if w := promotion.ManagedCommitWarning(destRepo, managedCommits); w != "" {
 		warnings = append(warnings, w)
 	}
 	blocking = promotionNormalizeBlocking(blocking)

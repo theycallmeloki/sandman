@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sandman/internal/execution"
 )
 
 // benchmarkStreamBytes returns the fixture size; default 64 MiB so an
@@ -105,7 +107,7 @@ func BenchmarkStreamingWorkerMaterialization(b *testing.B) {
 	count := int((total + partSize - 1) / partSize)
 	fetcher := &benchPatternFetcher{parts: map[string]benchPatternPart{}}
 	fullHash := sha256.New()
-	parts := make([]shipPart, 0, count)
+	parts := make([]execution.ShipPart, 0, count)
 	for i := range count {
 		offset := int64(i) * partSize
 		size := int64(partSize)
@@ -118,7 +120,7 @@ func BenchmarkStreamingWorkerMaterialization(b *testing.B) {
 		}
 		digest := hex.EncodeToString(partHash.Sum(nil))
 		fetcher.parts[digest] = benchPatternPart{offset: offset, size: size}
-		parts = append(parts, shipPart{Digest: digest, Size: size})
+		parts = append(parts, execution.ShipPart{Digest: digest, Size: size})
 	}
 	fullDigest := hex.EncodeToString(fullHash.Sum(nil))
 
@@ -132,7 +134,7 @@ func BenchmarkStreamingWorkerMaterialization(b *testing.B) {
 		runtime.ReadMemStats(&before)
 		ioBefore := readProcStatusKB("VmHWM")
 		start := time.Now()
-		missing, err := materializeShippedFile(dst, shipFile{
+		missing, err := materializeShippedFile(dst, execution.ShipFile{
 			Path:   "input.bin",
 			Digest: fullDigest,
 			Size:   total,

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 )
 
 type workerShutdownTracker struct {
@@ -177,7 +178,7 @@ func workerExecHandlerWithDownloaderAndTracker(nodeName, token string, c *cachep
 			tracker.writeDraining(w)
 			return
 		}
-		var req execRequest
+		var req execution.ExecRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return

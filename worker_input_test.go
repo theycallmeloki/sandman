@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 )
 
 type memoryPartFetcher struct {
@@ -38,16 +39,16 @@ func (f *memoryPartFetcher) fetchPart(_ context.Context, digest string, w io.Wri
 	return err
 }
 
-func shippedPartsFixture(t *testing.T, parts [][]byte) ([]shipPart, string, int64, *memoryPartFetcher) {
+func shippedPartsFixture(t *testing.T, parts [][]byte) ([]execution.ShipPart, string, int64, *memoryPartFetcher) {
 	t.Helper()
 	fetcher := &memoryPartFetcher{parts: map[string][]byte{}}
 	var full bytes.Buffer
-	out := make([]shipPart, 0, len(parts))
+	out := make([]execution.ShipPart, 0, len(parts))
 	for _, data := range parts {
 		sum := sha256.Sum256(data)
 		digest := hex.EncodeToString(sum[:])
 		fetcher.parts[digest] = data
-		out = append(out, shipPart{Digest: digest, Size: int64(len(data))})
+		out = append(out, execution.ShipPart{Digest: digest, Size: int64(len(data))})
 		full.Write(data)
 	}
 	sum := sha256.Sum256(full.Bytes())
@@ -62,7 +63,7 @@ func TestMaterializeShippedFileStreamsPartsAndCaches(t *testing.T) {
 	dir := t.TempDir()
 	dst := filepath.Join(dir, "nested", "input.bin")
 
-	missing, err := materializeShippedFile(dst, shipFile{
+	missing, err := materializeShippedFile(dst, execution.ShipFile{
 		Path:   "input.bin",
 		Digest: digest,
 		Size:   size,
@@ -85,7 +86,7 @@ func TestMaterializeShippedFileStreamsPartsAndCaches(t *testing.T) {
 	// The verified file entered the cache; a CacheRef materializes without
 	// touching the network.
 	dst2 := filepath.Join(dir, "from-cache.bin")
-	missing, err = materializeShippedFile(dst2, shipFile{
+	missing, err = materializeShippedFile(dst2, execution.ShipFile{
 		Path:     "from-cache.bin",
 		Digest:   digest,
 		Size:     size,
@@ -107,7 +108,7 @@ func TestMaterializeShippedFileStreamsPartsAndCaches(t *testing.T) {
 
 	// A missing CacheRef reports missing so the control plane re-ships it.
 	dst3 := filepath.Join(dir, "miss.bin")
-	missing, err = materializeShippedFile(dst3, shipFile{
+	missing, err = materializeShippedFile(dst3, execution.ShipFile{
 		Path:     "miss.bin",
 		Digest:   cachepkg.Digest([]byte("never-cached")),
 		Size:     12,
@@ -126,12 +127,12 @@ func TestMaterializeShippedFileFailuresLeaveNoPartial(t *testing.T) {
 	parts, digest, size, _ := shippedPartsFixture(t, [][]byte{payload})
 	cases := []struct {
 		name    string
-		f       shipFile
+		f       execution.ShipFile
 		fetcher *memoryPartFetcher
 	}{
 		{
 			name: "truncated part",
-			f:    shipFile{Path: "f", Digest: digest, Size: size, Parts: parts},
+			f:    execution.ShipFile{Path: "f", Digest: digest, Size: size, Parts: parts},
 			fetcher: &memoryPartFetcher{
 				parts:    map[string][]byte{parts[0].Digest: payload},
 				truncate: 1024,
@@ -139,7 +140,7 @@ func TestMaterializeShippedFileFailuresLeaveNoPartial(t *testing.T) {
 		},
 		{
 			name: "fetch error",
-			f:    shipFile{Path: "f", Digest: digest, Size: size, Parts: parts},
+			f:    execution.ShipFile{Path: "f", Digest: digest, Size: size, Parts: parts},
 			fetcher: &memoryPartFetcher{
 				parts:     map[string][]byte{parts[0].Digest: payload},
 				failAfter: 1,
@@ -147,7 +148,7 @@ func TestMaterializeShippedFileFailuresLeaveNoPartial(t *testing.T) {
 		},
 		{
 			name: "digest mismatch",
-			f:    shipFile{Path: "f", Digest: cachepkg.Digest([]byte("other")), Size: size, Parts: parts},
+			f:    execution.ShipFile{Path: "f", Digest: cachepkg.Digest([]byte("other")), Size: size, Parts: parts},
 			fetcher: &memoryPartFetcher{
 				parts: map[string][]byte{parts[0].Digest: payload},
 			},
@@ -190,7 +191,7 @@ func TestMaterializeShippedFileLargeFixtureBoundedMemory(t *testing.T) {
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	missing, err := materializeShippedFile(dst, shipFile{
+	missing, err := materializeShippedFile(dst, execution.ShipFile{
 		Path:   "large.bin",
 		Digest: digest,
 		Size:   size,

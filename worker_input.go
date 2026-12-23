@@ -2,7 +2,7 @@ package main
 
 // Streaming input materialization for remote workers.
 //
-// The wire contract is additive: a shipFile still carries inline Data for
+// The wire contract is additive: a ShipFile still carries inline Data for
 // older workers/control planes, while capable workers receive an ordered
 // list of content-addressed blob parts (and the expected full size/digest)
 // and stream each part from the control plane's object endpoint. The worker
@@ -31,17 +31,10 @@ import (
 	"strings"
 
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 )
 
 const inputStreamBufferSize = 64 * 1024
-
-// shipPart identifies one stored content-addressed blob contributing bytes
-// to a shipped file, in concatenation order. Size is the blob's exact byte
-// count when known (0 for an empty blob).
-type shipPart struct {
-	Digest string `json:"digest"`
-	Size   int64  `json:"size,omitempty"`
-}
 
 // partFetcher streams one stored blob (identified by lowercase hex SHA-256)
 // to w. Implementations must return an error on a non-200 response,
@@ -146,7 +139,7 @@ type materializeOptions struct {
 // digest as missing so the control plane can re-ship the full bytes. Every
 // other failure (download error, truncation, size/digest mismatch, local
 // write error) returns an error and leaves no destination or temp file.
-func materializeShippedFile(dst string, f shipFile, opts materializeOptions) (missing bool, err error) {
+func materializeShippedFile(dst string, f execution.ShipFile, opts materializeOptions) (missing bool, err error) {
 	ctx := opts.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -169,7 +162,7 @@ func materializeShippedFile(dst string, f shipFile, opts materializeOptions) (mi
 // materializeFromCache copies a verified cache entry to a temp file in
 // dst's directory, then atomically publishes it. A cache miss (including a
 // corrupt entry that CopyVerified removed) creates no destination.
-func materializeFromCache(dst string, f shipFile, opts materializeOptions) (bool, error) {
+func materializeFromCache(dst string, f execution.ShipFile, opts materializeOptions) (bool, error) {
 	dir := filepath.Dir(dst)
 	tmp, err := os.CreateTemp(dir, ".sandman-input-*")
 	if err != nil {
@@ -212,7 +205,7 @@ func materializeFromCache(dst string, f shipFile, opts materializeOptions) (bool
 // legacy inline Data payload to a temp file while incrementally computing
 // the full digest and size, verifies them, optionally caches the verified
 // file, and atomically renames the temp file into place.
-func materializeFromContent(ctx context.Context, dst string, f shipFile, opts materializeOptions) (bool, error) {
+func materializeFromContent(ctx context.Context, dst string, f execution.ShipFile, opts materializeOptions) (bool, error) {
 	useParts := len(f.Parts) > 0
 	if useParts && opts.fetcher == nil {
 		return false, errors.New("streaming input requires a control-plane download source")
@@ -293,7 +286,7 @@ func materializeFromContent(ctx context.Context, dst string, f shipFile, opts ma
 // materializeShippedFiles writes a list of shipped files under dir using the
 // same atomic streaming path as worker datum materialization (used by
 // remote services, which have no cache reference semantics).
-func materializeShippedFiles(dir string, files []shipFile, opts materializeOptions) error {
+func materializeShippedFiles(dir string, files []execution.ShipFile, opts materializeOptions) error {
 	for _, f := range files {
 		dst := filepath.Join(dir, filepath.FromSlash(f.Path))
 		missing, err := materializeShippedFile(dst, f, opts)

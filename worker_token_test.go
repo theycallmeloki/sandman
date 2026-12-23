@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sandman/internal/execution"
 )
 
 const testWorkerToken = "test-worker-token-not-a-secret"
@@ -212,7 +214,7 @@ func TestWorkerExecRequiresWorkerToken(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("authorized exec: status %d body %q", rec.Code, rec.Body.String())
 	}
-	var res execResult
+	var res execution.ExecResult
 	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
 		t.Fatalf("decode exec result: %v (body %q)", err, rec.Body.String())
 	}
@@ -262,11 +264,11 @@ func TestExecOnHostSendsWorkerToken(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(execResult{PrimaryCode: 0})
+		_ = json.NewEncoder(w).Encode(execution.ExecResult{PrimaryCode: 0})
 	}))
 	defer srv.Close()
 	h := &execHost{Name: "worker-1", Addr: strings.TrimPrefix(srv.URL, "http://")}
-	req := execRequest{Cname: "c", Image: "alpine", Cmd: []string{"true"}}
+	req := execution.ExecRequest{Cname: "c", Image: "alpine", Cmd: []string{"true"}}
 
 	d := &daemon{workerToken: testWorkerToken}
 	if _, err := d.execOnHost(context.Background(), h, req); err != nil {
@@ -358,7 +360,7 @@ func TestExecOnWorkerSendsTokenFromEnv(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(execResult{PrimaryCode: 0, Log: "ok\n"})
+		_ = json.NewEncoder(w).Encode(execution.ExecResult{PrimaryCode: 0, Log: "ok\n"})
 	}))
 	defer srv.Close()
 

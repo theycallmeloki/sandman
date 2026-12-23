@@ -117,6 +117,31 @@ func (rec *jobRec) job() client.Job {
 	}
 }
 
+// jobPhasesFromRec adapts durable phase timestamps to the pure jobs phase
+// projection. It never reads the wall clock.
+func jobPhasesFromRec(rec *jobRec) *client.JobPhases {
+	if rec == nil {
+		return nil
+	}
+	in := jobs.PhaseInput{
+		Started:             rec.Started,
+		ExecutionStarted:    rec.ExecutionStarted,
+		Finished:            rec.Finished,
+		PlacementStarted:    rec.PlacementStarted,
+		PlacementFinished:   rec.PlacementFinished,
+		PreparationStarted:  rec.PreparationStarted,
+		PreparationFinished: rec.PreparationFinished,
+		EvaluationStarted:   rec.EvaluationStarted,
+		EvaluationFinished:  rec.EvaluationFinished,
+		PublicationStarted:  rec.PublicationStarted,
+		Terminal:            isTerminalJobState(rec.State),
+	}
+	if rec.Timeout != nil {
+		in.TimeoutPhase = rec.Timeout.Phase
+	}
+	return jobs.Phases(in)
+}
+
 func cloneJobTimeout(in *client.JobTimeout) *client.JobTimeout {
 	if in == nil {
 		return nil

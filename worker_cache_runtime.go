@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cachepkg "sandman/internal/cache"
+	"sandman/internal/execution"
 )
 
 // workerCacheFlags registers the worker's cache flags with environment
@@ -72,7 +73,7 @@ func cacheReportFrom(c *cachepkg.Cache) hostCacheReport {
 
 // runExecWithCache executes one datum attempt using cache for input
 // materialization (nil cache preserves historical behavior).
-func runExecWithCache(nodeName string, req execRequest, c *cachepkg.Cache) execResult {
+func runExecWithCache(nodeName string, req execution.ExecRequest, c *cachepkg.Cache) execution.ExecResult {
 	return runExecToWithCache(nodeName, req, nil, c)
 }
 

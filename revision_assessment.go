@@ -1101,10 +1101,10 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 	}
 	zeroDatumCategory := ""
 	if d != nil && d.state != "" && strings.TrimSpace(rec.ID) != "" {
-		if zd, err := loadZeroDatumOutcome(d.jobDir(rec.ID)); err == nil {
+		if zd, err := quality.LoadZeroDatumOutcome(d.jobDir(rec.ID)); err == nil {
 			switch zd.Category {
-			case zeroDatumCategoryLegitimateEmpty, zeroDatumCategoryUnresolvedPairing,
-				zeroDatumCategoryConfiguredEmpty, zeroDatumCategoryViolating:
+			case quality.ZeroDatumCategoryLegitimateEmpty, quality.ZeroDatumCategoryUnresolvedPairing,
+				quality.ZeroDatumCategoryConfiguredEmpty, quality.ZeroDatumCategoryViolating:
 				zeroDatumCategory = string(zd.Category)
 			}
 		}

@@ -50,6 +50,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/migrations"
 )
 
@@ -413,7 +414,7 @@ func TestCompatibilityMatrixMixedWorkerDaemonWireContracts(t *testing.T) {
 func compatAssertLegacyWorkerFixturesDecode(t *testing.T) {
 	for _, release := range []string{"v0.3.9", "v0.3.18", "v0.3.21"} {
 		t.Run(release, func(t *testing.T) {
-			var oldReq execRequest
+			var oldReq execution.ExecRequest
 			compatReadJSON(t, release+"/worker/exec-request.json", &oldReq)
 			if oldReq.JobID == "" || oldReq.Image == "" || len(oldReq.Cmd) == 0 || len(oldReq.Env) == 0 || len(oldReq.Sides) != 1 {
 				t.Fatalf("legacy exec request fixture = %+v", oldReq)
@@ -426,7 +427,7 @@ func compatAssertLegacyWorkerFixturesDecode(t *testing.T) {
 					t.Fatalf("legacy worker request fixture unexpectedly has cache fields: %+v", f)
 				}
 			}
-			var oldRes execResult
+			var oldRes execution.ExecResult
 			compatReadJSON(t, release+"/worker/exec-result.json", &oldRes)
 			if oldRes.PrimaryCode != 0 || oldRes.Log != "ok\n" || oldRes.ImageDigest == "" || len(oldRes.Outputs) != 1 {
 				t.Fatalf("legacy exec result fixture = %+v", oldRes)
@@ -444,7 +445,7 @@ func compatAssertLegacyWorkerFixturesDecode(t *testing.T) {
 func compatAssertCurrentDaemonToLegacyWorker(t *testing.T) {
 	// Current daemon -> legacy-shaped worker: the old worker decodes only
 	// the historical fields (ignoring additive digest fields) and returns an
-	// old execResult without MissingInputs; the current daemon accepts it.
+	// old execution.ExecResult without MissingInputs; the current daemon accepts it.
 	type legacyShipFile struct {
 		Path string `json:"path"`
 		Data []byte `json:"data,omitempty"`
@@ -501,11 +502,11 @@ func compatAssertCurrentDaemonToLegacyWorker(t *testing.T) {
 
 	workerAddr := strings.TrimPrefix(legacyWorker.URL, "http://")
 	d := compatNewDaemon(t, t.TempDir())
-	req := execRequest{
+	req := execution.ExecRequest{
 		JobID: "compat-job", Index: 0, Attempt: 1, Cname: "compat-c",
 		Image: "alpine:3.21", Cmd: []string{"true"},
 		Env:   []string{"K=V"},
-		Sides: []execSide{{Name: "in", Files: []shipFile{{Path: "f.txt", Data: []byte("hello\n")}}}},
+		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Data: []byte("hello\n")}}}},
 	}
 	res, err := d.execOnHost(context.Background(), &execHost{Name: "legacy-worker", Addr: workerAddr}, req)
 	if err != nil {
@@ -544,8 +545,8 @@ func compatAssertCurrentExecRequestDecode(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/exec", strings.NewReader(body))
 		// Use the same decode path as workerExecHandlerImpl without invoking
 		// a runner: malformed JSON is rejected before execution, while a
-		// legacy-shaped body decodes into execRequest cleanly.
-		var got execRequest
+		// legacy-shaped body decodes into execution.ExecRequest cleanly.
+		var got execution.ExecRequest
 		if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
 			return http.StatusBadRequest
 		}
@@ -553,7 +554,7 @@ func compatAssertCurrentExecRequestDecode(t *testing.T) {
 	}
 	oldBody := `{"jobID":"job-v039","index":0,"attempt":1,"cname":"c","image":"alpine:3.21","cmd":["true"],"env":["K=V"],"sides":[]}`
 	if code := decodeOnly(oldBody); code != http.StatusOK {
-		t.Fatalf("current execRequest decode old body status = %d", code)
+		t.Fatalf("current execution.ExecRequest decode old body status = %d", code)
 	}
 	if code := decodeOnly(`{`); code != http.StatusBadRequest {
 		t.Fatalf("malformed exec body status = %d", code)

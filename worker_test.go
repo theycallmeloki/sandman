@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sandman/internal/execution"
 )
 
 // TestRunExecTimeoutTimerStopsOnCompletion pins the rule on the worker side:
@@ -27,7 +29,7 @@ func TestRunExecTimeoutTimerStopsOnCompletion(t *testing.T) {
 	t.Setenv("REC", rec)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
-	res := runExec("test-node", execRequest{
+	res := runExec("test-node", execution.ExecRequest{
 		Cname:        "sandman-j1-0-1",
 		DatumTimeout: "50ms",
 	})
@@ -57,10 +59,10 @@ func TestRunExecCustomizationVolumes(t *testing.T) {
 	t.Setenv("REC", rec)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
-	res := runExec("test-node", execRequest{
+	res := runExec("test-node", execution.ExecRequest{
 		Cname: "sandman-j1-0-1",
 		Cmd:   []string{"true"},
-		Volumes: []execVolume{
+		Volumes: []execution.ExecVolume{
 			{Name: "milady-iso", HostPath: "/sandman/volumes/milady-iso"},
 			{Name: "scratch", EmptyDir: true},
 		},
@@ -97,7 +99,7 @@ func TestRunExecToStreamsLiveOutput(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
 	var live strings.Builder
-	res := runExecTo("test-node", execRequest{
+	res := runExecTo("test-node", execution.ExecRequest{
 		Cname:  "sandman-exec-test",
 		Image:  "alpine",
 		Cmd:    []string{"true"},

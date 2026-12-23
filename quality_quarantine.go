@@ -26,7 +26,7 @@ const (
 	defaultQuarantineRepository = "quarantine"
 	// maxQualityReasonLength bounds the human/JSON failure reason derived
 	// from failed check evidence.
-	maxQualityReasonLength = 4000
+	maxQualityReasonLength = quality.MaxReasonLength
 )
 
 // effectiveQualityQuarantine is the resolved quarantine policy for one job.
@@ -491,4 +491,33 @@ func (d *daemon) attachJobQuality(info *client.Job, rec *jobRec) {
 	info.QualityReport = &cr
 	q.ReportAvailable = true
 	q.ReportError = ""
+}
+
+// zeroDatumInput adapts the daemon's pipeline/job/input view to the neutral
+// zero-datum classification input owned by internal/quality.
+func zeroDatumInput(pl pipelineRec, rec *jobRec, inputs *preparedJobInputs, report quality.Report, qualityDeclared bool, qerr error) quality.ZeroDatumInput {
+	in := quality.ZeroDatumInput{
+		Pipeline:        pl.Pipeline.Name,
+		QualityDeclared: qualityDeclared,
+		Report:          report,
+		QualityErr:      qerr,
+	}
+	var bindings []inputBinding
+	if inputs != nil && len(inputs.Bindings) > 0 {
+		bindings = inputs.Bindings
+	} else if rec != nil {
+		bindings = rec.InputBindings
+	}
+	if rec != nil {
+		in.JobID = rec.ID
+		if in.Pipeline == "" {
+			in.Pipeline = rec.Pipeline
+		}
+	}
+	neutral := make([]quality.ZeroDatumBinding, 0, len(bindings))
+	for _, b := range bindings {
+		neutral = append(neutral, quality.ZeroDatumBinding{Label: bindingLabel(b), Commit: b.Commit})
+	}
+	in.UnresolvedSides = quality.UnresolvedPairingSides(neutral)
+	return in
 }

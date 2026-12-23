@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/execution"
 	"sandman/internal/store"
 )
 
@@ -239,7 +240,7 @@ func TestImageDigestPropagation(t *testing.T) {
 	}
 
 	// The worker's exec result carries the digest to the control plane.
-	worker := runExec("node", execRequest{
+	worker := runExec("node", execution.ExecRequest{
 		JobID: "j1", Cname: "sandman-j1-0-1", Image: "registry.example/fabric:af649a8",
 		Cmd: []string{"true"},
 	})
