@@ -199,7 +199,7 @@ Numbered design decisions and their status.
 - [ADR 0011: Versioned dataset contracts, compatibility, expectations, and drift detection](../adr/0011-dataset-contracts.md) — Accepted
 - [ADR 0012: Durable structured event bus with IDs, cursors, replay, retry, and delivery guarantees](../adr/0012-event-bus.md) — Accepted
 - [ADR 0013: Explicit project workspaces and environments (dev/staging/prod)](../adr/0013-workspace-environments.md) — Proposed
-- [ADR 0014: Transfer and locality architecture decision (spike)](../adr/0014-transfer-and-locality-decision.md) — Proposed
+- [ADR 0014: Transfer and locality architecture decision](../adr/0014-transfer-and-locality-decision.md) — Proposed
 - [ADR 0015: Project-scoped identity, roles, and access policies](../adr/0015-project-scoped-identity-and-access.md) — Proposed
 - [ADR 0016: Multi-user sessions, OIDC integration, and isolation boundaries](../adr/0016-multiuser-sessions-oidc.md) — Proposed
 - [ADR 0017: Durable publication delivery, recovery ledgers, and derived indexes](../adr/0017-durable-publication-delivery-and-recovery.md) — Accepted
