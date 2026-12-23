@@ -16,13 +16,10 @@ sandman validate sandman.yaml
 sandman dev --once
 ```
 
-`dev` starts an isolated local control plane and worker on loopback, runs the
-sample pipeline in a container, and leaves a versioned `transform` commit with
-`clean.csv`, `summary.json`, and recorded provenance.
+`dev` starts an isolated local control plane and worker on loopback, runs the sample pipeline in a container, and leaves a versioned `transform` commit with `clean.csv`, `summary.json`, and recorded provenance.
 
 - **Install:** download the prebuilt release binary and its matching `.sha256`
-  checksum, verify it, and put it on `PATH`; see [Installation](#installation).
-  `make build` builds the same static binary from source.
+  checksum, verify it, and put it on `PATH`; see [Installation](#installation). `make build` builds the same static binary from source.
 - **Local requirements:** Linux or macOS, Docker, and `python:3.12-slim`
   available locally (or network access to pull it).
 - **Distributed:** run one `sandman daemon` control plane on a host and
@@ -42,13 +39,7 @@ Start here by audience:
 
 Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
 Sandman service or sudo (container steps still need a running Docker daemon).
-Download the release binary (`sandman-linux-amd64`,
-`sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and
-its matching `.sha256` file, verify the checksum, put it on `PATH`, and run.
-Each URL is downloaded separately because `curl -O` with multiple URLs writes
-only the first to disk; the install step runs only after checksum verification
-succeeds, so a missing or mismatched checksum aborts before replacing any
-existing binary:
+Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256` file, verify the checksum, put it on `PATH`, and run. Each URL downloads separately (`curl -O` with multiple URLs writes only the first); the install runs only after checksum verification, so a missing or mismatched checksum aborts before replacing any existing binary:
 
 ```sh
 VERSION=x.y.z  # published release, no leading v
