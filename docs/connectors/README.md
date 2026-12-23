@@ -361,6 +361,7 @@ use the stable connector schemas in
 
 ## Related reference and qualification documents
 
+- All documentation: the generated [documentation catalogue](../reference/documentation-catalogue.md) indexes every active guide and contract.
 - Framework and design: [ADR 0008: source connectors](../adr/0008-source-connectors.md),
   [ADR 0025: cloud object-storage connector abstraction](../adr/0025-cloud-object-storage-connector-abstraction.md),
   and the [cloud object-storage abstraction design note](cloud-connector-abstraction.md).

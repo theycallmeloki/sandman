@@ -98,6 +98,7 @@ manifest to verify fail-closed behavior. Scripts remove generated
 
 ## Related documents
 
+- [Documentation catalogue](../reference/documentation-catalogue.md) — generated index of all active documentation
 - [Documentation home](../README.md)
 - [Document intelligence reference application](../../examples/document-intelligence/README.md)
 - [Worker placement](../operations/worker-placement.md)

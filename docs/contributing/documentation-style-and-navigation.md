@@ -174,6 +174,11 @@ Never hand-edit a generated file; edit the source and regenerate it.
   `scripts/qualification-matrix.sh --write` and verify with
   `scripts/qualification-matrix.sh --check`.
 
+- `docs/reference/documentation-catalogue.md` is generated from page titles
+  and `Status:` metadata across `docs/` and the checked-in example READMEs.
+  Regenerate with `scripts/documentation-catalogue.sh --write` and verify with
+  `scripts/documentation-catalogue.sh --check`.
+
 A generated page's `Status:` line starts with `Generated` and names its source
 and no-hand-edit warning.
 

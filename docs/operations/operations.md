@@ -6,7 +6,9 @@ diagnostics. The authoritative per-root ownership, backup, retention, GC,
 and schema contract is [state-ownership.md](state-ownership.md). Runbooks
 and alert actions are in [runbook-operations.md](runbook-operations.md) and
 [runbook-alerts.md](runbook-alerts.md); scheduled backups are in
-[backup.md](backup.md).
+[backup.md](backup.md). The generated
+[documentation catalogue](../reference/documentation-catalogue.md) indexes
+all active operator and reference pages.
 
 ## State is plain files
 
