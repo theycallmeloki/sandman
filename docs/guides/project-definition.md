@@ -473,13 +473,18 @@ dev state and logs), temporary files, or any file holding secret values.
 
    ```sh
    sandman secret create transform-token /run/secrets/transform-token.json \
-     --addr 10.0.0.5:4242
+     --context prod
    ```
 
-   `sandman secret create` and the data-transfer verbs below take `--addr`
-   plus `--auth-*`/`SANDMAN_AUTH_*` (or their environment/file forms), not
-   `--context`. The secret JSON keys must match the `key` named by each
-   pipeline binding.
+   `sandman secret create` and the data-transfer verbs below accept the same
+   `--context <name>` / `--contexts-file <path>` / `--environment <name>`
+   selection as project commands, resolving the project definition and
+   `.sandman/contexts.yaml` from the checkout directory (default
+   `./sandman.yaml` and `./.sandman/contexts.yaml`). Without `--context`,
+   they keep the existing `--addr` plus `--auth-*`/`SANDMAN_AUTH_*` forms.
+   The context's address, project assertion, and auth sources apply without
+   exposing the password in the process list. The secret JSON keys must
+   match the `key` named by each pipeline binding.
 
 5. Check that the execution host has the image and placement the project
    requires before publishing data. A pipeline's `image` reference
@@ -489,10 +494,10 @@ dev state and logs), temporary files, or any file holding secret values.
    with `-label cpu` (see
    [installation.md](../getting-started/installation.md#deploy-a-project-to-a-distributed-control-plane)).
    Verify the worker labels with `sandman nodes --addr <prod-address>` and the
-   evaluated placement with `sandman explain pipeline <name> --addr
-   <prod-address>`; without a compatible host the pipeline is not eligible to
-   run. `dev --once` preflights the same Docker/image/placement prerequisites
-   for the local host.
+   evaluated placement with `sandman explain pipeline <name> --context prod`;
+   without a compatible host the pipeline is not eligible to run. `dev --once`
+   preflights the same Docker/image/placement prerequisites for the local
+   host.
 
 6. Preview the deployment read-only, then apply it:
 
@@ -515,11 +520,11 @@ dev state and logs), temporary files, or any file holding secret values.
    `raw@master:orders.csv`; the input glob is `/*.csv`):
 
    ```sh
-   sandman put data/orders.csv raw@master:orders.csv --addr 10.0.0.5:4242
+   sandman put data/orders.csv raw@master:orders.csv --context prod
    ```
 
-   Set `SANDMAN_AUTH_USER` with `SANDMAN_AUTH_PASSWORD_FILE` (or pass
-   `--auth-user` and `--auth-password-file`) for an authenticated remote. `put`
+   Use `--context prod` (or `--addr` with `--auth-user` and
+   `--auth-password-file`/`SANDMAN_AUTH_*`) for an authenticated remote. `put`
    replaces the destination path in a new immutable commit on the branch;
    history is never rewritten, so reruns and later transfers append commits
    rather than overwriting prior revisions. Do not point `put` at a whole
@@ -534,10 +539,10 @@ dev state and logs), temporary files, or any file holding secret values.
 
    ```sh
    sandman status sandman.yaml --context prod
-   sandman ls raw@master --addr 10.0.0.5:4242
-   sandman get transform@master:summary.json --addr 10.0.0.5:4242
-   sandman get transform@master:clean.csv --addr 10.0.0.5:4242
-   sandman logs <job-id> --addr 10.0.0.5:4242
+   sandman ls raw@master --context prod
+   sandman get transform@master:summary.json --context prod
+   sandman get transform@master:clean.csv --context prod
+   sandman logs <job-id> --context prod
    ```
 
    A remote `status` should report `status: in-sync` with no failed jobs;
@@ -547,6 +552,34 @@ dev state and logs), temporary files, or any file holding secret values.
    names, never secret values. Contexts, project files, data repositories,
    JSON output, and logs should never contain the password or secret values;
    rotate or revoke a credential if any does.
+
+ ### Operator checklist
+
+- [ ] Copy only portable files to the second checkout: `sandman.yaml`,
+  referenced sources, declared `data/` inputs, and secret-free `.sandman/`
+  configuration. Leave `.sandman/dev/`, temporary files, and any secret value
+  behind.
+- [ ] Keep the `sandman.yaml` `name` unchanged; it is the project identity.
+- [ ] Confirm `sandman validate sandman.yaml` passes locally.
+- [ ] Configure the remote context in `.sandman/contexts.yaml` with a
+  `host:port` address, matching `project`, and `authPasswordEnv` or
+  `authPasswordFile` (never a literal credential).
+- [ ] Create required secret values out of band on the remote plane with
+  `sandman secret create <name> <json-file> --context <remote>`; project and
+  context files must contain secret names only.
+- [ ] Confirm the remote host has the required image and worker placement
+  (`sandman nodes --addr <remote>` and `sandman explain pipeline <name>
+  --context <remote>`), and that the worker registered with the required
+  labels.
+- [ ] Preview read-only with `sandman plan sandman.yaml --context <remote>
+  --json`; expect no missing secrets and the intended new repos/pipelines.
+- [ ] Apply with `sandman apply sandman.yaml --context <remote> --json`; rerun
+  and expect `noChanges: true`.
+- [ ] Publish only declared data paths with `sandman put ... --context
+  <remote>`; verify `ls` shows no `sandman.yaml`, `.sandman/`, or dev state.
+- [ ] Verify `sandman status sandman.yaml --context <remote>` is `in-sync`,
+  outputs match local dev byte-for-byte, and `get`/`logs`/context/project files
+  contain no passwords or secret values.
 
 The bounded automated journey for this workflow is
 `TestProjectPortabilityLocalToRemoteJourney` in

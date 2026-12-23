@@ -418,6 +418,9 @@ func knownSecrets() []string {
 	add(authToken)
 	add(os.Getenv("SANDMAN_AUTH_PASSWORD"))
 	add(os.Getenv("SANDMAN_AUTH_TOKEN"))
+	for _, s := range rememberedKnownSecrets() {
+		add(s)
+	}
 	if authUser != "" && authPass != "" {
 		add(base64.StdEncoding.EncodeToString([]byte(authUser + ":" + authPass)))
 	}

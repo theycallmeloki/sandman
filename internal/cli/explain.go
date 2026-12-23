@@ -24,7 +24,11 @@ func newExplainCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
-			report, err := cliClient().ExplainPipeline(args[0])
+			cc := commandClientForContext(c, explainJSON)
+			if cc == nil {
+				return
+			}
+			report, err := cc.ExplainPipeline(args[0])
 			if err != nil {
 				abortProductErr(c, "explain pipeline", err, "", explainJSON)
 				return
@@ -37,6 +41,7 @@ func newExplainCmd() *cobra.Command {
 		},
 	}
 	pipeline.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	attachProjectContextFlags(pipeline)
 	productFlagErrors(pipeline, &explainJSON)
 	cmd.AddCommand(pipeline)
 
@@ -47,7 +52,11 @@ func newExplainCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
-			report, err := cliClient().ExplainJob(args[0])
+			cc := commandClientForContext(c, explainJSON)
+			if cc == nil {
+				return
+			}
+			report, err := cc.ExplainJob(args[0])
 			if err != nil {
 				abortProductErr(c, "explain job", err, "", explainJSON)
 				return
@@ -61,6 +70,7 @@ func newExplainCmd() *cobra.Command {
 		},
 	}
 	job.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	attachProjectContextFlags(job)
 	productFlagErrors(job, &explainJSON)
 	cmd.AddCommand(job)
 
@@ -71,7 +81,11 @@ func newExplainCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
-			report, err := cliClient().ExplainCommit(args[0])
+			cc := commandClientForContext(c, explainJSON)
+			if cc == nil {
+				return
+			}
+			report, err := cc.ExplainCommit(args[0])
 			if err != nil {
 				abortProductErr(c, "explain commit", err, "", explainJSON)
 				return
@@ -84,6 +98,7 @@ func newExplainCmd() *cobra.Command {
 		},
 	}
 	commit.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	attachProjectContextFlags(commit)
 	productFlagErrors(commit, &explainJSON)
 	cmd.AddCommand(commit)
 
@@ -94,7 +109,11 @@ func newExplainCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Run: func(c *cobra.Command, args []string) {
-			report, err := cliClient().ExplainWorker(args[0])
+			cc := commandClientForContext(c, explainJSON)
+			if cc == nil {
+				return
+			}
+			report, err := cc.ExplainWorker(args[0])
 			if err != nil {
 				abortProductErr(c, "explain worker", err, "", explainJSON)
 				return
@@ -107,6 +126,7 @@ func newExplainCmd() *cobra.Command {
 		},
 	}
 	worker.Flags().BoolVar(&explainJSON, "json", false, "emit JSON")
+	attachProjectContextFlags(worker)
 	productFlagErrors(worker, &explainJSON)
 	cmd.AddCommand(worker)
 

@@ -1457,7 +1457,32 @@ func newPipelineCmd() *cobra.Command {
 		},
 	}
 	pdel.Flags().BoolVar(&forcePipelineDelete, "force", false, "delete a pipeline even if it has downstream consumers")
+	extractCmd := &cobra.Command{
+		Use:  "extract <name>",
+		Args: cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, false)
+			if c == nil {
+				return
+			}
+			p, err := c.InspectPipeline(args[0])
+			if err != nil {
+				dieErr("pipeline extract", err, "")
+			}
+			b, err := json.Marshal(p)
+			if err != nil {
+				dieErr("pipeline extract", err, "")
+			}
+			out, err := normalizeSpec(b)
+			if err != nil {
+				dieErr("pipeline extract", err, "")
+			}
+			fmt.Println(string(out))
+		},
+	}
+	attachProjectContextFlags(extractCmd)
 	cmd.AddCommand(
+		extractCmd,
 		list,
 		&cobra.Command{
 			Use:  "inspect <name>",
@@ -1505,25 +1530,6 @@ func newPipelineCmd() *cobra.Command {
 					dieErr("pipeline run-cron", err, "")
 				}
 				fmt.Printf("triggered %s\n", args[0])
-			},
-		},
-		&cobra.Command{
-			Use:  "extract <name>",
-			Args: cobra.ExactArgs(1),
-			Run: func(_ *cobra.Command, args []string) {
-				p, err := cliClient().InspectPipeline(args[0])
-				if err != nil {
-					dieErr("pipeline extract", err, "")
-				}
-				b, err := json.Marshal(p)
-				if err != nil {
-					dieErr("pipeline extract", err, "")
-				}
-				out, err := normalizeSpec(b)
-				if err != nil {
-					dieErr("pipeline extract", err, "")
-				}
-				fmt.Println(string(out))
 			},
 		},
 		&cobra.Command{
@@ -1828,8 +1834,12 @@ func newSecretCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "secret", Short: "manage secrets"}
 	list := &cobra.Command{
 		Use: "list",
-		Run: func(_ *cobra.Command, _ []string) {
-			ss, err := cliClient().ListSecrets()
+		Run: func(cmd *cobra.Command, _ []string) {
+			c := commandClientForContext(cmd, jsonOut)
+			if c == nil {
+				return
+			}
+			ss, err := c.ListSecrets()
 			if err != nil {
 				dieErr("secret list", err, "")
 			}
@@ -1848,10 +1858,15 @@ func newSecretCmd() *cobra.Command {
 		},
 	}
 	list.Flags().BoolVar(&jsonOut, "json", false, "emit JSON instead of a table")
+	attachProjectContextFlags(list)
 	create := &cobra.Command{
 		Use:  "create <name> [<json|->]",
 		Args: cobra.RangeArgs(1, 2),
-		Run: func(_ *cobra.Command, args []string) {
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, false)
+			if c == nil {
+				return
+			}
 			var r io.Reader = os.Stdin
 			if len(args) == 2 && args[1] != "-" {
 				f, err := os.Open(args[1])
@@ -1865,41 +1880,49 @@ func newSecretCmd() *cobra.Command {
 			if err := json.NewDecoder(r).Decode(&data); err != nil {
 				dieErr("secret create", err, "")
 			}
-			if err := cliClient().CreateSecret(args[0], data); err != nil {
+			if err := c.CreateSecret(args[0], data); err != nil {
 				dieErr("secret create", err, "")
 			}
 			fmt.Printf("created secret %s\n", args[0])
 		},
 	}
-	cmd.AddCommand(create)
-	cmd.AddCommand(
-		&cobra.Command{
-			Use:  "inspect <name>",
-			Args: cobra.ExactArgs(1),
-			Run: func(_ *cobra.Command, args []string) {
-				s, err := cliClient().InspectSecret(args[0])
-				if err != nil {
-					dieErr("secret inspect", err, "")
-				}
-				detail(
-					[2]string{"name", s.Name},
-					[2]string{"type", s.Type},
-					[2]string{"created", s.Created},
-				)
-			},
+	attachProjectContextFlags(create)
+	inspect := &cobra.Command{
+		Use:  "inspect <name>",
+		Args: cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, false)
+			if c == nil {
+				return
+			}
+			s, err := c.InspectSecret(args[0])
+			if err != nil {
+				dieErr("secret inspect", err, "")
+			}
+			detail(
+				[2]string{"name", s.Name},
+				[2]string{"type", s.Type},
+				[2]string{"created", s.Created},
+			)
 		},
-		list,
-		&cobra.Command{
-			Use:  "delete <name>",
-			Args: cobra.ExactArgs(1),
-			Run: func(_ *cobra.Command, args []string) {
-				if err := cliClient().DeleteSecret(args[0]); err != nil {
-					dieErr("secret delete", err, "")
-				}
-				fmt.Printf("deleted secret %s\n", args[0])
-			},
+	}
+	attachProjectContextFlags(inspect)
+	deleteCmd := &cobra.Command{
+		Use:  "delete <name>",
+		Args: cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, false)
+			if c == nil {
+				return
+			}
+			if err := c.DeleteSecret(args[0]); err != nil {
+				dieErr("secret delete", err, "")
+			}
+			fmt.Printf("deleted secret %s\n", args[0])
 		},
-	)
+	}
+	attachProjectContextFlags(deleteCmd)
+	cmd.AddCommand(create, inspect, list, deleteCmd)
 	return cmd
 }
 
@@ -1979,9 +2002,13 @@ func newLogsCmd() *cobra.Command {
 		Use:   "logs [pipeline-or-job]",
 		Short: "job and pipeline logs",
 		Args:  cobra.MaximumNArgs(1),
-		Run: func(_ *cobra.Command, args []string) {
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, false)
+			if c == nil {
+				return
+			}
 			if len(args) == 1 {
-				if logArgIsJob(cliClient(), args[0]) {
+				if logArgIsJob(c, args[0]) {
 					logJob = args[0]
 				} else {
 					logPipeline = args[0]
@@ -1989,7 +2016,7 @@ func newLogsCmd() *cobra.Command {
 			}
 			params := client.LogParams{Pipeline: logPipeline, Job: logJob, Since: logSince}
 			if logFollow {
-				rc, err := cliClient().FollowLogs(params)
+				rc, err := c.FollowLogs(params)
 				if err != nil {
 					dieErr("logs", err, "")
 				}
@@ -2008,7 +2035,7 @@ func newLogsCmd() *cobra.Command {
 					fmt.Println(rec.Line)
 				}
 			}
-			lines, err := cliClient().Logs(params)
+			lines, err := c.Logs(params)
 			if err != nil {
 				dieErr("logs", err, "")
 			}
@@ -2021,6 +2048,7 @@ func newLogsCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&logJob, "job", "j", "", "job id")
 	cmd.Flags().DurationVar(&logSince, "since", 0, "only lines logged after this duration ago")
 	cmd.Flags().BoolVar(&logFollow, "follow", false, "stream live log lines (never terminates on its own)")
+	attachProjectContextFlags(cmd)
 	return cmd
 }
 

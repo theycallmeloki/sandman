@@ -251,6 +251,20 @@ contexts:
 	}
 	workflowAssertNoSecrets(t, "context project mismatch", out+errOut, secrets)
 
+	// Non-project data verbs apply the same context project assertion and
+	// address/auth flag conflict checks before any network request.
+	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,
+		"ls", "--context", "prod", "--contexts-file", mismatchPath, "--json")
+	if code == 0 || !strings.Contains(out+errOut, "expects project") {
+		t.Fatalf("ls project mismatch exit=%d stdout=%s stderr=%s", code, out, errOut)
+	}
+	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,
+		"put", "data/orders.csv", "raw@master:orders.csv", "--context", "prod", "--addr", "127.0.0.1:1")
+	if code != 2 || !strings.Contains(out+errOut, "cannot be combined") {
+		t.Fatalf("put context+addr conflict exit=%d stdout=%s stderr=%s", code, out, errOut)
+	}
+	workflowAssertNoSecrets(t, "data verb context refusals", out+errOut, secrets)
+
 	// ---- 4. Deployment preview and missing-secret refusal ----
 	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,
 		"plan", "sandman.yaml", "--context", "prod", "--json")
@@ -278,7 +292,8 @@ contexts:
 
 	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,
 		"apply", "sandman.yaml", "--context", "prod", "--json")
-	if code == 0 || !strings.Contains(out+errOut, secretName) || !strings.Contains(out+errOut, "missing secret") {
+	if code == 0 || !strings.Contains(out+errOut, secretName) || !strings.Contains(out+errOut, "missing secret") ||
+		!strings.Contains(out+errOut, "--context prod") {
 		t.Fatalf("apply with missing secret exit=%d stdout=%s stderr=%s", code, out, errOut)
 	}
 	workflowAssertNoSecrets(t, "apply missing secret", out+errOut, secrets)
@@ -291,8 +306,10 @@ contexts:
 	if err := os.WriteFile(secretFile, []byte(`{"`+secretKey+`":"`+secretValue+`"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, errOut, code = workflowRunCLI(t, checkoutB, prodDataEnv,
-		"secret", "create", secretName, secretFile)
+	// Context selection works for the data/secret verbs too: the selected
+	// context supplies address/auth and ambient SANDMAN_ADDR/AUTH are ignored.
+	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,
+		"secret", "create", secretName, secretFile, "--context", "prod")
 	if code != 0 || errOut != "" || !strings.Contains(out, "created secret "+secretName) {
 		t.Fatalf("secret create exit=%d stderr=%q\nstdout=%s", code, errOut, out)
 	}
@@ -328,7 +345,7 @@ contexts:
 	}
 
 	// ---- 5. Remote config/image/placement evaluation ----
-	extracted := workflowMustCLI(t, checkoutB, prodDataEnv, "pipeline", "extract", pipeline)
+	extracted := workflowMustCLI(t, checkoutB, ctxEnv, "pipeline", "extract", pipeline, "--context", "prod")
 	workflowAssertNoSecrets(t, "pipeline extract", extracted, secrets)
 	var remoteSpec client.Pipeline
 	if err := json.Unmarshal([]byte(extracted), &remoteSpec); err != nil {
@@ -342,8 +359,8 @@ contexts:
 		remoteSpec.Transform.Secrets[0].EnvVar != secretEnv {
 		t.Fatalf("remote pipeline spec = %+v", remoteSpec)
 	}
-	out, errOut, code = workflowRunCLI(t, checkoutB, prodDataEnv,
-		"explain", "pipeline", pipeline, "--json")
+	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,
+		"explain", "pipeline", pipeline, "--json", "--context", "prod")
 	if code != 0 || errOut != "" {
 		t.Fatalf("explain pipeline exit=%d stderr=%q\nstdout=%s", code, errOut, out)
 	}
@@ -367,7 +384,7 @@ contexts:
 		t.Fatalf("nodes output missing remote worker/cpu label:\n%s", nodesOut)
 	}
 	workflowAssertNoSecrets(t, "nodes", nodesOut, secrets)
-	out = workflowMustCLI(t, checkoutB, prodDataEnv, "explain", "pipeline", pipeline, "--json")
+	out = workflowMustCLI(t, checkoutB, ctxEnv, "explain", "pipeline", pipeline, "--json", "--context", "prod")
 	workflowAssertNoSecrets(t, "explain placed pipeline", out, secrets)
 	placedExplain := decodePortabilityExplainPipeline(t, out)
 	if placedExplain.Placement.Label != "cpu" || !workflowHasString(placedExplain.EligibleWorkers, "portability-prod-worker") {
@@ -375,8 +392,8 @@ contexts:
 	}
 
 	// ---- 7. Explicit data transfer and remote path/layout checks ----
-	out, errOut, code = workflowRunCLI(t, checkoutB, prodDataEnv,
-		"put", "data/orders.csv", "raw@master:orders.csv")
+	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,
+		"put", "data/orders.csv", "raw@master:orders.csv", "--context", "prod")
 	if code != 0 || errOut != "" || !strings.Contains(out, "wrote raw@master:orders.csv") {
 		t.Fatalf("put exit=%d stderr=%q\nstdout=%s", code, errOut, out)
 	}
@@ -414,16 +431,16 @@ contexts:
 	manifestJSON, _ := json.Marshal(manifest)
 	workflowAssertNoSecrets(t, "job manifest JSON", string(manifestJSON), secrets)
 
-	rawLS := workflowMustCLI(t, checkoutB, prodDataEnv, "ls", "raw@master")
+	rawLS := workflowMustCLI(t, checkoutB, ctxEnv, "ls", "raw@master", "--context", "prod")
 	if !strings.Contains(rawLS, "orders.csv") || strings.Contains(rawLS, "sandman.yaml") || strings.Contains(rawLS, ".sandman") {
 		t.Fatalf("remote raw listing unexpected:\n%s", rawLS)
 	}
-	outLS := workflowMustCLI(t, checkoutB, prodDataEnv, "ls", pipeline+"@master")
+	outLS := workflowMustCLI(t, checkoutB, ctxEnv, "ls", pipeline+"@master", "--context", "prod")
 	if !strings.Contains(outLS, "clean.csv") || !strings.Contains(outLS, "summary.json") {
 		t.Fatalf("remote output listing missing files:\n%s", outLS)
 	}
-	prodSummary := workflowMustCLI(t, checkoutB, prodDataEnv, "get", pipeline+"@master:summary.json")
-	prodClean := workflowMustCLI(t, checkoutB, prodDataEnv, "get", pipeline+"@master:clean.csv")
+	prodSummary := workflowMustCLI(t, checkoutB, ctxEnv, "get", pipeline+"@master:summary.json", "--context", "prod")
+	prodClean := workflowMustCLI(t, checkoutB, ctxEnv, "get", pipeline+"@master:clean.csv", "--context", "prod")
 	assertSampleOutput(t, "remote", prodSummary, prodClean)
 	if prodSummary != localSummary || prodClean != localClean {
 		t.Fatalf("remote output differs from local dev output\nlocal summary=%q\nremote summary=%q\nlocal clean=%q\nremote clean=%q",
@@ -431,7 +448,7 @@ contexts:
 	}
 	workflowAssertNoSecrets(t, "remote outputs", prodSummary+prodClean, secrets)
 
-	logsOut := workflowMustCLI(t, checkoutB, prodDataEnv, "logs", prodJob.ID)
+	logsOut := workflowMustCLI(t, checkoutB, ctxEnv, "logs", prodJob.ID, "--context", "prod")
 	workflowAssertNoSecrets(t, "remote job logs", logsOut, secrets)
 
 	out, errOut, code = workflowRunCLI(t, checkoutB, ctxEnv,

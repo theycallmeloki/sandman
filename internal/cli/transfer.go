@@ -84,6 +84,7 @@ type putOptions struct {
 	concurrency int
 	jsonOut     bool
 	out         io.Writer
+	client      *client.Client
 }
 
 func putCmd() *cobra.Command {
@@ -107,7 +108,12 @@ destination writes into that open commit without finishing — the
 explicit commit flow. A plain put replaces content at each destination
 path (cp semantics); --append grows accumulated content instead.`,
 		Args: cobra.MinimumNArgs(2),
-		Run: func(_ *cobra.Command, args []string) {
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, opts.jsonOut)
+			if c == nil {
+				return
+			}
+			opts.client = c
 			srcs, dst := args[:len(args)-1], args[len(args)-1]
 			putRunOpts(srcs, dst, append_, noProgress, "put", opts)
 		},
@@ -120,6 +126,7 @@ path (cp semantics); --append grows accumulated content instead.`,
 	cmd.Flags().Int64Var(&opts.maxRate, "max-rate", 0, "bandwidth limit in bytes per second (0 = unlimited)")
 	cmd.Flags().IntVar(&opts.concurrency, "concurrency", 1, "maximum concurrent file uploads (1..256)")
 	cmd.Flags().BoolVar(&opts.jsonOut, "json", false, "emit a stable JSON upload result document")
+	attachProjectContextFlags(cmd)
 	opts.out = cmd.OutOrStdout()
 	return cmd
 }
@@ -150,7 +157,10 @@ func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string
 			}
 		}
 	}
-	c := cliClient()
+	c := opts.client
+	if c == nil {
+		c = cliClient()
+	}
 	repo, branch, dstPath := "", "", ""
 	// a bare commit-id destination (<commit-id>:path) writes into that
 	// open commit; the repo is derived from the commit itself
@@ -427,12 +437,17 @@ a directory or a glob — a whole tree:
 A directory destination (trailing slash) keeps the file's base name;
 a tree download strips the requested prefix from each path.`,
 		Args: cobra.ExactArgs(1),
-		Run: func(_ *cobra.Command, args []string) {
-			getRun(cliClient(), args[0], output, noProgress, "get")
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, false)
+			if c == nil {
+				return
+			}
+			getRun(c, args[0], output, noProgress, "get")
 		},
 	}
 	parent.Flags().StringVarP(&output, "output", "o", "", "write to this file or directory (default: stdout)")
 	parent.Flags().BoolVar(&noProgress, "no-progress", false, "disable the transfer progress display")
+	attachProjectContextFlags(parent)
 	parent.AddCommand(fileGetCmd())
 	return parent
 }
@@ -579,15 +594,20 @@ func lsCmd() *cobra.Command {
 		Use:   "ls [repo[@branch][:path]]",
 		Short: "list repos, or files in a repo (default: all repos)",
 		Args:  cobra.MaximumNArgs(1),
-		Run: func(_ *cobra.Command, args []string) {
-			if len(args) == 0 {
-				repoList()
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, jsonOut)
+			if c == nil {
 				return
 			}
-			listFilesRef(args[0])
+			if len(args) == 0 {
+				repoListFor(c)
+				return
+			}
+			listFilesRefFor(c, args[0])
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit JSON instead of a table")
+	attachProjectContextFlags(cmd)
 	return cmd
 }
 
@@ -596,20 +616,26 @@ func catCmd() *cobra.Command {
 		Use:   "cat <repo@branch:path>...",
 		Short: "fetch files to stdout (get without -o)",
 		Args:  cobra.MinimumNArgs(1),
-		Run: func(_ *cobra.Command, args []string) {
-			c := cliClient()
+		Run: func(cmd *cobra.Command, args []string) {
+			c := commandClientForContext(cmd, false)
+			if c == nil {
+				return
+			}
 			for _, ref := range args {
 				getRun(c, ref, "", true, "cat")
 			}
 		},
 	}
+	attachProjectContextFlags(cmd)
 	return cmd
 }
 
 // repoList prints every repo, table or JSON (shared by `repo list` and
 // `ls`).
-func repoList() {
-	repos, err := cliClient().ListRepos()
+func repoList() { repoListFor(cliClient()) }
+
+func repoListFor(c *client.Client) {
+	repos, err := c.ListRepos()
 	if err != nil {
 		dieErr("repo list", err, "")
 	}
@@ -629,20 +655,22 @@ func repoList() {
 
 // listFilesRef prints files at a repo@branch[:path] ref, table or JSON
 // (shared by `file list` and `ls`).
-func listFilesRef(ref string) {
+func listFilesRef(ref string) { listFilesRefFor(cliClient(), ref) }
+
+func listFilesRefFor(c *client.Client, ref string) {
 	repo, branch, p, err := parseRef(ref)
 	if err != nil {
 		die(err.Error(), 2)
 	}
-	head, err := resolveCommitRef(cliClient(), repo, branch)
+	head, err := resolveCommitRef(c, repo, branch)
 	if err != nil {
 		dieErr("file list", err, "")
 	}
 	var files []client.FileInfo
 	if p != "" {
-		files, err = cliClient().ListFilesGlob(head, listingGlob(p))
+		files, err = c.ListFilesGlob(head, listingGlob(p))
 	} else {
-		files, err = cliClient().ListFiles(head)
+		files, err = c.ListFiles(head)
 	}
 	if err != nil {
 		dieErr("file list", err, "")

@@ -23,6 +23,17 @@ sandman apply  <file> [--context <name>] [--environment <name>] [--contexts-file
 sandman status <project> [--context <name>] [--environment <name>] [--contexts-file <path>] [--json]
 ```
 
+The portability helper commands also accept `--context <name>`,
+`--contexts-file <path>`, and `--environment <name>`: `secret
+list|create|inspect|delete`, `put`, `get`, `ls`, `cat`, `logs`, `pipeline
+extract`, and `explain pipeline|job|commit|worker`. Without `--context`
+they keep the existing `--addr`/`--auth-*` behavior. With a context
+selected, the checkout's `./sandman.yaml` (when present and valid) supplies
+the project name for the context project assertion, and the default contexts
+file is `./.sandman/contexts.yaml` beside it. `--context`, `--contexts-file`,
+and `--environment` have the same conflict rules, error mappings, and
+credential redaction as on plan/apply/status.
+
 `--contexts-file` defaults to `.sandman/contexts.yaml` beside the project
 file and requires `--context` or `--environment`. There is no user-global context file; nothing
 is written to `$HOME` or system directories. Context files are read-only to
@@ -85,7 +96,13 @@ locally before contacting a daemon. No partial client is created.
 - With `--context <name>`, the selected context is the single source of
   address, expected project, and auth. `SANDMAN_ADDR` and `SANDMAN_AUTH_*` are
   ignored, except that a password variable explicitly named by the context's
-  `authPasswordEnv` is read by that name.
+  `authPasswordEnv` is read by that name. The resolved password and its Basic
+  Auth token are registered for output redaction even when the command fails.
+- Non-project helper commands resolve `./sandman.yaml` and
+  `./.sandman/contexts.yaml` from the current checkout directory; if no
+  `sandman.yaml` is present the context is still selected but the optional
+  project assertion is skipped. `--environment` still requires
+  `./.sandman/workspace.yaml`.
 - With `--environment <name>`, the environment is resolved through
   `.sandman/workspace.yaml` beside the project file. Its bound `context` name
   selects the context (address, expected project, and auth) and the additive
@@ -106,8 +123,9 @@ locally before contacting a daemon. No partial client is created.
   daemon request.
 - Combining `--context` with any explicit address/auth flag (`--addr`,
   `--auth-user`, `--auth-password`, `--auth-password-file`, leading or after
-  the verb) is a `usage_error` (exit `2`). Context and flags must not be
-  mixed. `--contexts-file` without `--context` or `--environment` is also a `usage_error`.
+  the verb) is a `usage_error` (exit `2`), on project and helper commands
+  alike. Context and flags must not be mixed. `--contexts-file` without
+  `--context` or `--environment` is also a `usage_error`.
 - Error ordering is deterministic: (1) flag/usage validation; (2) project
   file parse/validate; (3) contexts file parse and name lookup; (4) context
   project assertion and auth-source resolution; (5) network/API. An invalid
