@@ -30,7 +30,11 @@ regression.
 The canonical invariant-to-test and qualification-gate index for the whole
 tree is [`regression-coverage-map.md`](regression-coverage-map.md); this page
 remains the detailed fixture map for promotion, quality, recovery, revision
-assessment, and qualification surfaces.
+assessment, and qualification surfaces. Release-critical mandatory tests for
+producer disposition, promotion parity, and recovery/backup eligibility are
+mapped in [`scripts/test-inventory/guarantees.json`](../../scripts/test-inventory/guarantees.json)
+and summarized with their enforcement wiring in
+[`release-qualification.md`](release-qualification.md#release-critical-guarantee-matrix).
 
 ## Commands
 

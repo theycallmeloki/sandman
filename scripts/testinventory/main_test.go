@@ -56,6 +56,9 @@ func TestLegacyExtra(t *testing.T) {
 	_ = os.WriteFile("executed-extra.marker", []byte("ran"), 0o644)
 }
 `)
+	// The fixture guarantees file is written alongside the fixture manifest
+	// by writeFixtureManifest; keep the default here for tests that mutate it.
+	writeFixtureGuarantees(t, root, fixtureGuarantees())
 	return root
 }
 
@@ -88,6 +91,39 @@ func fixtureManifest() manifest {
 				},
 			},
 		}},
+	}
+}
+
+func fixtureGuarantees() guaranteeManifest {
+	return guaranteeManifest{
+		SchemaVersion: schemaVersion,
+		Kind:          guaranteeKind,
+		Guarantees: []guarantee{{
+			ID:          "fixture-guarantee",
+			Description: "Fixture critical behavior remains selected by its owning selector.",
+			Selector:    "fixture-scope",
+			Gate:        "make fixture-scope",
+			Tests: []string{
+				identity(".", "TestBehaviorAlpha"),
+				identity("./internal/extra", "TestBehaviorExtra"),
+			},
+		}},
+	}
+}
+
+func writeFixtureGuarantees(t *testing.T, root string, gm guaranteeManifest) {
+	t.Helper()
+	path := filepath.Join(root, defaultGuaranteesPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir guarantee dir: %v", err)
+	}
+	data, err := json.MarshalIndent(gm, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal guarantee manifest: %v", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write guarantee manifest: %v", err)
 	}
 }
 
@@ -314,4 +350,99 @@ func TestInvalidManifestAndStaleRenameFail(t *testing.T) {
 	} else {
 		mustContain(t, stderr, "refers to no test/benchmark")
 	}
+}
+
+func TestReleaseCriticalGuaranteeOmittedFromSelectorFailsClosed(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureManifest())
+	if rc, _, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("initial update exited %d: %s", rc, stderr)
+	}
+	baselinePath := filepath.Join(root, defaultBaselinePath)
+	before := mustReadFile(t, baselinePath)
+
+	man := fixtureManifest()
+	man.Selectors[0].Before = nil
+	man.Selectors[0].After.Clauses[0].Run = "^TestBehaviorBeta$"
+	writeFixtureManifest(t, root, man)
+
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("omitted guarantee check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "release-critical guarantee")
+	mustContain(t, stderr, "fixture-guarantee")
+	mustContain(t, stderr, "not selected by selector")
+	mustContain(t, stderr, identity(".", "TestBehaviorAlpha"))
+
+	rc, _, stderr = runFixture(t, root, "--update")
+	if rc != 1 {
+		t.Fatalf("omitted guarantee update exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "refusing to update baseline while release-critical guarantees are uncovered")
+	if after := mustReadFile(t, baselinePath); !bytes.Equal(before, after) {
+		t.Fatalf("failed guarantee update mutated baseline")
+	}
+}
+
+func TestReleaseCriticalGuaranteeRenamedTestFailsClosed(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureManifest())
+	if rc, _, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("initial update exited %d: %s", rc, stderr)
+	}
+	testPath := filepath.Join(root, "fixture_test.go")
+	content := string(mustReadFile(t, testPath))
+	if !strings.Contains(content, "func TestLegacyAlpha") {
+		t.Fatalf("fixture test missing TestLegacyAlpha")
+	}
+	writeTestFile(t, testPath, strings.Replace(content, "func TestLegacyAlpha", "func TestLegacyAlphaRenamed", 1))
+
+	man := fixtureManifest()
+	delete(man.Renames, identity(".", "TestLegacyAlpha"))
+	man.Selectors[0].Before = nil
+	man.Selectors[0].After.Clauses[0].Run = "^(TestLegacyAlphaRenamed|TestBehaviorBeta)$"
+	writeFixtureManifest(t, root, man)
+
+	// The renamed test is no longer mapped to its behavioral identity, so the
+	// mandatory canonical test is gone from the live universe.
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("renamed guarantee test check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "release-critical guarantee")
+	mustContain(t, stderr, identity(".", "TestBehaviorAlpha"))
+	mustContain(t, stderr, "missing from package")
+}
+
+func TestMissingOrEmptyGuaranteeManifestFailsClosed(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureManifest())
+	guaranteesPath := filepath.Join(root, defaultGuaranteesPath)
+	if err := os.Remove(guaranteesPath); err != nil {
+		t.Fatalf("remove guarantees: %v", err)
+	}
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 2 {
+		t.Fatalf("missing guarantee manifest exited %d, want 2; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "read guarantee manifest")
+
+	empty := fixtureGuarantees()
+	empty.Guarantees = nil
+	writeFixtureGuarantees(t, root, empty)
+	rc, _, stderr = runFixture(t, root, "--check")
+	if rc != 2 {
+		t.Fatalf("empty guarantee manifest exited %d, want 2; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "manifest has no guarantees")
+
+	unknown := fixtureGuarantees()
+	unknown.Guarantees[0].Selector = "no-such-selector"
+	writeFixtureGuarantees(t, root, unknown)
+	rc, _, stderr = runFixture(t, root, "--check")
+	if rc != 2 {
+		t.Fatalf("unknown guarantee selector exited %d, want 2; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "references selector")
 }

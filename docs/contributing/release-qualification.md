@@ -43,6 +43,7 @@ authoritative for gate commands, failure labels, and CI/release wiring.
 | Reference examples | `make test-reference-examples` | builds one fresh temporary CLI binary and runs the local document-intelligence, data-engineering and distributed GPU example wrappers against isolated loopback process-backend daemons (requires `python3`; no Docker/GPU/network) | `test-reference-examples: FAIL: ...` naming the failing example or missing prerequisite |
 | Benchmark history tool | `make test-benchmark-history` | `scripts/benchmark-history-test.sh` deterministic fixture tests for baseline recording, provenance, tolerance comparisons, and actionable failures (`docs/contributing/benchmark-history.md`) | failing history-tool self-test assertion |
 | Benchmark budget config validation | `make benchmark-budgets` | `scripts/check-benchmark-budgets --validate-config --config scripts/benchmark-budgets/smoke.yaml --config scripts/benchmark-budgets/full.yaml --config scripts/benchmark-budgets/qualification.yaml` | config file and invalid definition / invariant / comparison |
+| Release-critical guarantee coverage guard | `make check-test-inventory` | `scripts/check-test-inventory --check`: lists tests with `go test -list` (no execution), compares the selector manifest against `scripts/test-inventory/baseline.json`, and validates every guarantee in `scripts/test-inventory/guarantees.json` has all mandatory tests present in the live tree and selected by its owning selector | `test-inventory: FAIL: release-critical guarantee "<id>": mandatory test ... (removed or renamed)` or `... not selected by selector "<id>" (omitted from selector)`; exit 1 before gate tests execute |
 | Smoke benchmark profile | `make benchmark-smoke` | validates configs, runs `scripts/benchmarks.sh --mode smoke` under a 10m wall-clock timeout with a temporary metrics file, then evaluates `scripts/benchmark-budgets/smoke.yaml` | invariant, hard bound, or budget checker result |
 | Bounded qualification benchmark profile | `make benchmark-qualification` | validates configs, runs the bounded smoke qualification fixtures (`BenchmarkLargeObjectTransfer`, `BenchmarkSmallFileTransfer`, `BenchmarkPublicationRecoveryIndexed`, `BenchmarkRepositoryStartupIndexed`, `BenchmarkIndexQuery`, `BenchmarkOperationsMatrix`) under a 5m wall-clock timeout, evaluates `scripts/benchmark-budgets/qualification.yaml` (hard invariants/bounds fail; soft timing budgets warn), then runs `scripts/benchmarks.sh --transfer-faults` (bounded `TestTransferQualification*` fault scenarios) | failing benchmark name/metric, budget checker hard violation, or `TestTransferQualification...` name |
 
@@ -55,6 +56,39 @@ wrapper lists the selection with `go test -list` first and fails closed with
 before executing tests when a selector matches nothing, so a renamed or
 mistyped required test group cannot pass as an empty run. The "Underlying
 bounded command" column shows the command whose selection is guarded.
+
+## Release-critical guarantee matrix
+
+Release-critical promotion, disposition, and recovery guarantees are mapped
+to mandatory behavior tests in
+[`scripts/test-inventory/guarantees.json`](../../scripts/test-inventory/guarantees.json).
+Each guarantee names its owning selector in
+[`scripts/test-inventory/selectors.json`](../../scripts/test-inventory/selectors.json)
+and the Make gate that runs it. `make check-test-inventory` fails closed if a
+mandatory test disappears from the live tree (removed or renamed), is omitted
+from its owning selector, or if the guarantee manifest is missing, malformed,
+empty, or references an unknown selector. `scripts/testinventory/guarantee_selection_test.go`
+(`make test-test-inventory`) additionally proves the guarantee manifest, Make
+recipe patterns, `scripts/run-selected-tests` guarding, and committed
+inventory baseline agree; `scripts/run-selected-tests` then fails closed if a
+gate selector matches zero tests before executing any test.
+
+| Guarantee | Mandatory tests (package::test) | Owning selector / gate | Enforcement wiring |
+|---|---|---|---|
+| Failed output is never promotable via deletion | `.::TestProducerDeletionCannotBypassPromotionValidation`; `.::TestPromotionManagedDispositionDeletionDoesNotImproveEligibility`; `.::TestProducerDispositionPromotionInvariantMatrix`; `.::TestProducerDispositionPromotionInvariantAcrossLifecycle`; `.::TestProducerDispositionPromotionInvariantLegacyBackfill` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | `check-test-inventory`; `make test-test-inventory`; `make test-test-selection-guard`; CI `correctness`; `make release-qualify`; `scripts/release-check.sh`; CI correctness/nightly/release `promotion-qualification` jobs run the gate |
+| Missing producer evidence fails closed | `.::TestProducerDispositionUnknownFailsClosed`; `.::TestProducerDispositionBackfillMissingProducerWritesUnknown`; `.::TestProducerDispositionRejectNewerSchemaAndMigrationFamily`; `.::TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers`; `./internal/promotion::TestEvaluateDispositionGateMatrix`; `./internal/promotion::TestEvaluateProducerEligibilityMatrix` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
+| Manual revisions remain promotable | `.::TestPromotionManualRevisionRemainsPromotable`; `.::TestPromotionManagedDispositionOverrideAndPolicy` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
+| Promotion plan and apply agree | `.::TestPromotionManagedDispositionPlanApplyParity`; `.::TestPromotionManagedDispositionEligibilityMatrix`; `./internal/promotion::TestEvaluateProducerEligibilityDispositionIntegration`; `.::TestPromotionQualityEvidenceParitySharedVerifier` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
+| Recovery preserves disposition authority | `.::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed`; `.::TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority`; `.::TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority`; `.::TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts`; `.::TestProducerDispositionRestartRecoveryIdempotent`; `.::TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs`; `.::TestProducerDispositionSurvivesJobDirRemoval` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
+| Backup and restore preserve promotion eligibility | `.::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed`; `.::TestBackupSemanticConsistencyDanglingJobOutputFixture`; `.::TestPromotionManagedDispositionEligibilityMatrix` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
+
+Guarantee IDs, descriptions, owning selectors, gates, and mandatory test
+identities live only in `scripts/test-inventory/guarantees.json`; this table
+mirrors that manifest for readers. When a mandatory test is intentionally
+moved or renamed, update the test, the owning selector regex in `Makefile`,
+`scripts/test-inventory/selectors.json`, run `scripts/check-test-inventory
+--update` for the baseline, and update the guarantee manifest in the same
+change; the guard refuses to update while a guarantee is uncovered.
 
  ### Qualification and evidence levels in release and operator docs
 
@@ -132,8 +166,9 @@ harness self-test, and the bounded qualification benchmark profile including
 smoke/full/qualification benchmark budget config validation), lifecycle,
 long-chain workflow invariants, local-first offline quickstart smoke, JSON
 contracts, dataset contract/drift fixtures, architecture boundaries,
-reference document-intelligence workflow, benchmark history tool tests, and
-qualification registry/matrix checks. Promotion-quality and consistency
+reference document-intelligence workflow, benchmark history tool tests,
+qualification registry/matrix checks, and the selected-test inventory /
+release-critical guarantee coverage guard. Promotion-quality and consistency
 qualification enter through their aggregate targets so each component suite
 runs once per qualification pass; the workflow invariant harness is a separate
 explicit dependency because `make qualify-consistency` does not include it,
@@ -484,7 +519,10 @@ Latency expectations:
   backup-properties, workflow-invariants, and JSON/architecture/compatibility
   targets each use an explicit bounded regex in `Makefile`. Add a new test's
   behavior name to the owning target's regex rather than scanning the full
-  suite. `make qualify-promotion-quality` and `make qualify-consistency`
+  suite. When the test is mandatory for a release-critical guarantee, also add
+  its package and behavior identity to `scripts/test-inventory/guarantees.json`
+  and the guarantee matrix above; `make check-test-inventory` fails closed if
+  a mandatory test is omitted, removed, or renamed. `make qualify-promotion-quality` and `make qualify-consistency`
   remain aggregates of existing targets and are reused by
   `make release-qualify`; do not copy their commands into a new target.
 - Any new race shard must list only existing packages (verify with
