@@ -8,6 +8,11 @@ at worker registration (`POST /api/v1/hosts`). The daemon advertises its own
 contract at `GET /api/v1/capabilities`, exposed by `sandman capabilities
 [--json]`.
 
+Protocol capability strings are not a support claim by themselves; per-capability
+maturity, supported environments, restrictions, recovery, compatibility, evidence,
+and trusted-network assumptions are recorded in the
+[capability support matrix](capability-support-matrix.md).
+
 ## Registration fields
 
 Workers include `version`, `protocol`, and `capabilities` alongside the

@@ -20,6 +20,7 @@ This page is the generated human-readable view of the machine-readable [capabili
 | [Local document-intelligence example specification (`local-document-intelligence-design`)](#local-document-intelligence-example-specification-local-document-intelligence-design) | data-lifecycle | Design | none | none | none |
 | [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store) | data-plane | Stable | default | supported-release-window | durable |
 | [Dataset diff, lineage, and impact analysis (`dataset-analysis`)](#dataset-diff-lineage-and-impact-analysis-dataset-analysis) | data-plane | Stable | default | supported-release-window | rebuildable |
+| [Unified revision comparison and promotion review (`revision-comparison`)](#unified-revision-comparison-and-promotion-review-revision-comparison) | data-plane | Stable | default | supported-release-window | rebuildable |
 | [Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)](#shared-object-store-backend-and-cas-mirror-migration-bounded-filesystem-slice-shared-object-storage) | data-plane | Preview | opt-in (Create objectstore/config.json with enabled true and a dedicated filesystem root outside the daemon state directory.) | current-release-only | rebuildable |
 | [Shared object storage and worker transfer design (`shared-object-storage-design`)](#shared-object-storage-and-worker-transfer-design-shared-object-storage-design) | data-plane | Design | none | none | none |
 | [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts) | data-quality | Stable | opt-in (Create and apply a sandman.contracts/v1 DatasetContract to dataset selectors.) | supported-release-window | durable |
@@ -533,6 +534,50 @@ Read-only dataset diff, lineage, and impact commands over durable state with pag
 - Adrs: [docs/adr/0010-reverse-provenance-index.md](../adr/0010-reverse-provenance-index.md)
 - Related capabilities: [Content-addressed repositories, commits, branches, and file transfer (`content-store`)](#content-addressed-repositories-commits-branches-and-file-transfer-content-store), [Job replay, reproduce/export, manifests, and immutable per-datum evidence (`replay-reproduce`)](#job-replay-reproduceexport-manifests-and-immutable-per-datum-evidence-replay-reproduce), [Health, metrics, alerts, deep checks, trace, artifacts, logs, and job comparison (`observability-diagnostics`)](#health-metrics-alerts-deep-checks-trace-artifacts-logs-and-job-comparison-observability-diagnostics)
 
+#### Unified revision comparison and promotion review (`revision-comparison`)
+
+Deterministic read-only revision comparison across diff, inputs, pipeline identity, schema, quality and contracts, cost, promotion suitability, and downstream impact via sandman compare, sandman explain revision, the dataset page Compare tab, and GET /api/v1/datasets/compare.
+
+**Maturity:** Stable. **Activation:** `default`.
+
+**Supported environments:**
+
+- `linux-amd64` (platform): supported; evidence: `revision-compare-parity-test`, `revision-compare-api-test`
+- `single-daemon` (deployment-shape): supported; evidence: `revision-compare-api-test`
+
+**Known restrictions:**
+
+- `read-only-same-repository-only` (limitation): Comparison is read-only and same-repository only; cross-repository bases or destinations are refused with 400, and no commit, branch, job, manifest, evaluation, delivery, or promotion mutation is created.; reference: [docs/guides/revision-comparison-and-promotion.md](../guides/revision-comparison-and-promotion.md)
+- `bounded-evidence-gaps-fail-closed` (caveat): Comparison bounds and truncation are explicit; missing, unreadable, or mismatched referenced evidence reports sorted gaps and complete/truncated flags rather than guessing or passing.; reference: [docs/guides/revision-comparison-and-promotion.md](../guides/revision-comparison-and-promotion.md)
+- `dashboard-no-bounds-or-cost-controls` (caveat): The dataset page Compare tab renders the same read-only document but does not expose comparison bounds or cost-assumption controls; use the CLI or API for those overrides.; reference: [docs/guides/revision-comparison-and-promotion.md](../guides/revision-comparison-and-promotion.md)
+
+**Recovery:** durability `rebuildable`. Crash: Comparison has no authoritative state of its own; the read-only document is assembled on request from durable commits, jobs, manifests, assessments, contracts, usage, and promotion state, so a crash leaves no partial comparison to reconcile. Restart: No comparison state survives restart; requests recompute from durable state and report explicit gaps when referenced evidence is missing, unreadable, or mismatched.
+
+- Procedure: [docs/guides/revision-comparison-and-promotion.md](../guides/revision-comparison-and-promotion.md)
+
+**Compatibility:** support window `supported-release-window`, migration path `required`. Surfaces: `http-api`, `cli`, `json-contracts`. The schema-version-1 revision comparison document, query bounds, answer/status vocabulary, evidence targets, gaps, and compare/explain human and JSON output follow the supported release window; additive fields are compatible and breaking changes require migration.
+
+- Exceptions: The browser Compare tab is a view over the same read-only contract and does not expose bounds or cost-assumption overrides.
+
+**Trusted-network assumptions:**
+
+- Comparison clients use the private daemon HTTP API, CLI, and browser console on the trusted private network. Required controls: Keep the daemon port on the private network.; Apply operator authentication where required.; Terminate TLS in front of the browser console for non-loopback traffic.. Residual risk: Comparison exposes repository, lineage, quality, cost, and promotion metadata through the optional daemon auth boundary without daemon TLS or tenant isolation. Environments: `linux-amd64`, `single-daemon`.
+
+**Test coverage and evidence:**
+
+- Qualification feature references: none
+- `revision-compare-api-test` (test): [revision_compare_test.go](../../revision_compare_test.go); identifier `TestRevisionCompareBreakingMultiProducerAndDestination`; command `go test -count=1 -run '^TestRevisionCompareBreakingMultiProducerAndDestination$' .`
+- `revision-compare-parity-test` (test): [revision_compare_questions_test.go](../../revision_compare_questions_test.go); identifier `TestRevisionCompareCrossSurfaceAPIClientCLIParity`; command `go test -count=1 -run '^TestRevisionCompareCrossSurfaceAPIClientCLIParity$' .`
+- `revision-compare-client-test` (test): [client/revision_comparison_test.go](../../client/revision_comparison_test.go); identifier `TestRevisionCompareClientQueryAndJSONShape`; command `go test -count=1 -run '^TestRevisionCompareClientQueryAndJSONShape$' ./client`
+- `revision-comparison-guide` (doc): [docs/guides/revision-comparison-and-promotion.md](../guides/revision-comparison-and-promotion.md)
+
+**Links:**
+
+- Authority: [docs/guides/revision-comparison-and-promotion.md](../guides/revision-comparison-and-promotion.md)
+- Contracts: [docs/reference/revision-comparison-contracts.md](revision-comparison-contracts.md), [docs/guides/dataset-analysis.md](../guides/dataset-analysis.md), [docs/guides/promotion.md](../guides/promotion.md), [docs/guides/revision-assessment.md](../guides/revision-assessment.md)
+- Operations: [docs/guides/dataset-exploration.md](../guides/dataset-exploration.md)
+- Related capabilities: [Dataset diff, lineage, and impact analysis (`dataset-analysis`)](#dataset-diff-lineage-and-impact-analysis-dataset-analysis), [Guarded dataset promotion and rollback (`dataset-promotion`)](#guarded-dataset-promotion-and-rollback-dataset-promotion), [Versioned dataset contracts, compatibility, expectations, and drift (`dataset-contracts`)](#versioned-dataset-contracts-compatibility-expectations-and-drift-dataset-contracts), [Pipeline quality gates, quarantine, partial output, and outcome dimensions (`quality-gates-outcomes`)](#pipeline-quality-gates-quarantine-partial-output-and-outcome-dimensions-quality-gates-outcomes)
+
 #### Shared object-store backend and CAS mirror migration (bounded filesystem slice) (`shared-object-storage`)
 
 Bounded opt-in daemon-written filesystem object-store mirror of the authoritative local CAS with resumable migration journal, verified atomic no-clobber publish, verify/repair/rollback, and read-only backend view.
@@ -1038,7 +1083,9 @@ Immutable redacted reproducibility manifests, reproduce/export, version-pinned r
 
 **Known restrictions:**
 
-- None recorded.
+- `historical-side-effect-isolation` (caveat): Replay and failed-only replay run as historical executions on an isolated output branch; egress, statistics-branch writes, live dedup updates, downstream propagation, and live pipeline state mutations are disabled.; reference: [docs/guides/reproduce-replay.md](../guides/reproduce-replay.md)
+- `transform-external-writes-unsandboxed` (limitation): Side-effect isolation covers Sandman-managed side effects only; user transform commands remain unsandboxed and can write arbitrary external systems, so operators must ensure replay or backfill transforms are safe or idempotent.; reference: [docs/guides/reproduce-replay.md#transform-external-writes-warning](../guides/reproduce-replay.md#transform-external-writes-warning)
+- `legacy-failed-only-unreplayable` (caveat): Failed-only replay of legacy job records without durable per-datum output and identity evidence reports those datums as unreplayable rather than guessing from live pipeline state.; reference: [docs/guides/reproduce-replay.md#limitations](../guides/reproduce-replay.md#limitations)
 
 **Recovery:** durability `durable`. Crash: Manifests, execution plans, per-datum results, and replay job records are persisted; interrupted replay jobs reconcile as ordinary durable jobs. Restart: Reproducibility manifests, immutable datum evidence, and replay records reload; version caches are isolated from live deduplication.
 

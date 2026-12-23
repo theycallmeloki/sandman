@@ -24,7 +24,9 @@ Executable released-binary coverage is documented separately in the
 Operators should use the
 [upgrade compatibility and verified configurations](../operations/upgrade-compatibility.md)
 policy for the supported release window, mixed-version upgrade behavior, and
-interpretation of published verified-combination reports.
+interpretation of published verified-combination reports. Capability-level maturity,
+supported environments, restrictions, and compatibility support windows are
+recorded in the [capability support matrix](capability-support-matrix.md).
 
 ## Running the automated matrix
 
