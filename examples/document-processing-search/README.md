@@ -13,7 +13,18 @@ stores no secrets.
 
 ## Run
 
-From the repository root (opt-in; no Makefile target is required):
+From the repository root, the opt-in Make target builds a fresh temporary
+`sandman` CLI (so an installed binary cannot mask the checkout) and runs the
+driver against a disposable loopback daemon:
+
+```sh
+make test-document-processing-search-example
+```
+
+The target is not part of `make test` or the deterministic
+release-qualification gate. It is offline and deterministic, and CI runs it on
+every push and pull request in `.github/workflows/examples.yml`. You can also
+run the driver directly against an existing binary:
 
 ```sh
 python3 examples/document-processing-search/run_example.py \

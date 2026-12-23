@@ -1,0 +1,165 @@
+# Opt-in real workflow examples (docs/examples/README.md, examples/*/README.md).
+#
+# These are the opt-in end-to-end examples beyond the three bounded reference
+# examples that run inside go.yml's correctness job. Each example has an
+# explicit Make target and is not part of `make test` or the deterministic
+# release-qualification gate:
+#
+#   - document-processing-search: offline and deterministic (pinned corpus,
+#     real text extraction, chunking, content-addressed lexical index, sandbox
+#     pipeline with quality contracts, live loopback HTTP search API, and an
+#     optional GPU placement declaration reported as a named skip when no GPU
+#     worker exists). No Docker, network, GPU, or external service is used.
+#     Missing Go/Python or any assertion failure fails closed, no skip.
+#
+#   - postgres-docker-workflow: Docker is strictly opt-in. The Make target
+#     skips with a named diagnostic when the Docker CLI, daemon, or
+#     PostgreSQL image is unavailable unless POSTGRES_DOCKER_EXAMPLE_REQUIRE=1
+#     is set. This job runs on a runner with Docker and network access and sets
+#     the require policy so a missing daemon or pull failure fails visibly
+#     instead of silently skipping; the image is pulled once on a cold runner.
+#
+#   - hardware-gpu-inference: a real quantized integer kernel on an NVIDIA GPU
+#     through the CUDA Driver API. The default hosted runner has no GPU, so the
+#     job exercises the designed no_gpu_runtime skip (exit 0, named diagnostic,
+#     no CPU fallback). Set repository variables SANDMAN_GPU_RUNNER (a
+#     GPU-capable runner label) and SANDMAN_GPU_INFERENCE_REQUIRE=1 to execute
+#     the kernel and fail closed when the GPU runtime is missing.
+#
+# Failure semantics: no retries and no continue-on-error. A missing runtime,
+# failed assertion, or unavailable required prerequisite fails the step with
+# the failing check named.
+
+name: Examples
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Tree digests and ordering are locale/hash-seed sensitive.
+  PYTHONHASHSEED: "0"
+  TZ: UTC
+  LC_ALL: C.UTF-8
+  LANG: C.UTF-8
+
+jobs:
+  document-processing-search:
+    # Offline deterministic example smoke; runs on every push and PR.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run document-processing-search example (offline)
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          make test-document-processing-search-example 2>&1 | tee document-processing-search-example.log
+
+      - name: Upload example failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: document-processing-search-example-${{ github.run_id }}-${{ github.run_attempt }}
+          path: document-processing-search-example.log
+          retention-days: 30
+          if-no-files-found: warn
+
+  postgres-docker-example:
+    # Real PostgreSQL container workflow; requires Docker and one image pull.
+    # POSTGRES_DOCKER_EXAMPLE_REQUIRE=1 makes an unavailable Docker
+    # daemon/image fail closed with a diagnostic instead of skipping.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_DOCKER_EXAMPLE_REQUIRE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run postgres-docker-workflow example (Docker required)
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          make test-postgres-docker-example 2>&1 | tee postgres-docker-example.log
+
+      - name: Upload example failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-docker-example-${{ github.run_id }}-${{ github.run_attempt }}
+          path: postgres-docker-example.log
+          retention-days: 30
+          if-no-files-found: warn
+
+  hardware-gpu-inference:
+    # Real CUDA kernel inference. On the default ubuntu-latest runner with no
+    # GPU this reports the designed no_gpu_runtime skip; repository variables
+    # can select a GPU runner and require the runtime.
+    runs-on: ${{ vars.SANDMAN_GPU_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      GPU_INFERENCE_HARDWARE_REQUIRE: ${{ vars.SANDMAN_GPU_INFERENCE_REQUIRE || '0' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run hardware-gpu-inference example
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          make test-hardware-gpu-inference-example 2>&1 | tee hardware-gpu-inference-example.log
+
+      - name: Upload example failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardware-gpu-inference-example-${{ github.run_id }}-${{ github.run_attempt }}
+          path: hardware-gpu-inference-example.log
+          retention-days: 30
+          if-no-files-found: warn

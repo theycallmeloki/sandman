@@ -181,6 +181,7 @@ Reference-example specifications and runnable example projects.
 - [Distributed GPU inference example](../../examples/distributed-gpu-inference/README.md)
 - [Document-intelligence reference application](../../examples/document-intelligence/README.md)
 - [Document processing and search workflow example](../../examples/document-processing-search/README.md)
+- [Hardware-backed GPU inference example](../../examples/hardware-gpu-inference/README.md)
 - [Local document-intelligence example](../../examples/local-document-intelligence/README.md)
 - [PostgreSQL Docker workflow example](../../examples/postgres-docker-workflow/README.md)
 
