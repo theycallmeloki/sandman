@@ -535,7 +535,12 @@ class Driver:
             )
             last = (probe.stdout + probe.stderr).strip()
             if probe.returncode == 0:
-                break
+                # pg_isready can succeed against the initdb temporary server
+                # before POSTGRES_DB has been created; require a real query.
+                sql = self.psql("SELECT 1;", check=False)
+                if sql.returncode == 0 and sql.stdout.strip() == "1":
+                    break
+                last = (sql.stdout + sql.stderr).strip()
             time.sleep(0.25)
         else:
             raise DriverError(
