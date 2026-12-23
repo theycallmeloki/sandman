@@ -30,7 +30,7 @@ SANDMAN_GROUP ?= sandman
 DOCKER_GROUP ?= docker
 SYSTEMD_DIR ?= /etc/systemd/system
 
-.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web smoke-k8s test-historical-execution test-promotion-quality-recovery check-binary-install-docs binary-install-docs-test test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-lib test-compatibility-binary test-compatibility-report test-release-notes test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
+.PHONY: build install install-release uninstall clean daemon worker test-k8s test-web test-browser-smoke smoke-k8s test-historical-execution test-promotion-quality-recovery check-binary-install-docs binary-install-docs-test test-revision-assessment-surfaces test-deep-check test-backup-properties test-lifecycle test-workflow-invariants test-json-contracts test-contracts test-architecture test-compatibility test-compatibility-lib test-compatibility-binary test-compatibility-report test-release-notes test-compatibility-releases test-race test-benchmark-history test-reference-document-intelligence benchmark-budgets benchmark-smoke benchmark-qualification check-lifecycle-docs-policy check-test-inventory test-test-inventory test-test-selection-guard check-qualification-registry check-qualification-matrix qualification-matrix-test qualification-release-notes-test operator-experience-baseline operator-qualify-clean-env qualify-clean-env-test rollout-rollback-drill qualify-promotion-quality qualify-consistency release-qualify install-paths install-service-user install-systemd-units worker-image worker-push release-check
 
 # Role selection: `make install daemon` (default) vs `make install worker`
 # picks the post-install enable hint only — do-install always writes both
@@ -54,6 +54,62 @@ test-k8s:
 # dataset routes/promotion payloads, and dataset page accessibility markup.
 test-web:
 	node --test web/test/*.test.mjs
+
+# test-browser-smoke: bounded offline dashboard browser smoke
+# (scripts/dashboard-browser-smoke.mjs; docs/contributing/test-environment.md).
+# Requires node, Go (unless SANDMAN_BIN is set), and Chrome/Chromium
+# (CHROME_BIN or PATH). The target checks browser availability before launch:
+# when no browser is installed it prints a named SKIP diagnostic and exits 0
+# only if no explicit fail policy is set. Set SANDMAN_BROWSER_SMOKE_REQUIRE=1
+# (or make BROWSER_SMOKE_REQUIRE=1) to fail closed on a missing browser; CI's
+# browser-smoke job sets that fail policy. An invalid CHROME_BIN, missing node,
+# build/smoke failure, or timeout always fails, never skips. The smoke keeps
+# its exact loopback-only request blocking and 45s default internal deadline;
+# BROWSER_SMOKE_TIMEOUT_MS overrides the deadline and timeout(1) adds a
+# bounded wall-clock witness when available.
+BROWSER_SMOKE_TIMEOUT_MS ?= 45000
+BROWSER_SMOKE_REQUIRE ?= 0
+test-browser-smoke:
+	@echo "==> offline dashboard browser smoke"
+	@set -eu; \
+	case "$(BROWSER_SMOKE_TIMEOUT_MS)" in \
+	  ''|*[!0-9]*|0) echo "test-browser-smoke: FAIL: BROWSER_SMOKE_TIMEOUT_MS must be a positive integer" >&2; exit 2 ;; \
+	esac; \
+	node_bin="$$(command -v node || true)"; \
+	if [ -z "$$node_bin" ]; then \
+	  echo "test-browser-smoke: FAIL: node not found on PATH (Node 18+ is required)" >&2; exit 1; \
+	fi; \
+	chrome=""; \
+	if [ -n "$${CHROME_BIN:-}" ]; then \
+	  if [ ! -x "$$CHROME_BIN" ]; then \
+	    echo "test-browser-smoke: FAIL: CHROME_BIN is not executable: $$CHROME_BIN" >&2; exit 1; \
+	  fi; \
+	  chrome="$$CHROME_BIN"; \
+	else \
+	  for name in google-chrome google-chrome-stable chromium chromium-browser chrome; do \
+	    if candidate="$$(command -v "$$name" 2>/dev/null || true)" && [ -n "$$candidate" ] && [ -x "$$candidate" ]; then \
+	      chrome="$$candidate"; break; \
+	    fi; \
+	  done; \
+	  if [ -z "$$chrome" ]; then \
+	    for candidate in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium"; do \
+	      if [ -x "$$candidate" ]; then chrome="$$candidate"; break; fi; \
+	    done; \
+	  fi; \
+	fi; \
+	if [ -z "$$chrome" ]; then \
+	  if [ "$${SANDMAN_BROWSER_SMOKE_REQUIRE:-0}" = "1" ] || [ "$(BROWSER_SMOKE_REQUIRE)" = "1" ]; then \
+	    echo "test-browser-smoke: FAIL: Chrome/Chromium not found; install google-chrome/chromium or set CHROME_BIN (fail policy SANDMAN_BROWSER_SMOKE_REQUIRE=1)" >&2; exit 1; \
+	  fi; \
+	  echo "test-browser-smoke: SKIP: Chrome/Chromium not found; install google-chrome/chromium or set CHROME_BIN (set SANDMAN_BROWSER_SMOKE_REQUIRE=1 to fail instead)"; \
+	  exit 0; \
+	fi; \
+	wall_seconds="$$(( $(BROWSER_SMOKE_TIMEOUT_MS) / 1000 + 15 ))"; \
+	if command -v timeout >/dev/null 2>&1; then \
+	  timeout "$$wall_seconds" "$$node_bin" scripts/dashboard-browser-smoke.mjs --chrome "$$chrome" --timeout-ms "$(BROWSER_SMOKE_TIMEOUT_MS)"; \
+	else \
+	  "$$node_bin" scripts/dashboard-browser-smoke.mjs --chrome "$$chrome" --timeout-ms "$(BROWSER_SMOKE_TIMEOUT_MS)"; \
+	fi
 
 # test-historical-execution: permanent historical-execution reproduction
 # fixtures and the cross-feature matrix (including package-local watch/cache

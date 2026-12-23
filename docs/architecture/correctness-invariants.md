@@ -2772,6 +2772,17 @@ The `correctness` job runs bounded, deterministic, in-process gates with
   `TestTransactionAtomicApply`, `TestTransactionInvalidatedByExternalUpdate`,
   `TestTxAbortLeavesNoSpecCommits`, `TestTxInspectList`).
 
+The `browser-smoke` job runs `make test-browser-smoke` on every push and pull
+request: the bounded offline dashboard browser smoke drives headless Chrome
+over a temporary profile and DevTools pipe against an isolated loopback
+process-backend daemon, keeps CDP Fetch interception and host-resolver rules
+blocking all non-dashboard requests, and asserts the Flow/Jobs/dataset
+Browse/Preview/Compare, failed-job recovery, promotion confirmation, and
+keyboard/accessibility views. The job sets `SANDMAN_BROWSER_SMOKE_REQUIRE=1`
+so a missing Chrome fails rather than skips; the 45s internal deadline and
+`timeout(1)` wall witness are bounded alongside the 5-minute step timeout.
+See [`test-environment.md`](../contributing/test-environment.md#browser-offline-dashboard-smoke).
+
 `make qualify-consistency` groups deep-check, backup properties, compatibility
 matrix, released-binary self-test, and bounded qualification benchmarks; it
 runs in the CI `correctness` job, nightly `consistency-qualification` job,
@@ -2831,10 +2842,13 @@ linked from these guarantees.
 
 ### Failure behavior
 
-Any failing selected test, make target, lifecycle policy guard, terminology
-violation, zero-selection selector, stale qualification registry/matrix, or
-workflow invariant fails its step with non-zero exit and names the failing
-behavior/test/invariant; no retry or `continue-on-error` masks regressions.
+Any failing selected test, make target, browser smoke assertion, lifecycle
+policy guard, terminology violation, zero-selection selector, stale
+qualification registry/matrix, or workflow invariant fails its step with
+non-zero exit and names the failing behavior/test/invariant; no retry or
+`continue-on-error` masks regressions. The browser smoke skips only locally
+when Chrome/Chromium is genuinely absent and no fail policy is set; CI's
+`browser-smoke` job requires the browser and never skips.
 Secrets and credentials are redacted from gate output; validation scripts
 never expose file contents or host-private paths.
 
