@@ -1,9 +1,11 @@
 # Installation and fleet setup
 
-Sandman ships as one static binary (`CGO_ENABLED=0`). This page covers
-building and installing it, running the daemon and workers, macOS
-(Apple Silicon) specifics, GPU prerequisites, ports and state directories,
-and updating binaries. For the local-first first run, see
+Sandman ships as one static binary (`CGO_ENABLED=0`). Download a prebuilt
+release binary and put it on `PATH` to use the CLI, local `dev` loop, or run a
+daemon or worker directly. This page leads with that binary-only install, then
+covers the optional source build and service-managed installation, followed by
+fleet setup, macOS (Apple Silicon) specifics, GPU prerequisites, ports and
+state directories, and updates. For the local-first first run, see
 [quickstart.md](quickstart.md).
 
 ## Requirements
@@ -20,25 +22,91 @@ and updating binaries. For the local-first first run, see
 No Kubernetes, external database, message broker, or cloud account is
 required for the core workflow. One daemon per LAN is the normal shape.
 
-## Build and install the daemon
+## Install the binary
+
+Tagged releases publish static binaries for Linux and macOS, each with a
+matching checksum file:
+
+| Platform | Asset | Checksum file |
+| --- | --- | --- |
+| Linux amd64 | `sandman-linux-amd64` | `sandman-linux-amd64.sha256` |
+| Linux arm64 | `sandman-linux-arm64` | `sandman-linux-arm64.sha256` |
+| macOS Intel | `sandman-darwin-amd64` | `sandman-darwin-amd64.sha256` |
+| macOS Apple Silicon | `sandman-darwin-arm64` | `sandman-darwin-arm64.sha256` |
+
+Each `.sha256` file contains the SHA-256 digest of the bare asset filename, so
+`sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS) verifies it in the
+download directory. Replace `x.y.z` with the published release version (no
+leading `v`) and set `asset` to the row for your platform:
 
 ```sh
-make build                # or: CGO_ENABLED=0 go build -o sandman .
-sudo make install         # binary + systemd units on Linux
+VERSION=x.y.z
+asset=sandman-linux-amd64  # or sandman-linux-arm64, sandman-darwin-amd64, sandman-darwin-arm64
+base="https://github.com/theycallmeloki/sandman/releases/download/v$VERSION"
+curl -fsSLO "$base/$asset" "$base/$asset.sha256"
+sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"
+mkdir -p "$HOME/.local/bin"
+install -m 0755 "$asset" "$HOME/.local/bin/sandman"
+export PATH="$HOME/.local/bin:$PATH"
+sandman version
+```
+
+Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile so new shells
+find `sandman`; to install system-wide instead, run
+`sudo install -m 0755 "$asset" /usr/local/bin/sandman` (assuming
+`/usr/local/bin` is on `PATH`). The binary alone runs `init`, `validate`,
+`dev`, `run`, and `sandman daemon`; no Go toolchain, Make, or service unit is
+required.
+
+Verify the first local pipeline (Docker and the `python:3.12-slim` image are
+required by `dev`; see [quickstart.md](quickstart.md) for expected output):
+
+```sh
+sandman init python-etl python-etl-demo
+cd python-etl-demo
+sandman validate sandman.yaml
+sandman dev --once
+```
+
+## Build from source
+
+Building from source requires Go 1.26.5 and `make`:
+
+```sh
+make build                # static binary at ./sandman
+./sandman version
+```
+
+Without Make, `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o sandman .`
+produces the same static binary. Put `./sandman` on `PATH`; the service-managed
+installation below is optional.
+
+## Service-managed installation
+
+Use the service-managed path when a node should start at boot and keep
+running, either as a daemon control plane or a worker. On Linux,
+`sudo make install` builds from source and installs the binary plus both
+systemd units (`sandman.service`, `sandman-worker.service`);
+`sudo make install-release VERSION=x.y.z` installs the published release
+binary instead, checksum-verifies it, and needs no Go toolchain on the target.
+`make install` and `make install-release` both install both systemd units, so
+a node can switch roles without reinstalling; `make install daemon` and
+`make install worker` only pick the enable hint. If your Go lives outside
+root's `secure_path`, pass it: `sudo make GO=$HOME/sdk/go/bin/go install`.
+
+```sh
+sudo make install                        # from source (Go 1.26.5 + make)
+# or install a published release binary (no Go toolchain):
+sudo make install-release VERSION=x.y.z
 sudo systemctl enable --now sandman
 ```
 
-`make install` installs the binary plus both systemd units
-(`sandman.service`, `sandman-worker.service`), so a node can switch roles
-without reinstalling; `make install daemon` and `make install worker` only
-pick the enable hint. If your Go lives outside root's `secure_path`, pass
-it: `sudo make GO=$HOME/sdk/go/bin/go install`.
-
-On macOS the same target writes per-user launchd agents under `$HOME` and
-needs no sudo (see [macOS (Apple Silicon)](#macos-apple-silicon)):
+On macOS the same targets write per-user launchd agents under `$HOME` and
+need no sudo (see [macOS (Apple Silicon)](#macos-apple-silicon)):
 
 ```sh
-make install daemon
+make install daemon                      # from source
+# or: make install-release VERSION=x.y.z daemon
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.sandman.daemon.plist
 ```
 
@@ -213,7 +281,7 @@ URL or `sandman attach <name> <addr>`. Repeat `-label` for each placement
 label the worker should bear, and verify registration with `sandman nodes
 --addr <control-plane-host:port>` (name, address, labels) before publishing
 data. Service-managed daemon and worker installs use the systemd/launchd
-units in [Build and install the daemon](#build-and-install-the-daemon) and
+units in [Service-managed installation](#service-managed-installation) and
 [Adding an execution worker](#adding-an-execution-worker) above.
 
 ### Plan, apply, and publish sample input
