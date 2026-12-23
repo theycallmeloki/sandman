@@ -348,18 +348,24 @@ address or the context file must be edited.
    bootstrap, and the primary pipeline is the first declared pipeline.
 4. Determine whether a worker is required: any pipeline with non-empty
    `placement` or a GPU request. For a required worker, verify the Docker CLI
-   is on `PATH` and the container runtime is available (`docker version`
-   succeeds); otherwise fail with `operation_failed` (exit `1`) before
-   starting any child. The error begins with `prerequisite failed: docker is
-   required for placed pipelines` and names the required placement labels and
-   declared images, whether the failure was a missing CLI or an unavailable
-   daemon, and the fix (start Docker, ensure the image is present or
-   pullable, re-run `sandman dev --once`). Pipelines without placement and
-   without a GPU request use the daemon's local runner and do not require
-   Docker.
+   is on `PATH`, the daemon answers `docker version`, a local worker can
+   satisfy the placement (GPU requests require detected local GPUs), and each
+   declared image is present locally or pullable from its registry; otherwise
+   fail with `operation_failed` (exit `1`) before starting any child. The
+   error begins with `prerequisite failed: docker is required for placed
+   pipelines`, names the required placement labels and declared images, and
+   reports a deterministic class (`docker_cli_missing`,
+   `docker_daemon_unreachable`, `docker_socket_permission_denied`,
+   `docker_image_missing`, `docker_registry_unavailable`, or
+   `placement_unavailable`), a concise sanitized root cause, and a class-specific
+   remediation. Secret values in Docker output are redacted. Pipelines without
+   placement and without a GPU request use the daemon's local runner and do not
+   require Docker.
 5. Select or verify the daemon port is free on `127.0.0.1`. An explicitly
-   requested busy port fails with `operation_failed` (exit `1`), naming the
-   port and the `--port` override. `--port 0` picks an ephemeral port.
+   requested busy port fails with `operation_failed` (exit `1`) with class
+   `port_in_use`, the root cause, and the `--port` remediation. `--port 0` picks
+   an ephemeral port. A busy `--worker-port` fails the same way with the
+   `--worker-port` remediation.
 6. Acquire the exclusive dev lock at `.sandman/dev/run/lock`.
 
 Flag validation errors (invalid `--port`, `--worker-port`, `--timeout`,
@@ -1106,10 +1112,10 @@ inside the generated project directory.
 | `init` conflict, exit `1` | Modified managed file, unmanaged path collision, project name mismatch, or `template_mismatch`. Inspect reported paths; `--force` replaces modified managed files only; seeded files stay `kept`; use a fresh directory for a different template. No files are written on conflict. |
 | `init` missing template, exit `2` | Non-interactive invocation without a template (including `--json`). Pass one of the six names; prompts happen only on a TTY without `--json` or `--non-interactive`. |
 | `dev`: `validation_failed` | Invalid `sandman.yaml`, a `.sandman`/`.sandman/dev` symlink escaping the project, missing sample directory/file from the manifest, invalid manifest, or missing primary pipeline. Fix the file or restore generated files; no child process starts. |
-| `dev`: `prerequisite failed: docker is required ...` | A placed pipeline or GPU request requires a worker, and the `docker` CLI is missing from `PATH` (`docker CLI not found on PATH`), or the daemon is unavailable (`container runtime unavailable: docker version failed`). The message names the placement labels and images and tells you to start Docker, ensure images are present or pullable, and re-run `sandman dev --once`. Preflight fails before starting children. |
+| `dev`: `prerequisite failed: docker is required ...` | A placed pipeline or GPU request requires a worker. The message names the placement labels and images and includes `class=<class>`, `root cause:`, and `remediation:`. Classes: `docker_cli_missing` (install Docker on `PATH`), `docker_daemon_unreachable` (start the Docker daemon), `docker_socket_permission_denied` (grant access to the Docker socket), `docker_image_missing` (image not local and registry unreachable; pre-pull/load it), `docker_registry_unavailable` (check registry access, credentials, or image reference), and `placement_unavailable` (GPU request with no local GPUs). Preflight fails before starting children. |
 | `dev`: `startup failed` or `dev: apply`/`bootstrap`/`start primary pipeline` with `logs:` | The daemon or worker exited before ready, or apply/bootstrap/pipeline start failed. The error includes log tails when available and the daemon/worker/dev log paths plus an inspect/fix/re-run hint. Read `.sandman/dev/logs/daemon.log`, `worker.log`, and `dev.log`. |
-| `dev` fails preflight on missing image at job run | The worker container backend needs `python:3.12-slim` (for templates) or the configured image. Pre-pull it on the Docker host; template transforms do not pull images. The failed summary prints `next steps` with the log paths. |
-| `dev` busy port | Explicit port held on `127.0.0.1`: use `--port 0` or another `--port N`; update `.sandman/contexts.yaml` dev address if `--context dev` clients must match. Long-running `dev` warns in its ready banner when the override differs from the context file. |
+| `dev` image not present locally | For a timed or offline run, pre-pull `python:3.12-slim` (for templates) or the configured image on the Docker host (`docker pull <image>`). When the local image is missing and the registry is reachable, preflight accepts it because Docker can pull it at run time; when the registry is unreachable, preflight fails with `docker_image_missing` and remediation to pull or load the image. |
+| `dev` busy port | Explicit port held on `127.0.0.1` (`class=port_in_use`): use `--port 0` or another `--port N`; update `.sandman/contexts.yaml` dev address if `--context dev` clients must match. Long-running `dev` warns in its ready banner when the override differs from the context file. |
 | `dev` lock error | One session per project. A dead recorded process is recovered automatically; an alive unverified pid is refused with the pid and manual cleanup step. Stop the active session or use a separate project. |
 | `dev` stops: `child exited unexpectedly` | Daemon or worker died; the other child is stopped, lock cleaned, and the child's log tail is reported. Inspect `.sandman/dev/logs/daemon.log`, `worker.log`, and `dev.log`. |
 | `--context` is `not_found` | `prod` is commented out in the seeded contexts file, the name is misspelled, or the contexts file is missing. Add the entry or pass `--contexts-file`. Error message lists available contexts. |

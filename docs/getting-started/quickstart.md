@@ -52,14 +52,18 @@ workflow documented in [promotion.md](../guides/promotion.md).
 - Docker CLI and daemon running for `sandman dev`. Every template declares
   `placement: cpu`, so `dev` runs its primary pipeline on a local worker
   container and checks `docker version` during preflight. If `docker` is not
-  on `PATH` or the daemon is unavailable, `dev` exits `1` before starting any
-  child with a `prerequisite failed` message naming the required placement
-  labels and images. `init` and `validate` work without Docker. Pipelines with
+  on `PATH`, the daemon is unreachable, the socket is not accessible, a
+  placement requirement has no compatible local worker, or a declared image
+  is neither local nor pullable, `dev` exits `1` before starting any child
+  with a `prerequisite failed` message naming the required placement labels
+  and images, a deterministic `class=<class>`, a sanitized `root cause:`, and
+  `remediation:`. `init` and `validate` work without Docker. Pipelines with
   no `placement` and no GPU request run on the daemon's local runner without
   requiring Docker.
 - For a timed or offline run, the template image `python:3.12-slim` must
   already be present on the Docker host. On a normal first run Docker pulls it
-  automatically, which requires network access. `dev` lists the project's
+  automatically, which requires network access; preflight accepts a missing
+  local image only when the registry can provide it. `dev` lists the project's
   declared images in its `prerequisites:` line (`dev --once`) and labels its worker
   (`labels=cpu` for every template).
 - Loopback port `14242` free, or pass `--port 0` (ephemeral) or `--port N`.
@@ -406,9 +410,10 @@ The lines mean:
 - The `prerequisites:` line reports whether Docker is required (`docker=ok`
   once preflight verified `docker version`, or `docker=not required (no
   placed pipelines)`), the worker name and placement labels, and the
-  project's declared images. A missing `docker` CLI or daemon fails preflight
-  with `prerequisite failed: docker is required ...` naming the labels and
-  images, and starts no children.
+  project's declared images. A Docker CLI/daemon/socket, image/registry, or
+  placement failure fails preflight with `prerequisite failed` naming the
+  labels and images, the failure class, sanitized root cause, and remediation,
+  and starts no children.
 - The dev context is the isolated control plane on `127.0.0.1:<port>` (the
   generated `dev` context port `14242` by default). The embedded dashboard is
   served on the same port at `http://127.0.0.1:<port>/`.
@@ -566,10 +571,10 @@ must stay private.
 | --- | --- |
 | `init` reports conflict and writes nothing | A managed file was modified, an unmanaged path differs, or the directory holds another template's manifest. Inspect the reported paths; use `--force` only for modified managed files, keep seeded data as-is, and use a fresh directory for `template_mismatch`. |
 | `init` says template is required and exits `2` | No template was given in a non-interactive context (including `--json`). Pass one of the six names or run interactively on a TTY without `--json`/`--non-interactive`. |
-| `dev` fails with `prerequisite failed: docker is required ...` | A placed pipeline or GPU request needs the worker container backend, and `docker` is missing, not on `PATH`, or `docker version` failed. The message names the placement labels and images and says to start the Docker daemon; install/start Docker and re-run. This preflight failure starts no child processes. |
+| `dev` fails with `prerequisite failed: docker is required ...` | A placed pipeline or GPU request needs the worker container backend. The message names the placement labels and images and includes `class=<class>`, `root cause:`, and `remediation:`. Classes: `docker_cli_missing` (install Docker on `PATH`), `docker_daemon_unreachable` (start the Docker daemon), `docker_socket_permission_denied` (grant access to the Docker socket), `docker_image_missing` (image not local and registry unreachable; pre-pull/load it), `docker_registry_unavailable` (check registry access, credentials, or image reference), and `placement_unavailable` (GPU request with no local GPUs). Secret values in Docker output are redacted. This preflight failure starts no child processes. |
 | `dev` fails with `startup failed: ...; logs: daemon=... worker=... dev=...` | The daemon or worker exited before becoming ready, or apply/bootstrap could not complete. The error includes the child log tail and log paths; inspect the named `.sandman/dev/logs/` files, fix the cause, and re-run `sandman dev`. |
-| `dev` job fails because the image is missing | The worker container backend needs `python:3.12-slim` for templates (or the configured image). Pre-pull it on the Docker host, or run where the image is available and reachable; the templates do not pull images themselves. The failure summary's `next steps` names the log paths. |
-| `dev` fails: daemon port `127.0.0.1:14242` unavailable | Another process holds the default port. Use `--port 0` (ephemeral) or `--port N`, and update the `dev` context address if `--context dev` clients need to match. Long-running `dev` warns in its ready banner when the override differs from the context file. |
+| `dev` fails preflight or at job run because the image is missing | Pre-pull `python:3.12-slim` for templates (or the configured image) on the Docker host, or run where the image is available and reachable. Preflight accepts a missing local image when the registry can provide it; it fails with `docker_image_missing` when the registry is unreachable and `docker_registry_unavailable` for registry or credential errors. |
+| `dev` fails: daemon port `127.0.0.1:14242` unavailable | Another process holds the default port. The error reports `class=port_in_use`, the root cause, and remediation. Use `--port 0` (ephemeral) or `--port N`, and update the `dev` context address if `--context dev` clients need to match. Long-running `dev` warns in its ready banner when the override differs from the context file. |
 | A second `sandman dev` fails in the same project | The exclusive lock at `.sandman/dev/run/lock` is held by an active session. Stop the first session, or use a separate project directory. A stale lock whose recorded process is dead is recovered automatically; an unverifiable live lock is refused with the pid and manual cleanup step. |
 | `--context prod` or remote deployment issues | See [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane) and [local-workflows.md](local-workflows.md#troubleshooting-and-diagnostics). |
 | `status` shows `waiting: missing finished revision` or `branch "master" has no head` | The input branch has no commit yet. Publish the sample input with `sandman put`. Once the job succeeds and the local file matches deployed state, status reports `status: in-sync`. |
