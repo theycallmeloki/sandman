@@ -1,0 +1,39 @@
+apiVersion: sandman.connectors/v1
+kind: Connector
+name: orders-postgres
+description: Incremental cursor mirror of the example orders table.
+source:
+  type: postgres
+  host: 127.0.0.1
+  port: 5432
+  database: analytics
+  sslMode: disable
+  username: reporter
+  password:
+    secretRef: pg-password
+  extraction:
+    mode: cursor
+    query: "SELECT id, updated_at, customer_id, status, amount_cents FROM orders"
+    orderBy: [updated_at, id]
+    primaryKey: [id]
+    overlap: 0s
+    pageSize: 100
+    maxRowsPerCommit: 100
+    maxBytesPerCommit: 1MiB
+    outputFormat: ndjson
+target:
+  repository: orders-raw
+  branch: master
+  pathPrefix: rows
+schedule:
+  mode: manual
+policy:
+  timeout: 30s
+  retry:
+    maxAttempts: 1
+    initialBackoff: 100ms
+    maxBackoff: 1s
+limits:
+  maxPages: 100
+  maxObjects: 1000
+  maxBytes: 4MiB
