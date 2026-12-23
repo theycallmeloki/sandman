@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "dataset": {
+    "path": "fixtures/dataset-v1",
+    "records": [
+      "rec-01",
+      "rec-02",
+      "rec-03",
+      "rec-04",
+      "rec-05",
+      "rec-06",
+      "rec-07",
+      "rec-08"
+    ],
+    "treeSha256": "4b82137997d70f59ea593900eed3bb7e25489c6f0dee3707ff3e6b09471710ae",
+    "faultRecord": "rec-05",
+    "recordTable": [
+      {
+        "recordId": "rec-01",
+        "text": "Invoice charge for the last payment",
+        "label": "billing",
+        "scores": {"billing": 3, "shipping": 0, "account": 0, "technical": 0},
+        "confidence": 1.0,
+        "inputSha256": "dc63394c4dbed7c3b2a4aba674f587e8a0209f14666cf2ea8206bbeea67f7e5a"
+      },
+      {
+        "recordId": "rec-02",
+        "text": "Package delivery tracking is late",
+        "label": "shipping",
+        "scores": {"billing": 0, "shipping": 3, "account": 0, "technical": 0},
+        "confidence": 1.0,
+        "inputSha256": "d6d4fe7f562d3a6933c47264abc6ebebc4e9656d12968552dec2aa3f9d685758"
+      },
+      {
+        "recordId": "rec-03",
+        "text": "Login password reset for profile signup",
+        "label": "account",
+        "scores": {"billing": 0, "shipping": 0, "account": 4, "technical": 0},
+        "confidence": 1.0,
+        "inputSha256": "95ad6f0e1d76fa5a346db6adb4475826e1a54bd5c221229a79a64e3ed0b2e09e"
+      },
+      {
+        "recordId": "rec-04",
+        "text": "Application crash after timeout bug error",
+        "label": "technical",
+        "scores": {"billing": 0, "shipping": 0, "account": 0, "technical": 4},
+        "confidence": 1.0,
+        "inputSha256": "6eb6182461918127599d15c0ff99456b0ee3683162bffb70ee721e8fc05acd42"
+      },
+      {
+        "recordId": "rec-05",
+        "text": "Refund my payment charge",
+        "label": "billing",
+        "scores": {"billing": 3, "shipping": 0, "account": 0, "technical": 0},
+        "confidence": 1.0,
+        "inputSha256": "61c6b818608800c4099257a6150452a69414fef35e39557c3e2833e05ad372e9"
+      },
+      {
+        "recordId": "rec-06",
+        "text": "Delivery package tracking update",
+        "label": "shipping",
+        "scores": {"billing": 0, "shipping": 3, "account": 0, "technical": 0},
+        "confidence": 1.0,
+        "inputSha256": "757da317f162e1011fcbb9df3cd1c4fc79a6ea994d974f78be21abffd3b9c7f7"
+      },
+      {
+        "recordId": "rec-07",
+        "text": "Invoice refund and package delivery",
+        "label": "billing",
+        "scores": {"billing": 2, "shipping": 2, "account": 0, "technical": 0},
+        "confidence": 0.5,
+        "inputSha256": "3a9c5d04253dac1a09408cbdd360b889511b1e5698585d1ced1d99d815c703c3"
+      },
+      {
+        "recordId": "rec-08",
+        "text": "Error after login timeout crash",
+        "label": "technical",
+        "scores": {"billing": 0, "shipping": 0, "account": 1, "technical": 3},
+        "confidence": 0.75,
+        "inputSha256": "72c45b9d74c8301a75e031231719fdf4645e42986491b84d8f851c6a150989e5"
+      }
+    ]
+  },
+  "trees": {
+    "partialInference": "9fd442a8e217277249a594580e586f6e4bba2965f96b930e8f249433a0b4d44d",
+    "completeInference": "007bd645e6a208ed7f34dd96c3e77af8f4acf5a1a8029f35eaa146ec9e28ecc6",
+    "aggregate": "27843018830469888c112351cd79319b95c4ecb2fbfc231bc79899c3409f2561"
+  },
+  "files": {
+    "results.json": "00885bf502500e0eb06883f46c5eec2e412e5b21ac5450e2003c2ff4a5e96a87",
+    "results.summary.json": "b1bdfeabd57c34ebf8c185b818b8397c2e00a8442d5d29e72d5d9c675ea4479c"
+  },
+  "failure": {
+    "faultAttempts": 2,
+    "datumTries": 2,
+    "tries": 2,
+    "faultReason": "injected_transient_failure",
+    "failedDatums": ["rec-05"],
+    "successfulDatums": ["rec-01", "rec-02", "rec-03", "rec-04", "rec-06", "rec-07", "rec-08"],
+    "processed": 7,
+    "failed": 1,
+    "skipped": 0,
+    "maxFailureRatio": 0.15,
+    "failureRatio": 0.125,
+    "totalDatums": 8,
+    "lifecycle": "retained",
+    "publication": "retained",
+    "dataQuality": "passed",
+    "execution": "partial_failure"
+  },
+  "recovery": {
+    "faultAttempts": 1,
+    "datumTries": 2,
+    "tries": 2,
+    "processed": 1,
+    "skipped": 7,
+    "failed": 0,
+    "datumCount": 8,
+    "succeeded": 1,
+    "retried": 1,
+    "maxTries": 2
+  },
+  "aggregate": {
+    "processed": 1,
+    "failed": 0,
+    "recordCount": 8,
+    "model": {"name": "keyword-classifier-v1", "revision": "v1"},
+    "counts": {"billing": 3, "shipping": 2, "account": 1, "technical": 2}
+  },
+  "placement": {
+    "cpu": {
+      "label": "",
+      "gpuRequest": 0,
+      "gpuPerDatum": 0,
+      "parallelism": 4,
+      "cpuRequest": 0,
+      "memoryRequest": ""
+    },
+    "gpu": {
+      "pipelineVersionMin": 3,
+      "label": "gpu",
+      "gpuRequest": 2,
+      "gpuPerDatum": 1,
+      "parallelism": 2,
+      "cpuRequest": 2,
+      "memoryRequest": "4G",
+      "reason": "no execution host bearing placement label \"gpu\" with 2 free GPUs",
+      "waitingReasonPrefix": "unavailable worker: "
+    }
+  }
+}
