@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "kind": "sandman-release-critical-guarantees",
+  "guarantees": [
+    {
+      "id": "failed-output-not-promotable-via-deletion",
+      "description": "Failed, deleted, or disposed producer output can never become promotable through deletion or overwrite of disposition authority.",
+      "selector": "promotion-quality",
+      "gate": "make test-promotion-quality-recovery",
+      "tests": [
+        ".::TestProducerDeletionCannotBypassPromotionValidation",
+        ".::TestPromotionManagedDispositionDeletionDoesNotImproveEligibility",
+        ".::TestProducerDispositionPromotionInvariantMatrix",
+        ".::TestProducerDispositionPromotionInvariantAcrossLifecycle",
+        ".::TestProducerDispositionPromotionInvariantLegacyBackfill"
+      ]
+    },
+    {
+      "id": "missing-producer-evidence-fails-closed",
+      "description": "Missing, unknown, malformed, or newer-schema producer disposition evidence fails closed instead of granting promotion eligibility.",
+      "selector": "promotion-quality",
+      "gate": "make test-promotion-quality-recovery",
+      "tests": [
+        ".::TestProducerDispositionUnknownFailsClosed",
+        ".::TestProducerDispositionBackfillMissingProducerWritesUnknown",
+        ".::TestProducerDispositionRejectNewerSchemaAndMigrationFamily",
+        ".::TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers",
+        "./internal/promotion::TestEvaluateDispositionGateMatrix",
+        "./internal/promotion::TestEvaluateProducerEligibilityMatrix"
+      ]
+    },
+    {
+      "id": "manual-revisions-remain-promotable",
+      "description": "Manual revisions and explicit authorized overrides remain promotable without fabricating managed producer disposition evidence.",
+      "selector": "promotion-quality",
+      "gate": "make test-promotion-quality-recovery",
+      "tests": [
+        ".::TestPromotionManualRevisionRemainsPromotable",
+        ".::TestPromotionManagedDispositionOverrideAndPolicy"
+      ]
+    },
+    {
+      "id": "plan-and-apply-agree",
+      "description": "Promotion plan and apply evaluate identical disposition, eligibility, quality-evidence, and policy decisions.",
+      "selector": "promotion-quality",
+      "gate": "make test-promotion-quality-recovery",
+      "tests": [
+        ".::TestPromotionManagedDispositionPlanApplyParity",
+        ".::TestPromotionManagedDispositionEligibilityMatrix",
+        "./internal/promotion::TestEvaluateProducerEligibilityDispositionIntegration",
+        ".::TestPromotionQualityEvidenceParitySharedVerifier"
+      ]
+    },
+    {
+      "id": "recovery-preserves-disposition",
+      "description": "Restart, crash recovery, retention, GC, reset, and job-directory removal preserve disposition authority and fail closed on missing or corrupt records.",
+      "selector": "promotion-quality",
+      "gate": "make test-promotion-quality-recovery",
+      "tests": [
+        ".::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed",
+        ".::TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority",
+        ".::TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority",
+        ".::TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts",
+        ".::TestProducerDispositionRestartRecoveryIdempotent",
+        ".::TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs",
+        ".::TestProducerDispositionSurvivesJobDirRemoval"
+      ]
+    },
+    {
+      "id": "backup-restore-preserves-eligibility",
+      "description": "Backup and restore preserve disposition evidence and semantic consistency so restored promotion eligibility matches the pre-backup state.",
+      "selector": "promotion-quality",
+      "gate": "make test-promotion-quality-recovery",
+      "tests": [
+        ".::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed",
+        ".::TestBackupSemanticConsistencyDanglingJobOutputFixture",
+        ".::TestPromotionManagedDispositionEligibilityMatrix"
+      ]
+    }
+  ]
+}

@@ -9,16 +9,18 @@ import (
 )
 
 const (
-	defaultManifestPath = "scripts/test-inventory/selectors.json"
-	defaultBaselinePath = "scripts/test-inventory/baseline.json"
+	defaultManifestPath   = "scripts/test-inventory/selectors.json"
+	defaultBaselinePath   = "scripts/test-inventory/baseline.json"
+	defaultGuaranteesPath = "scripts/test-inventory/guarantees.json"
 )
 
 type config struct {
-	root         string
-	manifestPath string
-	baselinePath string
-	goCmd        string
-	update       bool
+	root           string
+	manifestPath   string
+	baselinePath   string
+	guaranteesPath string
+	goCmd          string
+	update         bool
 }
 
 func usage(w io.Writer) {
@@ -26,29 +28,35 @@ func usage(w io.Writer) {
 
 Enumerate the Go tests and benchmarks selected by each renamed Make/CI test
 selector before and after migration, compare the normalized behavioral
-inventory against the committed baseline, and fail when it drifts. The tool
-uses "go test -list" only: it compiles test binaries to list test names but
-never executes tests.
+inventory against the committed baseline, and fail when it drifts. It also
+fails closed when a release-critical guarantee in scripts/test-inventory/guarantees.json
+has a mandatory test that is missing from the live tree or omitted from its
+owning selector. The tool uses "go test -list" only: it compiles test binaries
+to list test names but never executes tests.
 
 Modes:
   --check           compare current selections and baseline (default)
   --update          rewrite the baseline after an intentional inventory change;
                     refuses to write while a selector's before/after
-                    inventories disagree
+                    inventories disagree or a release-critical guarantee is
+                    uncovered
 
 Options:
-  --manifest FILE   selector manifest (default: scripts/test-inventory/selectors.json)
-  --baseline FILE   baseline inventory (default: scripts/test-inventory/baseline.json)
+  --manifest FILE    selector manifest (default: scripts/test-inventory/selectors.json)
+  --baseline FILE    baseline inventory (default: scripts/test-inventory/baseline.json)
+  --guarantees FILE  release-critical guarantee manifest (default: scripts/test-inventory/guarantees.json)
   --root DIR        repository root used for go test -list (default: .)
   --go PATH         go command (default: go)
   -h, --help        show this help
 
-Relative manifest/baseline paths are resolved under --root.
+Relative manifest/baseline/guarantees paths are resolved under --root.
 
 Exit codes:
-  0  selectors match and the baseline is current (or was updated)
-  1  before/after selector mismatch or baseline drift
-  2  usage, manifest, baseline, or go test -list error
+  0  selectors match, guarantees are covered, and the baseline is current
+     (or was updated)
+  1  before/after selector mismatch, uncovered release-critical guarantee, or
+     baseline drift
+  2  usage, manifest, guarantee manifest, baseline, or go test -list error
 `)
 }
 
@@ -58,12 +66,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { usage(stderr) }
 
 	var check, update bool
-	var root, manifestPath, baselinePath, goCmd string
+	var root, manifestPath, baselinePath, guaranteesPath, goCmd string
 	fs.BoolVar(&check, "check", false, "compare selected test inventories against baseline")
 	fs.BoolVar(&update, "update", false, "rewrite the baseline for intentional inventory changes")
 	fs.StringVar(&root, "root", ".", "repository root")
 	fs.StringVar(&manifestPath, "manifest", defaultManifestPath, "selector manifest path")
 	fs.StringVar(&baselinePath, "baseline", defaultBaselinePath, "baseline inventory path")
+	fs.StringVar(&guaranteesPath, "guarantees", defaultGuaranteesPath, "release-critical guarantee manifest path")
 	fs.StringVar(&goCmd, "go", "go", "go command")
 
 	if err := fs.Parse(args); err != nil {
@@ -86,11 +95,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	return execute(config{
-		root:         root,
-		manifestPath: manifestPath,
-		baselinePath: baselinePath,
-		goCmd:        goCmd,
-		update:       update,
+		root:           root,
+		manifestPath:   manifestPath,
+		baselinePath:   baselinePath,
+		guaranteesPath: guaranteesPath,
+		goCmd:          goCmd,
+		update:         update,
 	}, stdout, stderr)
 }
 

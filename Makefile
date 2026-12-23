@@ -367,9 +367,12 @@ capability-support-matrix-test:
 
 # check-test-inventory: verify the selected behavioral test inventory for the
 # qualification/CI selector manifest (scripts/test-inventory/selectors.json)
-# against the committed baseline. Lists tests with "go test -list" (no test
-# execution); run scripts/check-test-inventory --update for intentional
-# inventory changes.
+# against the committed baseline, and verify every release-critical guarantee
+# in scripts/test-inventory/guarantees.json has all of its mandatory tests
+# present in the live tree and selected by its owning selector. Lists tests
+# with "go test -list" (no test execution); fail closed when a mandatory test
+# is omitted, removed, or renamed. Run scripts/check-test-inventory --update
+# for intentional inventory changes.
 check-test-inventory:
 	@echo "==> selected test inventory checks"
 	scripts/check-test-inventory --check
@@ -514,7 +517,8 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 # long-chain workflow invariants, JSON contracts, dataset contract/drift
 # fixtures, architecture boundaries, reference document-intelligence workflow,
 # reference examples, benchmark history tool tests, qualification registry declarations, and
-# qualification matrix freshness. Promotion-quality and consistency
+# qualification matrix freshness, selected test inventory baseline, and
+# release-critical guarantee coverage. Promotion-quality and consistency
 # qualification enter through their aggregate targets so their component
 # suites run once; the workflow invariant harness stays explicit because
 # qualify-consistency does not include it, and benchmark-budgets is reached
@@ -524,7 +528,7 @@ qualify-consistency: test-deep-check test-backup-properties test-compatibility t
 # `make test-compatibility-releases` or the compatibility-releases workflow
 # for the real released-binary matrix, and CI/nightly for the docker-backed
 # conformance shards.
-release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-reference-examples test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix check-capability-support-matrix
+release-qualify: check-lifecycle-docs-policy test-historical-execution qualify-promotion-quality qualify-consistency test-contracts test-lifecycle test-workflow-invariants test-local-first-smoke test-json-contracts test-architecture test-reference-document-intelligence test-reference-examples test-benchmark-history test-release-notes check-qualification-registry check-qualification-matrix check-capability-support-matrix check-test-inventory
 	@echo "release-qualify: deterministic gates passed"
 
 # smoke-k8s: cluster-backed check that the worker fleet is up and

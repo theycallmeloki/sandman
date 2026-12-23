@@ -24,7 +24,8 @@
 # generation and
 # compatibility publication tests, bounded qualification benchmark profile,
 # reference document-intelligence workflow, benchmark history tool tests,
-# qualification registry/matrix freshness checks, and
+# qualification registry/matrix freshness checks, selected test inventory and
+# release-critical guarantee coverage, and
 # smoke/full/qualification benchmark budget config validation). The reference
 # workflow requires python3. The network/Docker
 # released-binary matrix (make test-compatibility-releases / the
@@ -179,6 +180,7 @@ if command -v go >/dev/null 2>&1; then
   run_make_gate "qualification registry declarations" check-qualification-registry
   run_make_gate "qualification matrix freshness" check-qualification-matrix
   run_make_gate "capability support matrix" check-capability-support-matrix
+  run_make_gate "selected test inventory and release-critical guarantee coverage" check-test-inventory
 
   # Benchmark budgets: validate config structure on every release check. This
   # is non-flaky and needs no benchmark run; captured full metrics are opt-in.

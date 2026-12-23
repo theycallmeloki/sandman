@@ -17,6 +17,7 @@ import (
 const (
 	manifestKind  = "sandman-selected-test-inventory-selectors"
 	baselineKind  = "sandman-selected-test-inventory-baseline"
+	guaranteeKind = "sandman-release-critical-guarantees"
 	schemaVersion = 1
 )
 
@@ -44,6 +45,20 @@ type clause struct {
 	Bench    string   `json:"bench,omitempty"`
 }
 
+type guaranteeManifest struct {
+	SchemaVersion int         `json:"schemaVersion"`
+	Kind          string      `json:"kind"`
+	Guarantees    []guarantee `json:"guarantees"`
+}
+
+type guarantee struct {
+	ID          string   `json:"id"`
+	Description string   `json:"description"`
+	Selector    string   `json:"selector"`
+	Gate        string   `json:"gate,omitempty"`
+	Tests       []string `json:"tests"`
+}
+
 type baseline struct {
 	SchemaVersion int                      `json:"schemaVersion"`
 	Kind          string                   `json:"kind"`
@@ -66,12 +81,13 @@ type universe struct {
 }
 
 type packageUniverse struct {
-	pkg            string
-	rawTests       []string
-	rawBenchmarks  []string
-	rawToCanonical map[string]string
-	canonicalTests []string
-	canonicalBench []string
+	pkg              string
+	rawTests         []string
+	rawBenchmarks    []string
+	rawToCanonical   map[string]string
+	canonicalTests   []string
+	canonicalBench   []string
+	canonicalTestSet map[string]struct{}
 }
 
 type selection struct {
@@ -91,6 +107,17 @@ func execute(cfg config, stdout, stderr io.Writer) int {
 	man, err := loadManifest(manifestPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "test-inventory: %v\n", err)
+		return 2
+	}
+
+	guaranteesPath := resolvePath(cfg.root, cfg.guaranteesPath)
+	guarantees, err := loadGuarantees(guaranteesPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "test-inventory: %v\n", err)
+		return 2
+	}
+	if err := validateGuarantees(guarantees, man); err != nil {
+		fmt.Fprintf(stderr, "invalid guarantee manifest %s: %v\n", cfg.guaranteesPath, err)
 		return 2
 	}
 
@@ -146,6 +173,17 @@ func execute(cfg config, stdout, stderr io.Writer) int {
 		}
 		if cfg.update {
 			_, _ = fmt.Fprintln(stderr, "test-inventory: refusing to update baseline while selectors disagree")
+		}
+		return 1
+	}
+
+	if failures := checkGuarantees(guarantees, u, results); len(failures) > 0 {
+		for _, failure := range failures {
+			fmt.Fprintf(stderr, "test-inventory: FAIL: release-critical guarantee %q: %s\n", failure.guarantee, failure.reason)
+		}
+		fmt.Fprintln(stderr, "test-inventory: FAIL: release-critical guarantee coverage is incomplete; restore the mandatory test or update the owning selector and guarantee manifest together")
+		if cfg.update {
+			_, _ = fmt.Fprintln(stderr, "test-inventory: refusing to update baseline while release-critical guarantees are uncovered")
 		}
 		return 1
 	}
@@ -269,6 +307,110 @@ func loadManifest(path string) (*manifest, error) {
 		return nil, fmt.Errorf("invalid manifest %s: %w", path, err)
 	}
 	return &man, nil
+}
+
+func loadGuarantees(path string) (*guaranteeManifest, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read guarantee manifest %s: %w", path, err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var gm guaranteeManifest
+	if err := dec.Decode(&gm); err != nil {
+		return nil, fmt.Errorf("parse guarantee manifest %s: %w", path, err)
+	}
+	if err := ensureEOF(dec); err != nil {
+		return nil, fmt.Errorf("parse guarantee manifest %s: %w", path, err)
+	}
+	return &gm, nil
+}
+
+func validateGuarantees(gm *guaranteeManifest, man *manifest) error {
+	if gm.SchemaVersion != schemaVersion {
+		return fmt.Errorf("unsupported schemaVersion %d (want %d)", gm.SchemaVersion, schemaVersion)
+	}
+	if gm.Kind != guaranteeKind {
+		return fmt.Errorf("unexpected kind %q (want %q)", gm.Kind, guaranteeKind)
+	}
+	if len(gm.Guarantees) == 0 {
+		return fmt.Errorf("manifest has no guarantees")
+	}
+	selectors := make(map[string]struct{}, len(man.Selectors))
+	for _, sel := range man.Selectors {
+		selectors[sel.ID] = struct{}{}
+	}
+	seenIDs := map[string]struct{}{}
+	for i, g := range gm.Guarantees {
+		if !validSelectorID(g.ID) {
+			return fmt.Errorf("guarantee #%d has invalid id %q", i, g.ID)
+		}
+		if _, dup := seenIDs[g.ID]; dup {
+			return fmt.Errorf("duplicate guarantee id %q", g.ID)
+		}
+		seenIDs[g.ID] = struct{}{}
+		if strings.TrimSpace(g.Description) == "" {
+			return fmt.Errorf("guarantee %q has an empty description", g.ID)
+		}
+		if _, ok := selectors[g.Selector]; !ok {
+			return fmt.Errorf("guarantee %q references selector %q not present in selector manifest", g.ID, g.Selector)
+		}
+		if len(g.Tests) == 0 {
+			return fmt.Errorf("guarantee %q has no mandatory tests", g.ID)
+		}
+		seenTests := map[string]struct{}{}
+		for _, testIdentity := range g.Tests {
+			_, name, err := splitIdentity(testIdentity)
+			if err != nil {
+				return fmt.Errorf("guarantee %q: %w", g.ID, err)
+			}
+			kind, ok := nameKind(name)
+			if !ok || kind != "test" {
+				return fmt.Errorf("guarantee %q mandatory entry %q is not a test", g.ID, testIdentity)
+			}
+			if _, dup := seenTests[testIdentity]; dup {
+				return fmt.Errorf("guarantee %q contains duplicate mandatory test %q", g.ID, testIdentity)
+			}
+			seenTests[testIdentity] = struct{}{}
+		}
+	}
+	return nil
+}
+
+type guaranteeFailure struct {
+	guarantee string
+	reason    string
+}
+
+func checkGuarantees(gm *guaranteeManifest, u *universe, results map[string]*selectorResult) []guaranteeFailure {
+	var failures []guaranteeFailure
+	for _, g := range gm.Guarantees {
+		selected, ok := results[g.Selector]
+		if !ok {
+			failures = append(failures, guaranteeFailure{guarantee: g.ID, reason: fmt.Sprintf("owning selector %q was not evaluated", g.Selector)})
+			continue
+		}
+		for _, testIdentity := range g.Tests {
+			pkg, name, err := splitIdentity(testIdentity)
+			if err != nil {
+				failures = append(failures, guaranteeFailure{guarantee: g.ID, reason: err.Error()})
+				continue
+			}
+			pu, ok := u.packages[pkg]
+			if !ok {
+				failures = append(failures, guaranteeFailure{guarantee: g.ID, reason: fmt.Sprintf("mandatory test %s is missing from package %q (removed or renamed)", testIdentity, pkg)})
+				continue
+			}
+			if _, exists := pu.canonicalTestSet[name]; !exists {
+				failures = append(failures, guaranteeFailure{guarantee: g.ID, reason: fmt.Sprintf("mandatory test %s is missing from package %q (removed or renamed)", testIdentity, pkg)})
+				continue
+			}
+			if _, ok := selected.tests[testIdentity]; !ok {
+				failures = append(failures, guaranteeFailure{guarantee: g.ID, reason: fmt.Sprintf("mandatory test %s is not selected by selector %q (omitted from selector)", testIdentity, g.Selector)})
+			}
+		}
+	}
+	return failures
 }
 
 func loadBaseline(path string) (*baseline, bool, error) {
@@ -616,6 +758,10 @@ func buildUniverse(root, goCmd string, packages []string, renames map[string]str
 			pu.rawToCanonical[raw] = canon
 		}
 		pu.canonicalTests = sortedMapKeys(canonTests)
+		pu.canonicalTestSet = make(map[string]struct{}, len(canonTests))
+		for name := range canonTests {
+			pu.canonicalTestSet[name] = struct{}{}
+		}
 
 		canonBench := map[string]string{}
 		for _, raw := range rawBenchmarks {
