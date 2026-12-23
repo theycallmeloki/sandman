@@ -31,6 +31,7 @@ export default {
       { label: "outcome", key: "outcome" },
       { label: "reason", key: "reason" },
       { label: "source", key: "source" },
+      { label: "provenance", key: "provenance" },
       { label: "details", key: "details" },
       { label: "evidence", key: "evidence" },
     ],
@@ -171,6 +172,7 @@ export default {
     incDatumMeta(d) {
       const parts = [];
       if (d.inputHash) parts.push("hash=" + shortID(d.inputHash));
+      if (d.previousJobId) parts.push("prevJob=" + shortID(d.previousJobId));
       if (d.previousOutcome) {
         parts.push("prev=" + d.previousOutcome + (d.previousOutputCommit ? "@" + shortID(d.previousOutputCommit) : ""));
       }
@@ -264,6 +266,7 @@ export default {
           <EvaAlert v-if="incremental.transferCache.gaps.length" tone="info" title="transfer cache gaps">
             <div v-for="(g, i) in incremental.transferCache.gaps" :key="'tc:' + i"><b>{{ g.code }}</b> <span class="ds-mono">{{ g.subject }}</span>: {{ g.message }}</div>
           </EvaAlert>
+          <EvaAlert v-if="incremental.historyScanTruncated" tone="warning" title="history scan truncated">The bounded job-history scan was cut off before all job records were read; predecessor evidence may be incomplete and missing history is not shown as new-datum evidence.</EvaAlert>
           <EvaAlert v-if="incremental.datumsTruncated" tone="warning" title="truncated">Datum explanations were truncated by the daemon; counts cover all datums.</EvaAlert>
           <EvaAlert v-if="!incremental.complete" tone="warning" title="incomplete">Incremental evidence is incomplete; see gaps below.</EvaAlert>
           <EvaAlert v-if="incremental.gaps.length" tone="warning" title="incremental gaps">
@@ -278,6 +281,7 @@ export default {
               <template #cell-outcome="{ row }"><span class="ds-mono">{{ row.outcome || "—" }}</span></template>
               <template #cell-reason="{ row }"><span class="ds-mono">{{ row.reasonCode || "—" }}</span></template>
               <template #cell-source="{ row }"><span class="muted">{{ row.source || "—" }}</span></template>
+              <template #cell-provenance="{ row }"><span class="muted">{{ row.provenance || "—" }}</span></template>
               <template #cell-details="{ row }"><span class="muted">{{ incDatumMeta(row) || "—" }}</span></template>
               <template #cell-evidence="{ row }">
                 <span v-if="row.evidence.length">

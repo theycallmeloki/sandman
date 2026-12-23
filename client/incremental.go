@@ -38,7 +38,21 @@ const (
 	IncrementalReasonCacheMissIdentityMismatch = "cache_miss_identity_mismatch"
 	IncrementalReasonCacheEntryUnavailable     = "cache_entry_unavailable"
 	IncrementalReasonCachePolicyNone           = "cache_policy_none"
-	IncrementalReasonUnknown                   = "unknown"
+	// IncrementalReasonInsufficientHistory marks an executed datum whose
+	// reason cannot be established from recorded execution evidence or a
+	// complete, orderable history scan (for example truncated/pruned
+	// history, missing timestamps, or ambiguous ordering). Absence of
+	// evidence is never reported as new_datum.
+	IncrementalReasonInsufficientHistory = "insufficient_history"
+	IncrementalReasonUnknown             = "unknown"
+)
+
+// Provenance values distinguish recorded execution-time facts from reasons
+// reconstructed out of durable job history and honest unknowns.
+const (
+	IncrementalProvenanceObserved = "observed"
+	IncrementalProvenanceInferred = "inferred"
+	IncrementalProvenanceUnknown  = "unknown"
 )
 
 // IncrementalCachePolicy mirrors the persisted plan cache policy.
@@ -93,7 +107,9 @@ type IncrementalDatum struct {
 	Outcome                 string                `json:"outcome"`
 	ReasonCode              string                `json:"reasonCode"`
 	Source                  string                `json:"source"`
+	Provenance              string                `json:"provenance"`
 	InputHash               string                `json:"inputHash"`
+	PreviousJobID           string                `json:"previousJobId"`
 	PreviousOutcome         string                `json:"previousOutcome"`
 	PreviousOutputCommit    string                `json:"previousOutputCommit"`
 	CarriedFromJob          string                `json:"carriedFromJob"`
@@ -121,14 +137,15 @@ type IncrementalTransferCache struct {
 // JobIncremental is the additive incremental explanation block embedded on
 // ExplainJob.
 type JobIncremental struct {
-	SchemaVersion     int                          `json:"schemaVersion"`
-	Available         bool                         `json:"available"`
-	CachePolicy       IncrementalCachePolicy       `json:"cachePolicy"`
-	ExecutionIdentity IncrementalExecutionIdentity `json:"executionIdentity"`
-	Counts            IncrementalCounts            `json:"counts"`
-	Datums            []IncrementalDatum           `json:"datums"`
-	DatumsTruncated   bool                         `json:"datumsTruncated"`
-	TransferCache     IncrementalTransferCache     `json:"transferCache"`
-	Gaps              []DatasetGap                 `json:"gaps"`
-	Complete          bool                         `json:"complete"`
+	SchemaVersion        int                          `json:"schemaVersion"`
+	Available            bool                         `json:"available"`
+	CachePolicy          IncrementalCachePolicy       `json:"cachePolicy"`
+	ExecutionIdentity    IncrementalExecutionIdentity `json:"executionIdentity"`
+	Counts               IncrementalCounts            `json:"counts"`
+	Datums               []IncrementalDatum           `json:"datums"`
+	DatumsTruncated      bool                         `json:"datumsTruncated"`
+	HistoryScanTruncated bool                         `json:"historyScanTruncated"`
+	TransferCache        IncrementalTransferCache     `json:"transferCache"`
+	Gaps                 []DatasetGap                 `json:"gaps"`
+	Complete             bool                         `json:"complete"`
 }

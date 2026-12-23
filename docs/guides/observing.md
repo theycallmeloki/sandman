@@ -139,9 +139,14 @@ operator console organized around questions, not resource types:
   work, and copyable suggested inspection/replay commands) on their job page.
   Job and datum pages also render the read-only incremental execution
   explanation (cache policy, execution identity, conserved counts and
-  by-reason totals, bounded datum reason codes with evidence links, transfer
-  cache availability, and explicit unavailable/truncated/gap states) from the
-  same API document as `sandman explain job` and `sandman datum inspect`.
+  by-reason totals, bounded datum reason codes with evidence links,
+  observed-vs-inferred provenance, `insufficient_history` for missing,
+  pruned, truncated or ambiguous predecessor evidence, history-scan
+  truncation, transfer cache availability, and explicit
+  unavailable/truncated/gap states) from the same API document as
+  `sandman explain job` and `sandman datum inspect`. Earlier-job
+  explanations are immutable when later jobs appear; see the incremental
+  contract in [json-contracts.md](../reference/json-contracts.md).
 - **Fleet**: what runs where? Execution hosts with heartbeat freshness,
   service pipelines, and the build.
 - **Dataset**: a routed revision workflow page at

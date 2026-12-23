@@ -64,6 +64,8 @@ function incrementalJob() {
           outcome: "skipped",
           reasonCode: "live_dedup_hit",
           source: "live_dedup",
+          provenance: "observed",
+          previousJobId: "job-0",
           inputHash: "hash-a",
           previousOutcome: "success",
           previousOutputCommit: "out-1",
@@ -72,6 +74,7 @@ function incrementalJob() {
         },
       ],
       datumsTruncated: false,
+      historyScanTruncated: true,
       transferCache: {
         available: false,
         known: false,
@@ -101,6 +104,7 @@ test("incremental model normalizes counts, reasons, evidence, fields, and gaps d
   assert.equal(model.available, true);
   assert.equal(model.complete, false);
   assert.equal(model.datumsTruncated, false);
+  assert.equal(model.historyScanTruncated, true);
   assert.deepEqual(model.cachePolicy, { mode: "live", namespace: "build" });
   assert.equal(model.executionIdentity.pipelineVersion, 2);
   assert.equal(model.executionIdentity.complete, true);
@@ -118,6 +122,9 @@ test("incremental model normalizes counts, reasons, evidence, fields, and gaps d
 
   const b = model.datums[0];
   assert.equal(b.datumId, "b.txt");
+  assert.equal(b.provenance, "");
+  assert.equal(model.datums[1].provenance, "observed");
+  assert.equal(model.datums[1].previousJobId, "job-0");
   assert.deepEqual(b.mismatchFields, ["specCommit", "transformHash", "execConfigHash"]);
   assert.deepEqual(b.evidence, [
     { kind: "datum", id: "b.txt", target: "/api/v1/jobs/job-1/datums/b.txt" },
@@ -190,6 +197,8 @@ test("datum incremental model normalizes one datum reason and fails closed when 
     outcome: "skipped",
     reasonCode: "carried_replay_result",
     source: "carried_replay",
+    provenance: "inferred",
+    previousJobId: "job-orig",
     inputHash: "hash-a",
     previousOutcome: "success",
     previousOutputCommit: "out-1",
@@ -200,7 +209,10 @@ test("datum incremental model normalizes one datum reason and fails closed when 
   });
   assert.equal(d.outcome, "skipped");
   assert.equal(d.reasonCode, "carried_replay_result");
+  assert.equal(d.provenance, "inferred");
+  assert.equal(d.previousJobId, "job-orig");
   assert.equal(d.carriedFromJob, "job-orig");
+  assert.equal(incrementalDatumModel({ datumId: "x", provenance: "bogus" }).provenance, "");
   assert.deepEqual(d.mismatchFields, ["pipelineVersion", "imageDigest"]);
   assert.equal(d.evidence.length, 1);
 });
@@ -212,6 +224,8 @@ test("job and datum views render incremental panels with bounds, gaps, and evide
   assert.match(jobSrc, /Incremental execution/);
   assert.match(jobSrc, /incremental\.gaps/);
   assert.match(jobSrc, /incremental\.datumsTruncated/);
+  assert.match(jobSrc, /incremental\.historyScanTruncated/);
+  assert.match(jobSrc, /row\.provenance/);
   assert.match(jobSrc, /row\.evidence/);
   assert.doesNotMatch(jobSrc, /v-html\s*=/);
 
@@ -219,6 +233,39 @@ test("job and datum views render incremental panels with bounds, gaps, and evide
   assert.match(datumSrc, /incrementalDatumModel\(/);
   assert.match(datumSrc, /Incremental execution/);
   assert.match(datumSrc, /incremental\.reasonCode/);
+  assert.match(datumSrc, /incremental\.provenance/);
   assert.match(datumSrc, /incremental\.evidence/);
   assert.doesNotMatch(datumSrc, /v-html\s*=/);
+});
+
+
+test("incremental unknown history and provenance render without overclaiming", () => {
+  const model = incrementalModel({
+    incremental: {
+      schemaVersion: 1,
+      available: true,
+      historyScanTruncated: true,
+      counts: {
+        total: 1,
+        processed: 1,
+        byReason: [{ code: "insufficient_history", count: 1 }],
+      },
+      datums: [{
+        datumId: "a.txt",
+        outcome: "processed",
+        reasonCode: "insufficient_history",
+        source: "history",
+        provenance: "unknown",
+        evidence: [],
+      }],
+      gaps: [{ code: "history_scan_truncated", subject: "history", message: "cut off" }],
+      complete: false,
+    },
+  });
+  assert.equal(model.historyScanTruncated, true);
+  assert.equal(model.complete, false);
+  assert.equal(model.datums[0].provenance, "unknown");
+  assert.notEqual(model.datums[0].reasonCode, "new_datum");
+  assert.deepEqual(model.gaps.map((g) => g.code), ["history_scan_truncated"]);
+  assert.deepEqual(model.counts.byReason, [{ code: "insufficient_history", count: 1 }]);
 });

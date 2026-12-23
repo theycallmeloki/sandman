@@ -7,6 +7,8 @@
 export const INCREMENTAL_SCHEMA_VERSION = 1;
 export const INCREMENTAL_DISPLAY_LIMIT = 50;
 
+const PROVENANCE_VALUES = ["observed", "inferred", "unknown"];
+
 const MISMATCH_FIELDS = [
   "pipelineVersion",
   "specCommit",
@@ -113,12 +115,15 @@ function incReasonCounts(v) {
 
 function incDatum(raw) {
   const d = incObj(raw);
+  const provenance = incStr(d.provenance);
   return {
     datumId: incStr(d.datumId),
     outcome: incStr(d.outcome),
     reasonCode: incStr(d.reasonCode),
     source: incStr(d.source),
+    provenance: PROVENANCE_VALUES.includes(provenance) ? provenance : "",
     inputHash: incStr(d.inputHash),
+    previousJobId: incStr(d.previousJobId),
     previousOutcome: incStr(d.previousOutcome),
     previousOutputCommit: incStr(d.previousOutputCommit),
     carriedFromJob: incStr(d.carriedFromJob),
@@ -188,6 +193,7 @@ export function incrementalModel(job) {
     },
     datums,
     datumsTruncated: truncated,
+    historyScanTruncated: incBool(raw.historyScanTruncated),
     transferCache: {
       available: incBool(transfer.available),
       known: incBool(transfer.known),

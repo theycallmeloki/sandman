@@ -65,38 +65,63 @@ is bounded/opt-in and does not upgrade qualification levels
   (`total`, `processed`, `recovered`, `failed`, `skipped`, `remaining`,
   `byReason[]` of `{code,count}`), bounded `datums[]` (default/max 200,
   explicit `datumsTruncated`; each datum has `datumId`, `outcome`,
-  `reasonCode`, `source`, `inputHash`, prior outcome/output evidence,
-  carried-replay provenance, fixed-order `mismatchFields[]` over
-  `pipelineVersion, specCommit, transformHash, imageDigest,
-  execConfigHash`, and stable `evidence[]` targets), `transferCache`
-  (explicit `available:false` + `worker_cache_evidence_unavailable` gap
-  when no per-job worker-cache evidence exists; fleet counters are never
-  attributed to one job), `gaps[]`, and `complete`. Counts invariants:
-  `total = processed+recovered+failed+skipped+remaining`; `byReason`
-  counts sum to `total`; zero-count reasons are omitted; `skipped` equals
-  the sum of skipped-outcome reasons; executed counts equal the sum of
-  execution reasons; `remaining` equals not-dispatched. One primary reason
-  per datum, deterministic first-match precedence: `not_dispatched`;
-  skipped → `carried_replay_result`, `live_dedup_hit`,
-  `historical_dedup_hit`, else `unknown` (paired with
-  `cache_reason_unavailable` and never inferred from `skipped` alone);
-  executed → `failed_only_selected`, `replay_force_execute`,
-  `reprocess_requested`, `new_datum`, `cache_miss_input_changed`,
-  `cache_miss_previous_failure`, `cache_miss_identity_unavailable`,
-  `cache_miss_identity_mismatch`, `cache_entry_unavailable`,
-  `cache_policy_none`, else `unknown` with a gap. Historical jobs never
-  read the mutable live dedup table. `DatumInfo` additively carries the
-  matching `incremental` object (`client.IncrementalDatum`) on
+  `reasonCode`, `source`, `provenance`, `inputHash`, `previousJobId`,
+  prior outcome/output evidence, carried-replay provenance, fixed-order
+  `mismatchFields[]` over `pipelineVersion, specCommit, transformHash,
+  imageDigest, execConfigHash`, and stable `evidence[]` targets),
+  `historyScanTruncated`, `transferCache` (explicit `available:false` +
+  `worker_cache_evidence_unavailable` gap when no per-job worker-cache
+  evidence exists; fleet counters are never attributed to one job),
+  `gaps[]`, and `complete`. Counts invariants: `total =
+  processed+recovered+failed+skipped+remaining`; `byReason` counts sum to
+  `total`; zero-count reasons are omitted; `skipped` equals the sum of
+  skipped-outcome reasons; executed counts equal the sum of execution
+  reasons; `remaining` equals not-dispatched.
+  **Evidence precedence and provenance.** Each new datum result records the
+  execution-time cache decision (`cacheDecision`: reason, source, prior
+  outcome/output commit and identity mismatch fields). When present, that
+  recorded evidence wins and `provenance` is `observed`; reasons derived
+  from the current job's own recorded state or policy are also `observed`.
+  Reasons reconstructed from a bounded scan of eligible earlier job records
+  are marked `inferred`. Missing, pruned, truncated, untimed or ambiguous
+  history yields `provenance: "unknown"` — never `new_datum` from absence.
+  A predecessor is eligible only when it is the same pipeline and cache
+  namespace, has the same live-versus-historical class (replay and backfill
+  namespaces are isolated from live history and from each other), and its
+  recorded finish time is strictly before this job's execution start.
+  Current, future, concurrent and equal-boundary jobs are excluded; ties
+  among eligible predecessors resolve deterministically by finish time,
+  start time, then id (latest wins). One primary reason per datum,
+  deterministic precedence: recorded decision; `not_dispatched`; skipped →
+  `carried_replay_result`, `live_dedup_hit`, `historical_dedup_hit`, else
+  `unknown` (paired with `cache_reason_unavailable`, never inferred from
+  `skipped` alone); executed → `failed_only_selected`,
+  `replay_force_execute`, `reprocess_requested`, then predecessor-based
+  `new_datum` (observed only when recorded at execution time),
+  `cache_miss_input_changed`, `cache_miss_previous_failure`; absent
+  eligible predecessor evidence without a recorded decision →
+  `insufficient_history` with a `cache_reason_unavailable` gap; historical
+  identity/entry checks → `cache_miss_identity_unavailable`,
+  `cache_miss_identity_mismatch`, `cache_entry_unavailable`;
+  `cache_policy_none`; else `unknown` with a gap. A truncated job scan
+  sets `historyScanTruncated: true` and adds a `history_scan_truncated`
+  gap whenever reconstruction is used; untimed/ambiguous same-scope jobs
+  add `history_ordering_ambiguous`. Historical jobs never read the mutable
+  live dedup table. `DatumInfo` additively carries the matching
+  `incremental` object (`client.IncrementalDatum`) on
   `GET /api/v1/jobs/{id}/datums` and `/datums/{datumID}`. Legacy terminal
   records without per-datum evidence return `available:false`,
   `datum_evidence_unavailable` gap, and no guessed reason codes. Repeated
-  requests over unchanged state are byte-identical; no host paths, worker
+  requests over unchanged state are byte-identical; explaining an earlier
+  job is immutable when later jobs are recorded. No host paths, worker
   addresses, or secrets are included. `sandman explain job` and
-  `sandman datum inspect` render the same values in human output and expose
-  the full server-returned JSON with `--json`; human datum/gap lists are
-  bounded to 20 entries with explicit truncation notes. The Sandman Console
-  job and datum views render the same explanation with counts, reason codes,
-  evidence links, explicit unavailable/truncated states, and gaps.
+  `sandman datum inspect` render the same values in human output
+  (including provenance and history truncation) and expose the full
+  server-returned JSON with `--json`; human datum/gap lists are bounded to
+  20 entries with explicit truncation notes. The Sandman Console job and
+  datum views render the same explanation with counts, reason codes,
+  provenance, evidence links, explicit unavailable/truncated/ambiguous
+  history states, and gaps.
 - **No secrets.** JSON documents, human output, and error envelopes never
   include secret values. Reproducibility manifests and artifact metadata
   record secret names only. The CLI redacts the configured auth password,

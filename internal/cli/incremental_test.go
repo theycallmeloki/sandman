@@ -21,7 +21,9 @@ func incrementalCLIBlock() *client.JobIncremental {
 			Outcome:              client.IncrementalOutcomeSkipped,
 			ReasonCode:           client.IncrementalReasonLiveDedupHit,
 			Source:               "live_dedup",
+			Provenance:           client.IncrementalProvenanceObserved,
 			InputHash:            "hash-" + id,
+			PreviousJobID:        "job-0",
 			PreviousOutcome:      client.IncrementalOutcomeProcessed,
 			PreviousOutputCommit: "out-1",
 			MismatchFields:       []string{},
@@ -73,6 +75,7 @@ func TestPrintJobIncrementalBoundedAndExplicit(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		"incremental:", "available: true complete: false datumsTruncated: true",
+		"history: scanTruncated=false",
 		"cache policy: mode=live namespace=build",
 		"execution identity: pipelineVersion=2 specCommit=spec-1 transformHash=trans-1 imageDigest=sha256:abc execConfigHash=cfg-1 complete=true",
 		"counts: total=25 processed=0 recovered=0 failed=0 skipped=25 remaining=0",
@@ -81,7 +84,7 @@ func TestPrintJobIncrementalBoundedAndExplicit(t *testing.T) {
 		"worker_cache_evidence_unavailable transferCache: no per-job evidence",
 		"gaps: 25", "note: showing first 20 of 25 gaps; use --json for all",
 		"datum explanations: showing 20 of 25",
-		"datum d00.txt outcome=skipped reason=live_dedup_hit source=live_dedup inputHash=hash-d00.txt previousOutcome=processed previousOutputCommit=out-1 evidence=datum:d00.txt@/api/v1/jobs/job-1/datums/d00.txt, job:job-1@/api/v1/explain/job/job-1",
+		"datum d00.txt outcome=skipped reason=live_dedup_hit source=live_dedup provenance=observed inputHash=hash-d00.txt previousJob=job-0 previousOutcome=processed previousOutputCommit=out-1 evidence=datum:d00.txt@/api/v1/jobs/job-1/datums/d00.txt, job:job-1@/api/v1/explain/job/job-1",
 		"note: showing first 20 of 25 datum explanations; use --json for all",
 		"note: datum explanations were truncated by the daemon; counts cover all datums",
 		"note: incremental explanation is incomplete; see gaps above",
@@ -218,5 +221,53 @@ func TestIncrementalCLIExplainJobAndDatumInspect(t *testing.T) {
 		if !strings.Contains(datumHuman, want) {
 			t.Fatalf("datum inspect human output missing %q:\n%s", want, datumHuman)
 		}
+	}
+}
+
+func TestIncrementalCLIUnknownHistoryAndProvenance(t *testing.T) {
+	block := &client.JobIncremental{
+		SchemaVersion:        client.IncrementalSchemaVersion,
+		Available:            true,
+		HistoryScanTruncated: true,
+		Counts: client.IncrementalCounts{
+			Total: 1, Processed: 1,
+			ByReason: []client.IncrementalReasonCount{{Code: client.IncrementalReasonInsufficientHistory, Count: 1}},
+		},
+		Datums: []client.IncrementalDatum{{
+			DatumID: "a.txt", Outcome: client.IncrementalOutcomeProcessed,
+			ReasonCode: client.IncrementalReasonInsufficientHistory, Source: "history",
+			Provenance: client.IncrementalProvenanceUnknown,
+			Evidence: []client.IncrementalEvidence{
+				{Kind: "datum", ID: "a.txt", Target: "/api/v1/jobs/j/datums/a.txt"},
+			},
+		}},
+		Gaps: []client.DatasetGap{{
+			Code: "history_scan_truncated", Subject: "history",
+			Message: "bounded job history scan was truncated; absence is not new_datum",
+		}},
+		Complete: false,
+	}
+	var buf bytes.Buffer
+	printJobIncremental(&buf, block)
+	out := buf.String()
+	for _, want := range []string{
+		"history: scanTruncated=true",
+		"by reason: insufficient_history=1",
+		"reason=insufficient_history source=history provenance=unknown",
+		"history_scan_truncated history:",
+		"note: incremental explanation is incomplete; see gaps above",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("unknown-history CLI output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "reason=new_datum") || strings.Contains(out, "provenance=observed") {
+		t.Fatalf("unknown-history CLI output overclaimed provenance:\n%s", out)
+	}
+
+	var datumBuf bytes.Buffer
+	printDatumIncremental(&datumBuf, &block.Datums[0])
+	if got := datumBuf.String(); !strings.Contains(got, "provenance=unknown") {
+		t.Fatalf("datum inspect incremental missing provenance: %q", got)
 	}
 }
