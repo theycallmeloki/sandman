@@ -147,6 +147,12 @@ The permanent reproduction fixture map remains active in the product docs:
 | --- | --- | --- |
 | [Producer-deletion promotion invariant lifecycle verification, 2026-12-22](verification/producer-deletion-promotion-invariant-2026-12-22.md) | New dated record | Bounded in-process verification on revision `c5dfe62`, with observed command results for deletion, retention/GC, daemon restart, backup/restore, backfill, docs policy, broad Go packages excluding conformance, and secret scan. |
 
+### README verification
+
+| Archived record | Original path | Provenance |
+| --- | --- | --- |
+| [README positioning, structure, and length verification, 2026-12-23](verification/readme-positioning-structure-2026-12-23.md) | New dated record | Static verification on revision `748f260`, with observed README line-count, character, outline, positioning, docs policy, link, terminology, matrix, hygiene, secret-scan, and CLI help/docs results. |
+
 ### Planning and process records
 
 | Archived record | Original path | Provenance |
