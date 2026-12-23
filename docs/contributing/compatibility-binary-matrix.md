@@ -126,10 +126,13 @@ functions and state only (no traps, no shell-mode changes at source time):
 | `scripts/lib/compat/scenarios/rollback.sh` | Pre-upgrade backup rollback, current-state read-compatible rollback, and newer-registry refusal cases. |
 
 The extraction is behavior-preserving: CLI flags/help/exit codes, all 43 case
-IDs/order/outcomes, shared fixture lifetimes, lifecycle counts, and the version
-1 result schema (including the temporary `bead` case field) are unchanged.
-Scenario filtering and pair-dependent capability/version predicates, plus the
-schema version 2 migration, remain separate future work.
+IDs/order/outcomes, shared fixture lifetimes, and lifecycle counts are
+unchanged. The version 1 result schema now emits the behavior `caseGroup`
+additively alongside the temporary `bead` case field; the reader maps a
+historical bead to its deterministic caseGroup and validates consistency when
+both fields are present. Scenario filtering and pair-dependent
+capability/version predicates, plus the version 2 removal of `bead`, remain
+separate future work.
 
 Hermetic tests cover the seams at two depths without network, Docker, released
 binaries, or a Go toolchain:
@@ -396,6 +399,13 @@ Result JSON format `sandman-binary-compatibility-results` version `1`:
   `activeJobsAvailable` (and `activeJobsUnavailableReason` when false).
   These selection fields are additive; the format remains schema version `1`
   with the temporary `bead` case field until the version `2` migration.
+  Each case also carries an additive behavior `caseGroup` (one of the seven
+  case groups in
+  [compatibility-support-policy.md](compatibility-support-policy.md)) derived
+  deterministically from the historical case identifier. New documents emit
+  both `caseGroup` and `bead`; readers accept historical documents that only
+  have `bead` by applying the same mapping, and reject a `caseGroup` that
+  disagrees with `bead` or is outside the seven-name vocabulary.
 - `status`: `pass` when lifecycle verification succeeded and every case matched
   its expected outcome; otherwise `fail` (harness exits non-zero).
 - `lifecycle.assets[]`: per-release role, tag, asset, URLs, `cacheHit`,
@@ -410,10 +420,11 @@ Result JSON format `sandman-binary-compatibility-results` version `1`:
 - `lifecycle.isolation`: loopback host, mDNS disabled, process runner,
   retention disabled, state dirs under the work directory, loopback worker
   ports, and worker logs under the work directory.
-- `cases[]`: `id`, `bead`, `dimension`, `from`, `to`, `expectedOutcome`,
-  `outcome`, `matched`, optional `metrics` (non-negative integers, e.g.
-  `drainWaitMs`, `cancelMs`, `retryMs`, `registerMs`, `convergeMs`), `detail`,
-  and `steps[]` (`command`, `exitCode`, `stdout`, `stderr`, truncation flags).
+- `cases[]`: `id`, `caseGroup`, `bead` (historical compatibility field),
+  `dimension`, `from`, `to`, `expectedOutcome`, `outcome`, `matched`, optional
+  `metrics` (non-negative integers, e.g. `drainWaitMs`, `cancelMs`, `retryMs`,
+  `registerMs`, `convergeMs`), `detail`, and `steps[]` (`command`, `exitCode`,
+  `stdout`, `stderr`, truncation flags).
   Captured text is sanitized/capped at 4096 bytes per stream; full outputs are
   in the work directory when retained.
 - `summary`: counts of `total`, `pass`, `fail`, `unsupported`, `matched`, and
@@ -446,8 +457,9 @@ the last observed run against the pinned `v0.3.30`/`v0.3.31` assets on
 `linux-amd64` with Docker `alpine:latest` available. It records provenance,
 the pinned asset sha256 values, `activeJobImage`,
 `activeJobsAvailable: true`, the summary (43 cases: 33 pass, 8 expected-fail,
-2 unsupported, 0 mismatches), per-case outcomes, and single-host timing
-metrics (observations, not thresholds). Two unsupported cases are inherent to
+2 unsupported, 0 mismatches), per-case outcomes with additive `caseGroup`
+alongside the historical `bead`, and single-host timing metrics (observations,
+not thresholds). Two unsupported cases are inherent to
 this pair: `prev-cli-override-flags-unavailable` and
 `cur-cli-absent-capabilities-endpoint-prev-daemon`. Active-job cases are
 expected to execute (`pass`) in release evidence; if `activeJobsAvailable` is

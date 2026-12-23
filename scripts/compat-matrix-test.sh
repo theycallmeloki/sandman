@@ -1776,9 +1776,14 @@ expected = {
     "current-backup-prev-binary-verify-restore": "pass",
     "current-state-prev-binary-refuses-newer-registry": "fail",
 }
-beads = {
-    "sandman-xix", "sandman-ajr", "sandman-4nk", "sandman-ihj", "sandman-837",
-    "sandman-z0f", "sandman-1hh",
+case_groups = {
+    "sandman-xix": "previous-cli-current-daemon",
+    "sandman-ajr": "current-cli-previous-daemon",
+    "sandman-4nk": "previous-worker-current-daemon",
+    "sandman-ihj": "current-worker-previous-daemon",
+    "sandman-837": "mixed-fleet-rolling-upgrade",
+    "sandman-z0f": "previous-state-backup-current-daemon",
+    "sandman-1hh": "current-state-backup-previous-binary",
 }
 cases = r["cases"]
 assert len(cases) == len(expected), (len(cases), len(expected))
@@ -1790,7 +1795,8 @@ for c in cases:
     assert c["expectedOutcome"] == expected[c["id"]], c
     assert c["outcome"] == expected[c["id"]], c
     assert c["matched"] is True, c
-    assert c["bead"] in beads, c
+    assert c["bead"] in case_groups, c
+    assert c["caseGroup"] == case_groups[c["bead"]], c
     assert isinstance(c["steps"], list) and len(c["steps"]) >= 1, c
     assert c["detail"], c
     for s in c["steps"]:

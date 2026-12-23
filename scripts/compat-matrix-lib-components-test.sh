@@ -502,7 +502,7 @@ if [ "$mode" = "extended" ]; then
   ACTIVE_JOBS_REASON=""
   RESULTS_TARGET="$case_dir/out.json"
 
-  case_begin "edge" "bead-edge" "dim-edge" "from-edge" "to-edge" "pass" "edge desc"
+  case_begin "edge" "sandman-xix" "dim-edge" "from-edge" "to-edge" "pass" "edge desc"
   case_step bash -c 'printf "12345678"'
   case_step bash -c 'printf "123456789"'
   case_step bash -c 'printf "a\tb\001c\n"'
@@ -518,10 +518,10 @@ if [ "$mode" = "extended" ]; then
   case_metric ms 12
   case_finish "pass" "edge detail"
 
-  case_begin "unsupported-matched" "bead-uns" "dim-uns" "from-uns" "to-uns" "pass" "expected pass desc"
+  case_begin "unsupported-matched" "sandman-ajr" "dim-uns" "from-uns" "to-uns" "pass" "expected pass desc"
   case_finish "unsupported" "precondition missing" "true"
 
-  case_begin "forced-mismatch" "bead-mis" "dim-mis" "from-mis" "to-mis" "fail" "expected refusal desc"
+  case_begin "forced-mismatch" "sandman-4nk" "dim-mis" "from-mis" "to-mis" "fail" "expected refusal desc"
   case_finish "fail" "forced false" "false"
 
   [ "$CASE_COUNT" -eq 3 ]
@@ -563,6 +563,9 @@ cases = r["cases"]
 assert [c["id"] for c in cases] == ["edge", "unsupported-matched", "forced-mismatch"], cases
 edge = cases[0]
 assert edge["outcome"] == "pass" and edge["matched"] is True, edge
+assert edge["caseGroup"] == "previous-cli-current-daemon" and edge["bead"] == "sandman-xix", edge
+assert cases[1]["caseGroup"] == "current-cli-previous-daemon", cases[1]
+assert cases[2]["caseGroup"] == "previous-worker-current-daemon", cases[2]
 assert list(edge["metrics"].keys()) == ["zero", "dup", "ms"], edge["metrics"]
 assert edge["metrics"] == {"zero": 0, "dup": 5, "ms": 12}, edge["metrics"]
 steps = edge["steps"]
@@ -1058,7 +1061,7 @@ PY
   http)
     addr=$1
     server_dir=$2
-    case_begin "http-case" "bead-http" "dim-http" "from-http" "to-http" "pass" "http helper exercise"
+    case_begin "http-case" "sandman-xix" "dim-http" "from-http" "to-http" "pass" "http helper exercise"
     host_json=$(host_list_json "$addr")
     printf '%s' "$host_json" | grep -Fq '"name":"h1"' || die "host_list_json h1"
     host_registered "$addr" h1 || die "host_registered h1"
@@ -1191,7 +1194,7 @@ PY
     export SANDMAN_ADDR=1 SANDMAN_AUTH_USER=u SANDMAN_AUTH_PASSWORD=p \
       SANDMAN_AUTH_PASSWORD_FILE=f SANDMAN_WORKER_TOKEN=t SANDMAN_STATE=s \
       SANDMAN_UPDATE_PATH=up SANDMAN_UPDATE_REEXEC=1 KEEP_ME=yes
-    case_begin "cli-case" "bead-cli" "dim-cli" "from-cli" "to-cli" "pass" "cli step exercise"
+    case_begin "cli-case" "sandman-z0f" "dim-cli" "from-cli" "to-cli" "pass" "cli step exercise"
     run_cli_step "$cli" "127.0.0.1:43210" version --json "two words"
     [ "$STEP_RC" -eq 0 ] || die "run_cli_step rc"
     python3 - "$LAST_OUT" <<'PY'
