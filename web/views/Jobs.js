@@ -64,7 +64,7 @@ export default {
     <EvaAlert v-if="err" tone="critical" title="API error">{{ err }}</EvaAlert>
     <EvaSection title="Jobs">
       <template #actions>
-        <select class="filter select" v-model="pipeline">
+        <select class="filter select" v-model="pipeline" aria-label="pipeline filter">
           <option value="">all pipelines</option>
           <option v-for="p in pipelines" :key="p.name" :value="p.name">{{ p.name }}</option>
         </select>

@@ -9,7 +9,10 @@
 // local API, and loads the vendored Vue module and local webfonts with no
 // external network traffic. It seeds a deterministic fixture through the real
 // process-runner daemon and drives pipeline navigation plus dataset Browse,
-// Preview, and Compare-tab rendering in the browser.
+// Preview, and Compare-tab rendering in the browser. It also exercises a
+// deterministically failed job's read-only recovery summary/actions, explicit
+// revision comparison selection, guarded promotion preview/confirmation/apply,
+// and bounded keyboard-navigation plus core accessibility checks.
 //
 // Usage:
 //   node scripts/dashboard-browser-smoke.mjs [--bin PATH] [--chrome PATH]
@@ -71,7 +74,9 @@ function usage() {
 Starts an isolated loopback daemon and headless Chrome/Chromium, blocks all
 external requests, verifies the embedded dashboard initializes with local Vue
 and font assets, then navigates a seeded pipeline and dataset revision through
-Flow, pipeline/job detail, Browse, Preview, and the Compare tab.
+Flow, pipeline/job detail, Browse, Preview, and the Compare tab. It also drives
+a failed-job recovery view, explicit revision comparison, promotion
+confirmation/apply, and bounded keyboard and accessibility checks.
 
 Flags:
   --bin PATH        daemon binary (default $SANDMAN_BIN, else temporary go build)
@@ -235,6 +240,17 @@ export const BROWSER_FIXTURE = {
   outputFile: "result.txt",
   outputBase: "ALPHA-V1\n",
   outputHead: "BETA-V2\n",
+  recoveryRepo: "broken",
+  recoveryFile: "bad.txt",
+  recoveryFileContent: "bad\n",
+  recoveryPipelineName: "failing",
+  recoveryPipelineDescription: "browser fixture failing datum",
+  recoveryTransform: {
+    image: "alpine",
+    cmd: ["sh", "-c", "echo boom >&2; exit 3"],
+  },
+  recoveryOutputBranch: "failed",
+  promotionDestinationRef: "production",
 };
 
 function httpRequest(port, method, requestPath, body = null, contentType = "", timeoutMs = 5000) {
@@ -304,6 +320,99 @@ async function waitForFixtureJobs(port, deadline, expected, label) {
     await sleep(100);
   }
   throw new Error(`${label}: timed out waiting for ${expected} successful fixture job(s); last=${JSON.stringify(last)}`);
+}
+
+async function waitForFailedFixtureJob(port, deadline, label) {
+  const until = Math.min(deadline, Date.now() + 15000);
+  let last = null;
+  while (Date.now() < until) {
+    const jobs = await seedJSON(
+      port,
+      "GET",
+      `/api/v1/jobs?pipeline=${encodeURIComponent(BROWSER_FIXTURE.recoveryPipelineName)}&history=0`,
+      undefined,
+      2000,
+    );
+    if (!Array.isArray(jobs)) throw new Error(`${label}: jobs response was not an array: ${JSON.stringify(jobs).slice(0, 300)}`);
+    const failed = jobs.find((j) => j && j.state === "failure");
+    if (failed) {
+      const inspect = await seedJSON(port, "GET", `/api/v1/jobs/${encodeURIComponent(failed.id)}`, undefined, 2000);
+      if (!inspect || !inspect.recovery || inspect.recovery.schemaVersion !== 1) {
+        throw new Error(`${label}: failed job ${failed.id} has no schema v1 recovery summary: ${JSON.stringify(inspect && inspect.recovery).slice(0, 400)}`);
+      }
+      return { job: failed, inspect };
+    }
+    const terminalOther = jobs.find((j) => j && ["crashed", "killed"].includes(j.state));
+    if (terminalOther) {
+      throw new Error(`${label}: fixture job ${terminalOther.id} ended in state ${terminalOther.state}, want failure`);
+    }
+    last = jobs.map((j) => ({ id: j.id, state: j.state }));
+    await sleep(100);
+  }
+  throw new Error(`${label}: timed out waiting for failed fixture job; last=${JSON.stringify(last)}`);
+}
+
+async function seedRecoveryFixture(port, deadline) {
+  const f = BROWSER_FIXTURE;
+  await seedJSON(port, "POST", "/api/v1/repos", { name: f.recoveryRepo });
+  const base = await seedJSON(port, "POST", `/api/v1/repos/${encodeURIComponent(f.recoveryRepo)}/commits`, {
+    branch: "master",
+    description: "recovery fixture base",
+  });
+  if (!base || !base.id) throw new Error("recovery fixture base commit was not created");
+  await seedFile(port, base.id, f.recoveryFile, f.recoveryFileContent);
+  await seedJSON(port, "POST", `/api/v1/commits/${encodeURIComponent(base.id)}/finish`, {});
+  await seedJSON(port, "POST", "/api/v1/pipelines", {
+    name: f.recoveryPipelineName,
+    description: f.recoveryPipelineDescription,
+    transform: f.recoveryTransform,
+    input: { name: f.recoveryRepo, repo: f.recoveryRepo, branch: "master", glob: "/*" },
+    outputBranch: f.recoveryOutputBranch,
+  });
+  const { job, inspect } = await waitForFailedFixtureJob(port, deadline, "recovery fixture");
+  const rec = inspect.recovery;
+  if (rec.state !== "failure" || !rec.failure || rec.failure.category !== "datum_failure") {
+    throw new Error(`recovery fixture summary is not a datum failure: ${JSON.stringify(rec.failure)}`);
+  }
+  if (!rec.counts || rec.counts.failed < 1 || !rec.promotion || rec.promotion.status !== "blocked") {
+    throw new Error(`recovery fixture summary lacks failed counts/blocked promotion: ${JSON.stringify({ counts: rec.counts, promotion: rec.promotion }).slice(0, 500)}`);
+  }
+  if (!Array.isArray(rec.suggestedActions) || rec.suggestedActions.length === 0) {
+    throw new Error("recovery fixture summary has no suggestedActions");
+  }
+  return { baseCommit: base, job, inspect, recovery: rec };
+}
+
+async function seedPromotionFixture(port, fixture) {
+  const f = BROWSER_FIXTURE;
+  const destination = `${f.datasetRepo}@${f.promotionDestinationRef}`;
+  await seedJSON(
+    port,
+    "POST",
+    `/api/v1/repos/${encodeURIComponent(f.datasetRepo)}/branches/${encodeURIComponent(f.promotionDestinationRef)}`,
+    { head: fixture.baseDatasetCommit },
+  );
+  // The Promote tab pins the source to the resolved commit (repo@commit),
+  // so request the plan with the same source pin the browser will submit.
+  const plan = await seedJSON(port, "POST", "/api/v1/promotions/plan", {
+    action: "promote",
+    source: `${f.datasetRepo}@${fixture.datasetHead}`,
+    destination,
+    validationPolicy: "require",
+  });
+  if (!plan || plan.applyable !== true || plan.noChanges === true) {
+    throw new Error(`promotion fixture plan is not applyable: ${JSON.stringify(plan && { applyable: plan.applyable, noChanges: plan.noChanges, blocking: plan.blocking }).slice(0, 500)}`);
+  }
+  if (plan.expectedDestinationHead !== fixture.baseDatasetCommit || plan.resultRevision !== fixture.datasetHead) {
+    throw new Error(
+      `promotion fixture plan moved unexpected revisions: expectedHead=${plan.expectedDestinationHead} ` +
+        `result=${plan.resultRevision} want ${fixture.baseDatasetCommit}->${fixture.datasetHead}`,
+    );
+  }
+  if (!plan.source || plan.source.commit !== fixture.datasetHead) {
+    throw new Error(`promotion fixture plan source commit = ${plan.source && plan.source.commit}, want ${fixture.datasetHead}`);
+  }
+  return { destination, plan };
 }
 
 async function seedDashboardFixture(port, deadline) {
@@ -549,6 +658,261 @@ async function clickSelector(cdp, sessionId, selector, label) {
   if (!clicked) throw new Error(`${label}: missing click target ${selector}`);
 }
 
+async function runStep(name, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    const message = err && err.message ? err.message : String(err);
+    const wrapped = new Error(`[${name}] ${message}`);
+    wrapped.cause = err;
+    throw wrapped;
+  }
+}
+
+async function fillInput(cdp, sessionId, selector, value, label) {
+  const focused = await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { ok: false, reason: "missing" };
+      el.focus();
+      if (typeof el.select === "function") el.select();
+      else if (typeof el.setSelectionRange === "function") el.setSelectionRange(0, String(el.value || "").length);
+      return { ok: document.activeElement === el, tag: el.tagName, value: el.value };
+    })()`,
+  );
+  if (!focused || !focused.ok) {
+    throw new Error(`${label}: could not focus input ${selector}: ${JSON.stringify(focused)}`);
+  }
+  await cdp.send("Input.insertText", { text: String(value) }, sessionId);
+  await sleep(20);
+  const current = await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      return el ? { value: el.value, active: document.activeElement === el } : null;
+    })()`,
+  );
+  if (!current || current.value !== String(value)) {
+    throw new Error(
+      `${label}: input ${selector} value = ${JSON.stringify(current && current.value)}, want ${JSON.stringify(String(value))}`,
+    );
+  }
+}
+
+async function clickButtonText(cdp, sessionId, text, label, scopeSelector = "main") {
+  const clicked = await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const norm = (s) => String(s || "").replace(/\\s+/g, " ").trim();
+      const scope = document.querySelector(${JSON.stringify(scopeSelector)}) || document;
+      const buttons = Array.from(scope.querySelectorAll("button"));
+      const el = buttons.find((b) => norm(b.textContent) === ${JSON.stringify(text)});
+      if (!el) return { ok: false, reason: "missing", buttons: buttons.map((b) => norm(b.textContent)).slice(0, 20) };
+      if (el.disabled) return { ok: false, reason: "disabled", text: norm(el.textContent) };
+      el.click();
+      return { ok: true, text: norm(el.textContent) };
+    })()`,
+  );
+  if (!clicked || !clicked.ok) {
+    throw new Error(`${label}: could not click button ${JSON.stringify(text)}: ${JSON.stringify(clicked)}`);
+  }
+  return clicked;
+}
+
+const KEY_CODES = {
+  Tab: { code: "Tab", vk: 9 },
+  Enter: { code: "Enter", vk: 13 },
+  Escape: { code: "Escape", vk: 27 },
+  ArrowRight: { code: "ArrowRight", vk: 39 },
+  ArrowLeft: { code: "ArrowLeft", vk: 37 },
+  Home: { code: "Home", vk: 36 },
+  End: { code: "End", vk: 35 },
+  " ": { code: "Space", vk: 32 },
+};
+
+async function pressKey(cdp, sessionId, key) {
+  const info = KEY_CODES[key];
+  if (!info) throw new Error(`unsupported key ${JSON.stringify(key)}`);
+  const params = {
+    key,
+    code: info.code,
+    windowsVirtualKeyCode: info.vk,
+    nativeVirtualKeyCode: info.vk,
+  };
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...params }, sessionId);
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...params }, sessionId);
+}
+
+const FOCUS_PROBE = `(() => {
+  const el = document.activeElement;
+  if (!el || el === document.body || el === document.documentElement) {
+    return { tag: "BODY", text: "", href: "", name: "", tabindex: null, focused: false };
+  }
+  const norm = (s) => String(s || "").replace(/\\s+/g, " ").trim();
+  const text = norm(el.innerText || el.textContent);
+  const style = getComputedStyle(el);
+  return {
+    tag: el.tagName,
+    text,
+    href: el.getAttribute("href") || "",
+    role: el.getAttribute("role") || "",
+    euValue: el.dataset ? (el.dataset.euValue || "") : "",
+    selected: el.getAttribute("aria-selected") || "",
+    ariaLabel: el.getAttribute("aria-label") || "",
+    tabindex: el.getAttribute("tabindex"),
+    focused: true,
+    outlineStyle: style.outlineStyle,
+    outlineWidth: style.outlineWidth,
+    boxShadow: style.boxShadow,
+  };
+})()`;
+
+function hasVisibleFocusRing(focus) {
+  if (!focus || !focus.focused) return false;
+  const outline = !(focus.outlineStyle === "none" || parseFloat(focus.outlineWidth) === 0);
+  const shadow = focus.boxShadow && focus.boxShadow !== "none";
+  return Boolean(outline || shadow);
+}
+
+async function assertViewAccessibility(cdp, sessionId, label) {
+  const result = await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const issues = [];
+      const add = (msg) => { if (issues.length < 40) issues.push(msg); };
+      const norm = (s) => String(s || "").replace(/\\s+/g, " ").trim();
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        const st = getComputedStyle(el);
+        return st.display !== "none" && st.visibility !== "hidden";
+      };
+      const textOf = (el) => norm(el.innerText || el.textContent);
+      const nameOf = (el) => {
+        const aria = norm(el.getAttribute("aria-label"));
+        if (aria) return aria;
+        const labelledby = norm(el.getAttribute("aria-labelledby"));
+        if (labelledby) {
+          const t = labelledby.split(/\\s+/).map((id) => {
+            const n = document.getElementById(id);
+            return n ? textOf(n) : "";
+          }).join(" ");
+          if (norm(t)) return norm(t);
+        }
+        if (el.labels && el.labels.length) {
+          const t = Array.from(el.labels).map((l) => textOf(l)).join(" ");
+          if (norm(t)) return norm(t);
+        }
+        const title = norm(el.getAttribute("title"));
+        if (title) return title;
+        const alt = norm(el.getAttribute("alt"));
+        if (alt) return alt;
+        const txt = textOf(el);
+        if (txt) return txt;
+        return "";
+      };
+
+      if (!norm(document.documentElement.getAttribute("lang"))) add("html lang missing");
+      if (!norm(document.title)) add("document title missing");
+      const mains = document.querySelectorAll("main");
+      if (mains.length !== 1) add("expected exactly 1 main landmark, got " + mains.length);
+      const nav = document.querySelector("header.top nav.tabs");
+      if (!nav) add("primary header nav missing");
+      if (nav && nav.querySelectorAll("a").length === 0) add("primary header nav has no links");
+      const h1s = document.querySelectorAll("h1");
+      if (h1s.length !== 1) add("expected exactly 1 h1, got " + h1s.length);
+      const main = mains[0];
+      if (main && !main.querySelector("h1, h2, h3")) add("main has no heading");
+
+      const ids = new Map();
+      for (const el of document.querySelectorAll("[id]")) {
+        if (!el.id) continue;
+        if (ids.has(el.id)) add("duplicate id " + el.id);
+        ids.set(el.id, true);
+      }
+      for (const el of document.querySelectorAll("[tabindex]")) {
+        const ti = Number(el.getAttribute("tabindex"));
+        if (Number.isFinite(ti) && ti > 0) add("positive tabindex on " + el.tagName + " (" + ti + ")");
+      }
+
+      let controls = 0;
+      for (const el of document.querySelectorAll("button, a[href], input, select, textarea")) {
+        if (!visible(el) || el.closest('[aria-hidden="true"]')) continue;
+        controls++;
+        if (!nameOf(el)) {
+          const cls = el.className && typeof el.className === "string" ? "." + el.className.split(/\\s+/)[0] : "";
+          add("control lacks accessible name: " + el.tagName.toLowerCase() + cls + (el.getAttribute("type") ? "[type=" + el.getAttribute("type") + "]" : ""));
+        }
+      }
+
+      let images = 0;
+      for (const img of document.querySelectorAll("img")) {
+        images++;
+        if (!img.hasAttribute("alt")) add("image lacks alt attribute: " + (img.getAttribute("src") || "(no src)"));
+      }
+
+      let tables = 0;
+      for (const table of document.querySelectorAll("table")) {
+        tables++;
+        const caption = norm(table.querySelector("caption") ? textOf(table.querySelector("caption")) : "");
+        const tableName = norm(table.getAttribute("aria-label")) || norm(table.getAttribute("aria-labelledby")) || caption;
+        const headers = Array.from(table.querySelectorAll("th"));
+        const scoped = headers.length > 0 && headers.every((th) => (th.getAttribute("scope") || "") !== "");
+        if (!tableName && !scoped) add("table lacks accessible name or scoped headers");
+      }
+
+      let tabsCount = 0;
+      for (const list of document.querySelectorAll('[role="tablist"]')) {
+        if (!nameOf(list)) add("tablist lacks accessible name");
+        const tabs = Array.from(list.querySelectorAll('[role="tab"]'));
+        if (!tabs.length) add("tablist has no role=tab controls");
+        tabsCount += tabs.length;
+        for (const tab of tabs) {
+          const selected = tab.getAttribute("aria-selected");
+          if (selected !== "true" && selected !== "false") add("tab missing aria-selected true/false");
+          const ti = tab.getAttribute("tabindex");
+          if (selected === "true" && ti !== "0") add("selected tab is not in the tab order (tabindex=" + ti + ")");
+          if (selected === "false" && ti !== "-1") add("unselected tab must have tabindex=-1 (got " + ti + ")");
+          const controlsId = tab.getAttribute("aria-controls");
+          if (controlsId && !document.getElementById(controlsId)) add("tab aria-controls target missing: " + controlsId);
+        }
+      }
+      for (const panel of document.querySelectorAll('[role="tabpanel"]')) {
+        const lb = panel.getAttribute("aria-labelledby");
+        if (!lb || !document.getElementById(lb)) add("tabpanel lacks valid aria-labelledby");
+      }
+
+      for (const el of document.querySelectorAll('[role="alert"], [role="status"]')) {
+        if (!el.hasAttribute("aria-live")) add((el.getAttribute("role") || "status") + " region missing aria-live");
+      }
+      for (const el of document.querySelectorAll('[role="progressbar"], [role="meter"]')) {
+        if (!nameOf(el)) add((el.getAttribute("role") || "meter") + " lacks accessible name");
+      }
+      for (const form of document.querySelectorAll("form")) {
+        const explicit = norm(form.getAttribute("aria-label")) || norm(form.getAttribute("aria-labelledby")) || norm(form.getAttribute("title"));
+        if (!explicit) add("form lacks explicit accessible name");
+      }
+      for (const a of document.querySelectorAll('a[target="_blank"]')) {
+        if (!/\\bnoopener\\b/.test(a.getAttribute("rel") || "")) add("target=_blank link lacks rel=noopener");
+      }
+
+      return { issues, controls, images, tables, tabs: tabsCount, href: location.hash };
+    })()`,
+  );
+  if (!result || !Array.isArray(result.issues)) {
+    throw new Error(`accessibility check (${label}): evaluation returned unexpected result`);
+  }
+  if (result.issues.length) {
+    throw new Error(`accessibility check (${label}) found ${result.issues.length} issue(s): ${result.issues.join("; ")}`);
+  }
+  return { label, controls: result.controls, images: result.images, tables: result.tables, tabs: result.tabs };
+}
+
 // exerciseDashboardFlow seeds a deterministic local fixture through the real
 // daemon API, then walks the browser through pipeline navigation and dataset
 // revision inspection: Flow -> pipeline detail -> job detail -> pipeline
@@ -558,6 +922,7 @@ async function clickSelector(cdp, sessionId, selector, label) {
 async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
   const f = BROWSER_FIXTURE;
   const fixture = await seedDashboardFixture(port, deadline);
+  const a11y = [];
   const pipelineHref = `#/pipelines/${encodeURIComponent(f.pipelineName)}`;
   const pipelineLinkSelector = `a[href="${pipelineHref}"]`;
   const datasetBrowseHref = `#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/browse`;
@@ -595,6 +960,7 @@ async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
   assertIncludes(flow.cardText, f.pipelineInput.repo, "Flow pipeline card input");
   assertIncludes(flow.cardText, `${fixture.successCount} success`, "Flow pipeline card job state");
   assertIncludes(flow.mainText, f.pipelineDescription, "Flow pipeline description");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "Flow view"));
 
   await clickSelector(cdp, sessionId, pipelineLinkSelector, "Flow pipeline link");
   const pipelineDetail = await waitFor(
@@ -623,6 +989,7 @@ async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
   assertIncludes(pipelineDetail.text, f.pipelineTransform.cmd[2], "pipeline detail command");
   assertIncludes(pipelineDetail.text, f.pipelineInput.repo, "pipeline detail input");
   assertIncludes(pipelineDetail.text, "success", "pipeline detail job state");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "pipeline detail view"));
 
   await clickSelector(cdp, sessionId, `main a[href="${jobHref}"]`, "pipeline job link");
   const jobDetail = await waitFor(
@@ -650,6 +1017,7 @@ async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
   );
   assertIncludes(jobDetail.text, "success", "job detail state");
   assertIncludes(jobDetail.text, browserShortID(fixture.headJob.outputCommit), "job detail output commit");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "job detail view"));
 
   await clickSelector(cdp, sessionId, `main .breadcrumb a[href="${pipelineHref}"]`, "job breadcrumb pipeline link");
   await waitFor(
@@ -695,6 +1063,7 @@ async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
   );
   assertIncludes(browse.text, fixture.datasetHead, "dataset overview commit");
   assertIncludes(browse.text, f.outputFile, "dataset browse file row");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Browse tab"));
 
   await clickSelector(cdp, sessionId, 'main a[href*="/preview?"]', "dataset file preview link");
   const preview = await waitFor(
@@ -722,6 +1091,7 @@ async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
     "dataset Preview tab file content",
   );
   assertIncludes(preview.logText, f.outputHead.trim(), "dataset preview text");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Preview tab"));
 
   await clickSelector(cdp, sessionId, '[role="tab"][data-eu-value="compare"]', "dataset Compare tab");
 
@@ -857,8 +1227,629 @@ async function exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL) {
   if (!compare.changedFiles) throw new Error("Compare tab missing changed files card");
   assertIncludes(compare.changedFiles, f.outputFile, "Compare changed files path");
   assertIncludes(compare.changedFiles, "modified", "Compare changed files status");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Compare tab"));
 
-  return { fixture, flow, pipelineDetail, jobDetail, browse, preview, compare };
+  return { fixture, flow, pipelineDetail, jobDetail, browse, preview, compare, a11y };
+}
+
+// exerciseRevisionComparisonFlow re-selects the comparison revisions through
+// the Compare form (from/to inputs) and waits for the daemon response carrying
+// the explicit base ref before asserting the rendered review again.
+async function exerciseRevisionComparisonFlow(cdp, sessionId, deadline, baseURL, fixture, state) {
+  const f = BROWSER_FIXTURE;
+  const a11y = [];
+  const base = fixture.baseDatasetCommit;
+  const head = fixture.datasetHead;
+  const compareURL =
+    baseURL + `/#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/compare`;
+  const nav = await cdp.send("Page.navigate", { url: compareURL }, sessionId);
+  if (nav.errorText) throw new Error(`compare reload failed: ${nav.errorText}`);
+
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const titles = Array.from(document.querySelectorAll("main .eu-card__title")).map((el) => el.innerText.replace(/\\s+/g, " ").trim().toLowerCase());
+          const form = document.querySelector('form[aria-label="compare revisions"]');
+          return {
+            ready: location.hash === ${JSON.stringify(`#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/compare`)} &&
+              Boolean(form) && titles.includes("revision review"),
+            titles,
+            form: Boolean(form),
+          };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "compare view before explicit revision selection",
+  );
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Compare tab (explicit selection start)"));
+
+  await fillInput(
+    cdp,
+    sessionId,
+    'form[aria-label="compare revisions"] input[aria-label="from revision"]',
+    base,
+    "compare from revision",
+  );
+  await fillInput(
+    cdp,
+    sessionId,
+    'form[aria-label="compare revisions"] input[aria-label="to revision"]',
+    head,
+    "compare to revision",
+  );
+  await clickSelector(
+    cdp,
+    sessionId,
+    'form[aria-label="compare revisions"] button[type="submit"]',
+    "compare revisions submit",
+  );
+
+  await waitFor(
+    async () => {
+      const responses = Array.from(state.responses.values());
+      const found = responses.some((r) => {
+        if (pathnameOf(r.url) !== "/api/v1/datasets/compare" || r.status !== 200) return false;
+        try {
+          const u = new URL(r.url);
+          return (
+            u.searchParams.get("repo") === f.datasetRepo &&
+            u.searchParams.get("ref") === head &&
+            u.searchParams.get("base") === base
+          );
+        } catch {
+          return false;
+        }
+      });
+      return { ready: found, value: found };
+    },
+    deadline,
+    "compare response for selected from/to revisions",
+  );
+
+  const expectedSections = [
+    "revision review",
+    "changes",
+    "provenance / inputs",
+    "pipeline identity",
+    "schema",
+    "quality",
+    "cost",
+    "promotion eligibility",
+    "downstream impact",
+  ];
+  const selected = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const cards = Array.from(document.querySelectorAll("main .eu-card")).map((el) => ({
+            title: (el.querySelector(".eu-card__title")?.innerText || "").replace(/\\s+/g, " ").trim().toLowerCase(),
+            text: (el.innerText || "").replace(/\\s+/g, " ").trim(),
+          }));
+          const titles = cards.map((c) => c.title);
+          const start = titles.indexOf("revision review");
+          const want = ${JSON.stringify(expectedSections)};
+          const found = start >= 0 ? titles.slice(start, start + want.length) : [];
+          const hash = location.hash;
+          const queryOK = hash.includes("from=" + ${JSON.stringify(base)}) && hash.includes("to=" + ${JSON.stringify(head)});
+          const review = cards.find((c) => c.title === "revision review");
+          const changed = cards.find((c) => c.title === "changed files");
+          const ready = queryOK && start >= 0 && JSON.stringify(found) === JSON.stringify(want);
+          return { ready, hash, titles, review: review ? review.text : "", changedFiles: changed ? changed.text.slice(0, 500) : "" };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "explicit revision comparison review",
+  );
+  assertIncludes(selected.hash, `from=${base}`, "explicit comparison from query");
+  assertIncludes(selected.hash, `to=${head}`, "explicit comparison to query");
+  assertIncludes(selected.review, browserShortHash(base), "explicit comparison base commit");
+  assertIncludes(selected.review, browserShortHash(head), "explicit comparison head commit");
+  assertIncludes(selected.changedFiles, f.outputFile, "explicit comparison changed file");
+  assertIncludes(selected.changedFiles, "modified", "explicit comparison changed status");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Compare tab (explicit revisions)"));
+  return { base, head, hash: selected.hash, a11y };
+}
+
+// exerciseRecoveryFlow seeds a deterministic datum-failure job, opens its job
+// detail page in the browser, and asserts the read-only recovery summary and
+// advisory suggested actions against the daemon's own recovery document.
+async function exerciseRecoveryFlow(cdp, sessionId, deadline, port, baseURL) {
+  const f = BROWSER_FIXTURE;
+  const a11y = [];
+  const fixture = await seedRecoveryFixture(port, deadline);
+  const rec = fixture.recovery;
+  const jobHref = `#/pipelines/${encodeURIComponent(f.recoveryPipelineName)}/jobs/${encodeURIComponent(fixture.job.id)}`;
+  const nav = await cdp.send("Page.navigate", { url: baseURL + "/" + jobHref }, sessionId);
+  if (nav.errorText) throw new Error(`recovery job navigation failed: ${nav.errorText}`);
+
+  const recovery = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const sections = Array.from(document.querySelectorAll("main .eu-section"));
+          const section = sections.find((s) => {
+            const title = s.querySelector(".eu-section__title");
+            return title && title.innerText.replace(/\\s+/g, " ").trim().toLowerCase() === "recovery";
+          });
+          if (!section) return { ready: false, hash: location.hash };
+          const text = (section.innerText || "").replace(/\\s+/g, " ").trim();
+          const items = Array.from(section.querySelectorAll(".recovery-actions li")).map((li) => (li.textContent || "").replace(/\\s+/g, " ").trim());
+          const buttons = section.querySelectorAll("button").length;
+          const interactive = section.querySelectorAll(".recovery-actions button, .recovery-actions a[href], .recovery-actions input, .recovery-actions [role='button']").length;
+          const ready = location.hash === ${JSON.stringify(jobHref)} && text.toLowerCase().includes("suggested actions");
+          return { ready, hash: location.hash, text, items, buttons, interactive };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "failed job recovery summary",
+  );
+
+  assertIncludes(recovery.text, rec.failure.category, "recovery failure category");
+  assertIncludes(recovery.text, rec.failure.reason, "recovery failure reason");
+  assertIncludes(recovery.text, `source ${rec.failure.categorySource}`, "recovery category source");
+  assertIncludes(
+    recovery.text,
+    `total ${rec.counts.total} · processed ${rec.counts.processed} · recovered ${rec.counts.recovered} · failed ${rec.counts.failed} · skipped ${rec.counts.skipped} · remaining ${rec.counts.remaining}`,
+    "recovery counts",
+  );
+  assertIncludes(recovery.text, rec.output.state, "recovery output state");
+  if (rec.output.commit) assertIncludes(recovery.text, rec.output.commit, "recovery output commit");
+  if (rec.output.lifecycle) assertIncludes(recovery.text, `lifecycle ${rec.output.lifecycle}`, "recovery output lifecycle");
+  if (rec.output.publication) assertIncludes(recovery.text, `publication ${rec.output.publication}`, "recovery output publication");
+  assertIncludes(recovery.text, rec.promotion.status, "recovery promotion status");
+  assertIncludes(recovery.text, `classification ${rec.promotion.classification}`, "recovery promotion classification");
+  assertIncludes(recovery.text, `production eligible ${rec.promotion.productionEligible}`, "recovery production eligibility");
+  assertIncludes(recovery.text, `policy ${rec.promotion.policy}`, "recovery promotion policy");
+  assertIncludes(recovery.text, `destination evaluated ${rec.promotion.destinationEvaluated}`, "recovery destination evaluated");
+  assertIncludes(recovery.text, `successful datums ${rec.preserved.successfulDatums}`, "recovery preserved datums");
+  assertIncludes(recovery.text, `datum results ${rec.preserved.datumResults}`, "recovery datum results");
+  assertIncludes(recovery.text, `logs ${rec.preserved.logsAvailable ? "available" : "unavailable"}`, "recovery logs availability");
+  if (rec.preserved.manifestId) assertIncludes(recovery.text, rec.preserved.manifestId, "recovery manifest id");
+  for (const reason of rec.promotion.reasons || []) {
+    assertIncludes(recovery.text, reason.code, "recovery promotion reason code");
+    if (reason.message) assertIncludes(recovery.text, reason.message, "recovery promotion reason message");
+  }
+  for (const warning of rec.promotion.warnings || []) {
+    assertIncludes(recovery.text, warning.code, "recovery warning code");
+    if (warning.message) assertIncludes(recovery.text, warning.message, "recovery warning message");
+  }
+  assertIncludes(recovery.text, "advisory; this page never executes them", "recovery advisory notice");
+  if (recovery.items.length !== rec.suggestedActions.length) {
+    throw new Error(`recovery suggested action items = ${recovery.items.length}, want ${rec.suggestedActions.length}: ${JSON.stringify(recovery.items)}`);
+  }
+  for (let i = 0; i < rec.suggestedActions.length; i++) {
+    const action = rec.suggestedActions[i];
+    const item = recovery.items[i] || "";
+    assertIncludes(item, action.label, `recovery action ${i} label`);
+    assertIncludes(item, action.command, `recovery action ${i} command`);
+    if (action.safetyNote) assertIncludes(item, action.safetyNote, `recovery action ${i} safety note`);
+  }
+  if (recovery.buttons !== 0 || recovery.interactive !== 0) {
+    throw new Error(`recovery section must be read-only, found buttons=${recovery.buttons} interactive action children=${recovery.interactive}`);
+  }
+
+  // Rendering the recovery view must not execute any suggested action.
+  await sleep(150);
+  const jobs = await seedJSON(
+    port,
+    "GET",
+    `/api/v1/jobs?pipeline=${encodeURIComponent(f.recoveryPipelineName)}&history=0`,
+    undefined,
+    2000,
+  );
+  const forPipeline = Array.isArray(jobs) ? jobs : [];
+  if (forPipeline.length !== 1 || forPipeline[0].id !== fixture.job.id || forPipeline[0].state !== "failure") {
+    throw new Error(`recovery view changed failed job state: ${JSON.stringify(forPipeline.map((j) => ({ id: j.id, state: j.state })).slice(0, 10))}`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "failed job recovery view"));
+  return { fixture, recovery, a11y };
+}
+
+// exercisePromotionFlow drives the guarded Promote tab through preview,
+// confirmation cancel, and confirmed apply against the local daemon fixture.
+async function exercisePromotionFlow(cdp, sessionId, deadline, port, baseURL, fixture) {
+  const f = BROWSER_FIXTURE;
+  const a11y = [];
+  const { destination, plan } = await seedPromotionFixture(port, fixture);
+  const listPromotions = async () =>
+    seedJSON(
+      port,
+      "GET",
+      `/api/v1/promotions?destination=${encodeURIComponent(destination)}&limit=50`,
+      undefined,
+      2000,
+    );
+  const branchHead = async () => {
+    const branch = await seedJSON(
+      port,
+      "GET",
+      `/api/v1/repos/${encodeURIComponent(f.datasetRepo)}/branches/${encodeURIComponent(f.promotionDestinationRef)}`,
+      undefined,
+      2000,
+    );
+    return branch && branch.head;
+  };
+
+  const promoteHref = `#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/promote`;
+  const nav = await cdp.send("Page.navigate", { url: baseURL + "/" + promoteHref }, sessionId);
+  if (nav.errorText) throw new Error(`promote tab navigation failed: ${nav.errorText}`);
+
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const lower = text.toLowerCase();
+          const form = document.querySelector('form[aria-label="promote options"]');
+          const ready = location.hash === ${JSON.stringify(promoteHref)} &&
+            Boolean(form) && lower.includes("promote revision") && lower.includes(${JSON.stringify(fixture.datasetHead.toLowerCase())});
+          return { ready, hash: location.hash, text: text.slice(0, 700) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "promote tab ready",
+  );
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Promote tab"));
+
+  await fillInput(
+    cdp,
+    sessionId,
+    'form[aria-label="promote options"] input[aria-label="destination"]',
+    destination,
+    "promote destination",
+  );
+  await clickSelector(
+    cdp,
+    sessionId,
+    'form[aria-label="promote options"] button[type="submit"]',
+    "promote preview plan",
+  );
+
+  const planView = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const lower = text.toLowerCase();
+          const ready = lower.includes("review and apply") && lower.includes("plan applyable") &&
+            lower.includes(${JSON.stringify(plan.planHash.toLowerCase())}) &&
+            lower.includes(${JSON.stringify(plan.source.commit.toLowerCase())});
+          const alerts = Array.from(document.querySelectorAll("main .eu-alert")).map((a) => (a.innerText || "").replace(/\\s+/g, " ").trim()).slice(-4);
+          const formValues = {};
+          for (const el of document.querySelectorAll('form[aria-label="promote options"] input, form[aria-label="promote options"] select')) {
+            formValues[el.getAttribute("aria-label") || el.name || el.type] = el.type === "checkbox" ? el.checked : el.value;
+          }
+          return {
+            ready,
+            hash: location.hash,
+            alerts,
+            formValues,
+            text: text.slice(-2500),
+            tail: text.slice(-900),
+            applyDisabled: (() => {
+              const btn = Array.from(document.querySelectorAll("button")).find((b) => b.textContent.replace(/\\s+/g, " ").trim() === "Apply promotion…");
+              return btn ? btn.disabled : null;
+            })(),
+          };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "promotion plan review",
+  );
+  assertIncludes(planView.text, plan.source.repo + "@" + plan.source.ref, "promotion plan source ref");
+  assertIncludes(planView.text, plan.source.commit, "promotion plan source commit");
+  assertIncludes(planView.text, plan.destination.ref, "promotion plan destination ref");
+  assertIncludes(planView.text, plan.expectedDestinationHead, "promotion plan expected destination head");
+  assertIncludes(planView.text, plan.resultRevision, "promotion plan result revision");
+  assertIncludes(planView.text, plan.planHash, "promotion plan hash");
+  assertIncludes(planView.text, `total changes`, "promotion plan diff summary");
+  if (planView.applyDisabled !== false) throw new Error("promotion plan apply button is not enabled");
+  const beforeConfirm = await listPromotions();
+  if (Array.isArray(beforeConfirm.promotions) && beforeConfirm.promotions.length !== 0) {
+    throw new Error(`promotion preview unexpectedly created records: ${JSON.stringify(beforeConfirm.promotions)}`);
+  }
+
+  await clickButtonText(cdp, sessionId, "Apply promotion…", "open promotion confirmation");
+  const confirm = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const box = document.querySelector("main .ds-confirm");
+          const text = box ? box.innerText.replace(/\\s+/g, " ").trim() : "";
+          const lower = text.toLowerCase();
+          const ready = Boolean(box) && lower.includes("confirm promotion apply") &&
+            lower.includes(${JSON.stringify((plan.source.repo + "@" + plan.source.ref + " (" + plan.source.commit + ")").toLowerCase())}) &&
+            lower.includes(${JSON.stringify(("destination " + plan.destination.ref).toLowerCase())}) &&
+            lower.includes(${JSON.stringify(("expected head " + plan.expectedDestinationHead + " → result " + plan.resultRevision).toLowerCase())});
+          return { ready, text: text.slice(0, 900), confirmButton: Boolean(Array.from(document.querySelectorAll("button")).find((b) => b.textContent.replace(/\\s+/g, " ").trim() === "Confirm apply")) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "promotion confirmation gate",
+  );
+  assertIncludes(confirm.text, `expected head ${plan.expectedDestinationHead} → result ${plan.resultRevision}`, "confirmation head/revision");
+  assertIncludes(
+    confirm.text,
+    `diff: +${plan.diff.counts.added} ~${plan.diff.counts.modified} -${plan.diff.counts.deleted} (${plan.diff.totalChanges} changes)`,
+    "confirmation diff counts",
+  );
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "promotion confirmation gate"));
+
+  // Opening the confirmation must not mutate the destination.
+  const afterOpen = await listPromotions();
+  if (Array.isArray(afterOpen.promotions) && afterOpen.promotions.length !== 0) {
+    throw new Error(`opening promotion confirmation unexpectedly applied: ${JSON.stringify(afterOpen.promotions)}`);
+  }
+  if ((await branchHead()) !== fixture.baseDatasetCommit) {
+    throw new Error(`destination branch moved before confirmation: ${await branchHead()}`);
+  }
+
+  await clickButtonText(cdp, sessionId, "Cancel", "cancel promotion confirmation");
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const hasConfirm = Boolean(document.querySelector("main .ds-confirm"));
+          const applyButton = Array.from(document.querySelectorAll("button")).find((b) => b.textContent.replace(/\\s+/g, " ").trim() === "Apply promotion…");
+          return { ready: !hasConfirm && Boolean(applyButton), hasConfirm, applyButton: Boolean(applyButton) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "promotion confirmation cancel",
+  );
+  const afterCancel = await listPromotions();
+  if (Array.isArray(afterCancel.promotions) && afterCancel.promotions.length !== 0) {
+    throw new Error(`cancelled promotion confirmation still applied: ${JSON.stringify(afterCancel.promotions)}`);
+  }
+  if ((await branchHead()) !== fixture.baseDatasetCommit) {
+    throw new Error(`destination branch moved after cancel: ${await branchHead()}`);
+  }
+
+  await clickButtonText(cdp, sessionId, "Apply promotion…", "reopen promotion confirmation");
+  await waitFor(
+    async () => {
+      const value = await evaluate(cdp, sessionId, `Boolean(document.querySelector("main .ds-confirm"))`);
+      return { ready: Boolean(value), value };
+    },
+    deadline,
+    "promotion confirmation reopened",
+  );
+  await clickButtonText(cdp, sessionId, "Confirm apply", "confirm promotion apply");
+
+  const applied = await waitFor(
+    async () => {
+      const list = await listPromotions();
+      const records = list && Array.isArray(list.promotions) ? list.promotions : [];
+      const rec = records.find((r) => r && r.status === "completed");
+      if (!rec) return { ready: false, records: records.map((r) => ({ id: r.id, status: r.status })) };
+      return { ready: true, value: rec };
+    },
+    deadline,
+    "promotion apply completed record",
+    150,
+  );
+
+  const resultView = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const lower = text.toLowerCase();
+          const ready = lower.includes("promotion result") && lower.includes(${JSON.stringify(applied.id.toLowerCase())}) &&
+            lower.includes("completed") && lower.includes("applied true") && lower.includes("branch moved true") &&
+            !document.querySelector("main .ds-confirm");
+          return { ready, text: text.slice(-1800) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "promotion apply result view",
+  );
+  assertIncludes(resultView.text, applied.id, "promotion record id");
+  assertIncludes(resultView.text, "completed", "promotion status");
+  assertIncludes(resultView.text, "applied true", "promotion applied flag");
+  assertIncludes(resultView.text, "branch moved true", "promotion branch moved flag");
+  if ((await branchHead()) !== fixture.datasetHead) {
+    throw new Error(`production branch head = ${await branchHead()}, want ${fixture.datasetHead}`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "promotion result view"));
+  return { destination, plan, record: applied, a11y };
+}
+
+// exerciseKeyboardNavigationAndAccessibility checks bounded keyboard focus
+// travel through the header nav (including Enter activation), EvaTabs roving
+// arrow-key focus/selection, visible focus rings, and Jobs-view semantics.
+async function exerciseKeyboardNavigationAndAccessibility(cdp, sessionId, deadline, baseURL) {
+  const f = BROWSER_FIXTURE;
+  const a11y = [];
+  const flowURL = baseURL + "/#/flow";
+  // Navigate through about:blank so the keyboard sequence starts from a fresh
+  // document and the natural first tab stop instead of a prior focus point.
+  await cdp.send("Page.navigate", { url: "about:blank" }, sessionId);
+  const nav = await cdp.send("Page.navigate", { url: flowURL }, sessionId);
+  if (nav.errorText) throw new Error(`keyboard flow navigation failed: ${nav.errorText}`);
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const link = document.querySelector(${JSON.stringify(`a[href="#/pipelines/${encodeURIComponent(f.pipelineName)}"]`)});
+          return { ready: location.hash === "#/flow" && Boolean(link), hash: location.hash };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "flow view for keyboard navigation",
+  );
+  try {
+    await cdp.send("Page.bringToFront", {}, sessionId);
+  } catch {}
+  await evaluate(cdp, sessionId, `(() => { window.focus(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return true; })()`);
+
+  const MAX_TAB_STOPS = 10;
+  const stops = [];
+  let jobsStop = null;
+  for (let i = 0; i < MAX_TAB_STOPS; i++) {
+    await pressKey(cdp, sessionId, "Tab");
+    await sleep(25);
+    const focus = await evaluate(cdp, sessionId, FOCUS_PROBE);
+    stops.push(focus);
+    if (focus && focus.tag === "A" && focus.href === "#/jobs") {
+      jobsStop = focus;
+      break;
+    }
+  }
+  if (!jobsStop) {
+    throw new Error(`keyboard Tab did not reach Jobs nav link within ${MAX_TAB_STOPS} stops: ${JSON.stringify(stops.map((s) => ({ tag: s.tag, text: s.text, href: s.href })))}`);
+  }
+  const headerNames = stops.map((s) => (s.text || s.name || "").toLowerCase());
+  for (const expected of ["sandman console", "flow", "dag", "attention", "jobs"]) {
+    if (!headerNames.some((n) => n.includes(expected))) {
+      throw new Error(`keyboard Tab header sequence missing ${JSON.stringify(expected)}: ${JSON.stringify(headerNames)}`);
+    }
+  }
+  if (!hasVisibleFocusRing(jobsStop)) {
+    throw new Error(`focused Jobs nav link lacks a visible focus ring: ${JSON.stringify({ outlineStyle: jobsStop.outlineStyle, outlineWidth: jobsStop.outlineWidth, boxShadow: jobsStop.boxShadow })}`);
+  }
+
+  await pressKey(cdp, sessionId, "Enter");
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const select = main ? main.querySelector("select") : null;
+          const ready = location.hash === "#/jobs" && text.toLowerCase().includes("jobs") && Boolean(select);
+          return { ready, hash: location.hash, text: text.slice(0, 400) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "keyboard Enter navigation to Jobs view",
+  );
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "Jobs view after keyboard Enter"));
+
+  const compareHref = `#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/compare`;
+  const nav2 = await cdp.send("Page.navigate", { url: baseURL + "/" + compareHref }, sessionId);
+  if (nav2.errorText) throw new Error(`keyboard compare navigation failed: ${nav2.errorText}`);
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+          const cards = Array.from(document.querySelectorAll("main .eu-card__title")).map((el) => el.innerText.trim().toLowerCase());
+          const ready = location.hash === ${JSON.stringify(compareHref)} && Boolean(tab) && tab.dataset.euValue === "compare" && cards.includes("revision review");
+          return { ready, hash: location.hash, value: tab ? tab.dataset.euValue : "" };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "compare view for keyboard tab navigation",
+  );
+
+  const focusTab = await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+      if (!tab) return { ok: false, reason: "missing active tab" };
+      tab.focus();
+      return { ok: document.activeElement === tab, value: tab.dataset.euValue };
+    })()`,
+  );
+  if (!focusTab || !focusTab.ok) throw new Error(`could not focus active dataset tab: ${JSON.stringify(focusTab)}`);
+
+  await pressKey(cdp, sessionId, "ArrowRight");
+  const afterRight = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const focus = ${FOCUS_PROBE};
+          const selected = document.querySelector('[role="tab"][aria-selected="true"]');
+          const ready = location.hash.includes("/lineage") && focus.euValue === "lineage" &&
+            focus.selected === "true" && Boolean(selected) && selected.dataset.euValue === "lineage";
+          return { ready, hash: location.hash, focus };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "ArrowRight dataset tab selection/focus",
+  );
+  if (!hasVisibleFocusRing(afterRight.focus)) {
+    throw new Error(`keyboard-focused dataset tab lacks a visible focus ring: ${JSON.stringify({ outlineStyle: afterRight.focus.outlineStyle, outlineWidth: afterRight.focus.outlineWidth, boxShadow: afterRight.focus.boxShadow })}`);
+  }
+
+  await pressKey(cdp, sessionId, "ArrowLeft");
+  const afterLeft = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const focus = ${FOCUS_PROBE};
+          const selected = document.querySelector('[role="tab"][aria-selected="true"]');
+          const ready = location.hash === ${JSON.stringify(compareHref)} && focus.euValue === "compare" &&
+            focus.selected === "true" && Boolean(selected) && selected.dataset.euValue === "compare";
+          return { ready, hash: location.hash, focus };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "ArrowLeft dataset tab selection/focus",
+  );
+  if (!hasVisibleFocusRing(afterLeft.focus)) {
+    throw new Error(`keyboard-restored dataset tab lacks a visible focus ring: ${JSON.stringify({ outlineStyle: afterLeft.focus.outlineStyle, outlineWidth: afterLeft.focus.outlineWidth, boxShadow: afterLeft.focus.boxShadow })}`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Compare tab after keyboard tab navigation"));
+  return { tabStops: stops.length, tabs: ["compare", "lineage", "compare"], a11y };
 }
 
 async function runSmoke(opts) {
@@ -1075,7 +2066,26 @@ async function runSmoke(opts) {
 
     // Real-browser navigation over a deterministic local process-daemon
     // fixture: Flow -> pipeline -> job -> dataset Browse/Preview/Compare.
-    const flowResult = await exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL);
+    const flowResult = await runStep("dashboard flow", () => exerciseDashboardFlow(cdp, sessionId, deadline, port, baseURL));
+    const compareResult = await runStep("revision comparison", () =>
+      exerciseRevisionComparisonFlow(cdp, sessionId, deadline, baseURL, flowResult.fixture, state),
+    );
+    const recoveryResult = await runStep("failed-job recovery", () =>
+      exerciseRecoveryFlow(cdp, sessionId, deadline, port, baseURL),
+    );
+    const promotionResult = await runStep("promotion confirmation", () =>
+      exercisePromotionFlow(cdp, sessionId, deadline, port, baseURL, flowResult.fixture),
+    );
+    const keyboardResult = await runStep("keyboard navigation and accessibility", () =>
+      exerciseKeyboardNavigationAndAccessibility(cdp, sessionId, deadline, baseURL),
+    );
+    const a11yChecks = [
+      ...flowResult.a11y,
+      ...compareResult.a11y,
+      ...recoveryResult.a11y,
+      ...promotionResult.a11y,
+      ...keyboardResult.a11y,
+    ];
 
     const unexpectedBlocked = state.blocked.filter((b) => b.url !== probeURL);
     if (unexpectedBlocked.length) {
@@ -1139,6 +2149,25 @@ async function runSmoke(opts) {
         `job ${flowResult.fixture.headJob.id} -> dataset ${BROWSER_FIXTURE.datasetRepo}@${BROWSER_FIXTURE.datasetRef} ` +
         `(${flowResult.fixture.datasetHead}) Browse/Preview ${BROWSER_FIXTURE.outputFile} -> Compare ` +
         `${flowResult.compare.cards.length} cards (${elapsed} ms)`,
+    );
+    console.log(
+      `browser-smoke: PASS revision comparison: explicit ${compareResult.base} -> ${compareResult.head} ` +
+        `(${compareResult.hash}) rendered review + changed files (${elapsed} ms)`,
+    );
+    console.log(
+      `browser-smoke: PASS failed-job recovery: job ${recoveryResult.fixture.job.id} ` +
+        `category ${recoveryResult.fixture.recovery.failure.category} -> ` +
+        `${recoveryResult.fixture.recovery.suggestedActions.length} advisory action(s), read-only (${elapsed} ms)`,
+    );
+    console.log(
+      `browser-smoke: PASS promotion confirmation: plan ${promotionResult.plan.planHash.slice(0, 12)}… ` +
+        `to ${promotionResult.destination} canceled then confirmed -> record ${promotionResult.record.id} ` +
+        `(${promotionResult.record.status}) (${elapsed} ms)`,
+    );
+    console.log(
+      `browser-smoke: PASS keyboard/accessibility: ${keyboardResult.tabStops} bounded tab stop(s), ` +
+        `tabs ${keyboardResult.tabs.join(" -> ")}, ${a11yChecks.length} accessible view checks ` +
+        `(${a11yChecks.reduce((n, c) => n + c.controls, 0)} controls, ${a11yChecks.reduce((n, c) => n + c.tables, 0)} tables) (${elapsed} ms)`,
     );
   } catch (err) {
     console.error(`browser-smoke: ${err instanceof SmokeEnvironmentError ? "" : "FAIL "}${err.message}`);
