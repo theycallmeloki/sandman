@@ -204,5 +204,5 @@ The CLI mirrors the same surface (`sandman repo`, `commit`, `branch`,
 examples are in [workflows.md](../guides/workflows.md); shared JSON field
 conventions, schema versions, the error envelope, exit codes, streams, and
 secret redaction are in [json-contracts.md](json-contracts.md). See also
-[cli-discoverability.md](cli-discoverability.md) for the CLI audit and
+[command-guide.md](command-guide.md) for the command guide and
 [api contracts](../guides/workflows.md).

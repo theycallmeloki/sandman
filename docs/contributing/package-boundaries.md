@@ -276,5 +276,5 @@ package and its documented extension point rather than widening the seam:
 - [State ownership](../operations/state-ownership.md)
 - [Release qualification gates](release-qualification.md)
 - [Test environment and determinism](test-environment.md)
-- [Naming and engineering-archive policy](../naming-and-archive-policy.md)
+- [Documentation conventions](../documentation-conventions.md)
 - [Contributing guide](../../CONTRIBUTING.md)

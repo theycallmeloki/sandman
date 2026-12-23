@@ -246,7 +246,7 @@ lines.append("Dated audit, verification, recheck, acceptance, planning, benchmar
 lines.append("and manual-test records are frozen and non-authoritative in the")
 lines.append("[engineering archive](../audits/archive/README.md). See the archive index for")
 lines.append("original paths and provenance; current behavior is documented by the active pages")
-lines.append("above and by [documentation-history-policy.md](../contributing/documentation-history-policy.md).")
+lines.append("above and by [documentation-conventions.md](../documentation-conventions.md).")
 lines.append("")
 
 lines.append("## Regenerating this catalogue")

@@ -26,7 +26,7 @@ case_no=0
 TEST_ALLOWLIST="$tmp/terminology-allowlist.txt"
 cat > "$TEST_ALLOWLIST" <<'EOF'
 *	docs/audits/**	Archive and analysis evidence may quote historical terms.	maintainer	Permanent
-*	docs/naming-and-archive-policy.md	Policy defines the forbidden terminology examples.	maintainer	Permanent
+*	docs/documentation-conventions.md	Policy defines documentation naming examples.	maintainer	Permanent
 *	docs/operations/state-ownership.md	Generated document.	maintainer	Permanent
 *	testdata/history/report.md	Dated historical capture report.	maintainer	Permanent
 audit-round,bead-id,finding-label,milestone-code	docs/adr/*.md	ADR design records pending metadata cleanup.	maintainer	Remove when metadata is rewritten
@@ -112,7 +112,7 @@ EOF
 write_file "docs/audits/repository-terminology-inventory.md" <<'EOF'
 Inventory quotes fourth-audit, M11, sandman-9j9.3.9, and C1-C8 as evidence.
 EOF
-write_file "docs/naming-and-archive-policy.md" <<'EOF'
+write_file "docs/documentation-conventions.md" <<'EOF'
 Forbidden examples: second-audit, M1–M14, B1–B10, C1–C12, A1–A11, q9y, Batch B, Bead: `sandman-xix`.
 EOF
 write_file "docs/operations/state-ownership.md" <<'EOF'

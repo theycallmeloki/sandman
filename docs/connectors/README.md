@@ -333,7 +333,7 @@ Guide: [HTTP API polling connector](http-connector.md).
 All connector types use the same CLI and API surface; see the
 [CLI reference](../reference/cli-reference.md),
 [JSON output and scripting contracts](../reference/json-contracts.md), and the
-[CLI discoverability audit](../reference/cli-discoverability.md) (historical
+[Command guide](../reference/command-guide.md) (workflow
 audit; lists the connector command family and workflow links):
 
 ```sh
@@ -367,7 +367,7 @@ use the stable connector schemas in
   and the [cloud object-storage abstraction design note](cloud-connector-abstraction.md).
 - Contracts and CLI: [JSON contracts](../reference/json-contracts.md),
   [CLI reference](../reference/cli-reference.md), and
-  [CLI discoverability](../reference/cli-discoverability.md).
+  [Command guide](../reference/command-guide.md).
 - Qualification and evidence: [qualification registry](../qualification-registry.json),
   [generated qualification matrix](../contributing/qualification-matrix.md)
   ([JSON](../qualification-matrix.json)),

@@ -5,9 +5,9 @@ directory preserve point-in-time audit, verification, recheck, acceptance,
 planning, benchmark-investigation, and manual-test evidence. They are not
 current product, operator, or contributor documentation and must not be used as
 the authority for current behavior or procedures. The
-[archive boundary policy](../../naming-and-archive-policy.md#5-engineering-archive-boundary)
+[archive boundary policy](../../documentation-conventions.md#engineering-archive-boundary)
 defines what belongs here, and the
-[documentation history and archive policy](../../contributing/documentation-history-policy.md)
+[documentation policy](../../documentation-conventions.md)
 defines the current/history boundary this index supports.
 
 Archived records are frozen:
@@ -29,8 +29,8 @@ Archived records are frozen:
 ## Referencing archived history without reintroducing process dependencies
 
 These records are optional historical evidence only. Follow the
-[documentation history and archive policy](../../contributing/documentation-history-policy.md#4-link-archive-records-without-reintroducing-process-dependencies)
-and the [naming policy linking rules](../../naming-and-archive-policy.md#54-linking-rules):
+[documentation policy](../../documentation-conventions.md#linking-archive-records)
+and the [migration and compatibility rules](../../documentation-conventions.md#migration-renames-and-compatibility):
 
 - State the current guarantee, contract, or procedure in its active
   behavior-named document first. Link here only as clearly labeled historical
@@ -54,7 +54,8 @@ and the [naming policy linking rules](../../naming-and-archive-policy.md#54-link
 
 Archiving keeps only the historical remainder. Anything that still governs
 current behavior stays active under `docs/` and is listed in the
-[docs home](../../README.md):
+[docs home](../../README.md) and generated
+[documentation catalogue](../../reference/documentation-catalogue.md):
 
 - Current guarantees and contracts live in
   [`correctness-invariants.md`](../../architecture/correctness-invariants.md),
@@ -140,46 +141,6 @@ Normative or permanent regression maps remain active in the product docs:
 
 The permanent reproduction fixture map remains active in the product docs:
 [`promotion-quality-recovery-fixtures.md`](../../contributing/promotion-quality-recovery-fixtures.md).
-
-### Producer disposition lifecycle verification
-
-| Archived record | Original path | Provenance |
-| --- | --- | --- |
-| [Producer-deletion promotion invariant lifecycle verification, 2026-12-22](verification/producer-deletion-promotion-invariant-2026-12-22.md) | New dated record | Bounded in-process verification on revision `c5dfe62`, with observed command results for deletion, retention/GC, daemon restart, backup/restore, backfill, docs policy, broad Go packages excluding conformance, and secret scan. |
-
-### README verification
-
-| Archived record | Original path | Provenance |
-| --- | --- | --- |
-| [README positioning, structure, and length verification, 2026-12-23](verification/readme-positioning-structure-2026-12-23.md) | New dated record | Static verification on revision `748f260`, with observed README line-count, character, outline, positioning, docs policy, link, terminology, matrix, hygiene, secret-scan, and CLI help/docs results. |
-
-### Local-first quickstart onboarding verification
-
-| Archived record | Original path | Provenance |
-| --- | --- | --- |
-| [Local-first quickstart onboarding verification, 2026-12-23](verification/quickstart-local-first-onboarding-2026-12-23.md) | New dated record | End-to-end quickstart verification on revision `748f260` with a built CLI in fresh temporary directories: `init` -> `validate` -> `dev --once` timings and output, all six templates, JSON/clean/interactive watch behavior, Docker-unavailable preflight boundary, quickstart smoke, Go CLI tests, docs policy, and secret scan. |
-
-### Fifth-audit verification records (2026-12-23)
-
-| Archived record | Original path | Provenance |
-| --- | --- | --- |
-| [Capability support matrix verification, 2026-12-23](verification/capability-support-matrix-2026-12-23.md) | New dated record | Matrix coverage/link evidence for 50 capabilities, validator/tests, docs/link/terminology/lifecycle policy and targeted Go checks. |
-| [CLI help-surface parity verification, 2026-12-23](verification/cli-help-surface-parity-2026-12-23.md) | New dated record | Help parity/description/example audit, generated-command metadata fix, baseline regeneration and grep/broad-package evidence. |
-| [Correctness coverage and zero-selection guard verification, 2026-12-23](verification/correctness-coverage-zero-selection-guard-2026-12-23.md) | New dated record | Invariant/test mapping audit, selector inventory and zero-selection guard demonstrations with lifecycle/workflow/broad Go evidence. |
-| [Documentation navigation and link-check verification, 2026-12-23](verification/docs-navigation-link-check-2026-12-23.md) | New dated record | Reachability graph audit, link/anchor and matrix checks, CI/release wiring evidence and shared-navigation gaps. |
-| [Moving release compatibility and release-note verification, 2026-12-23](verification/moving-release-compatibility-and-release-notes-2026-12-23.md) | New dated record | Published v0.3.70-v0.3.73 reports/fixtures/bodies validation, live staging, release-note parity and offline harness results. |
-| [Reference examples verification, 2026-12-23](verification/reference-examples-2026-12-23.md) | New dated record | Two aggregate and individual example runs, deterministic summaries, intentional verifier failures, optional S3 profile and bounded environment prerequisites. |
-| [Revision comparison and recovery UX acceptance, 2026-12-23](verification/revision-comparison-recovery-ux-2026-12-23.md) | New dated record | Local process-backend API/client/CLI/dashboard acceptance, dashboard recovery view, docs accuracy fixes and test evidence. |
-| [Consolidation verification matrix, 2026-12-23](verification/consolidation-verification-matrix-2026-12-23.md) | New dated record | Full bounded matrix: broad Go, web/CLI, docs/links/terminology, qualification/matrix, inventory/guards, compatibility/notes, examples, release-check/hygiene, secret scan and unrun limitations. |
-| [Fifth-audit consolidation cycle closure, 2026-12-23](verification/fifth-audit-consolidation-closure-2026-12-23.md) | New dated record | Definition-of-done checklist, evidence map, final closure release input, bounded limitations and closure result. |
-| [Terminology and archive separation verification, 2026-12-23](verification/terminology-and-archive-separation-2026-12-23.md) | New dated record | Active-surface wording cleanup, allowlist review (24 rules), archive separation findings and docs-policy evidence. |
-
-### Planning and process records
-
-| Archived record | Original path | Provenance |
-| --- | --- | --- |
-| [README migration map, 2026-12-21](planning/readme-migration-map-2026-12-21.md) | `docs/readme-migration-map.md` | Superseded planning artifact for an earlier README restructure; the planned destination docs now exist. Retained as history only. |
-| [Producer-disposition implementation plan, 2026-12-21](planning/producer-disposition-implementation-plan-2026-12-21.md) | Former test-matrix section 12 and residual section 13 review questions of `docs/producer-disposition-design.md` | Historical test-matrix mapping, work-package coverage map, and residual design-review questions split out of the active design record. The durable design and resolved constraints remain in [`producer-disposition-design.md`](../../architecture/producer-disposition-design.md). |
 
 ### Benchmark optimization investigations
 

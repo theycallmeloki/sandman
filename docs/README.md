@@ -1,54 +1,83 @@
 # Sandman documentation
 
-Start with the journey that matches what you are trying to do. The root [README](../README.md) is the product overview, [CONTRIBUTING.md](../CONTRIBUTING.md) covers development and release work, and [SECURITY.md](../SECURITY.md) is the vulnerability-reporting entrypoint. Page `Status:` metadata follows [documentation-conventions.md](documentation-conventions.md).
+Start with the journey that matches what you are trying to do. The root
+[README](../README.md) is the product overview, [CONTRIBUTING.md](../CONTRIBUTING.md)
+covers development and release work, and [SECURITY.md](../SECURITY.md) is the
+vulnerability-reporting entrypoint. Page `Status:` metadata follows
+[documentation-conventions.md](documentation-conventions.md).
+
+**All pages:** the generated [documentation catalogue](reference/documentation-catalogue.md)
+indexes every active guide, reference, architecture record, ADR, and policy.
 
 ## Get started
 
-- **First run:** [Quickstart](getting-started/quickstart.md) · [Installation and fleet setup](getting-started/installation.md) · [Progression guide](getting-started/progression-guide.md) · [Local project workflows](getting-started/local-workflows.md)
-- **Runnable examples:** [Examples landing page](examples/README.md) · [Local document-intelligence](../examples/local-document-intelligence/README.md) ([spec](examples/local-document-intelligence-specification.md)) · [Data engineering](../examples/data-engineering/README.md) ([spec](examples/data-engineering-example-specification.md)) · [Distributed GPU inference](../examples/distributed-gpu-inference/README.md) ([spec](examples/distributed-gpu-example-specification.md)) · [Document processing and search (opt-in)](../examples/document-processing-search/README.md) · [PostgreSQL Docker workflow (opt-in)](../examples/postgres-docker-workflow/README.md) · [Hardware-backed GPU inference (opt-in)](../examples/hardware-gpu-inference/README.md)
+- [Quickstart](getting-started/quickstart.md) — first local pipeline from an empty directory.
+- [Installation and fleet setup](getting-started/installation.md) — binary install, daemon hosts, and workers.
+- [Local project workflows](getting-started/local-workflows.md) — `init`, `validate`, `plan`, `apply`, and `dev`.
+- [Runnable examples](examples/README.md) — reference projects and their specifications.
 
-## Learn
+## Understand
 
-- **Concepts:** [Product positioning](concepts/product-positioning.md) · [Workspace model](concepts/workspace-model.md) · [Sandman threat model](concepts/sandman-threat-model.md)
-- **Workflows:** [End-to-end workflows](guides/workflows.md) · [Observing](guides/observing.md) · [Failure recovery](guides/failure-recovery.md) · [Reproduce and replay](guides/reproduce-replay.md) · [Job comparison](guides/job-compare.md) · [Job artifacts CLI](guides/artifacts-cli.md) · [File-level provenance trace](guides/trace.md) · [Backfill](guides/backfill.md)
-- **Data and promotion:** [Dataset promotion](guides/promotion.md) · [Revision assessment](guides/revision-assessment.md) · [Revision comparison and promotion workflow](guides/revision-comparison-and-promotion.md) · [Cross-installation dataset replication](guides/dataset-replication.md) · [Document ingestion reference](guides/document-ingestion-reference.md) · [Document-intelligence production reference](guides/reference-document-intelligence.md) · [Python SDK](guides/sdk.md)
+- [Product positioning](concepts/product-positioning.md) — target users, guarantees, and trust boundary.
+- [Architecture overview](architecture/architecture.md) — control plane, workers, jobs, and state.
+- [Correctness invariants](architecture/correctness-invariants.md) — normative behavior contracts and limits.
+- [Compatibility and mixed-version interoperation](architecture/compatibility.md) — rolling-upgrade guarantees.
 
 ## Build
 
-- **Projects and pipelines:** [Declarative project definitions](guides/project-definition.md) · [Pipelines in depth](guides/pipelines.md) · [Context packs](guides/context-packs.md) · [Watch: filesystem ingestion](guides/watch.md)
-- **Datasets:** [Dataset exploration](guides/dataset-exploration.md) · [Dataset analysis](guides/dataset-analysis.md) · [Dataset contracts and drift](guides/dataset-contracts.md)
-- **Connectors:** [Source connector landing index](connectors/README.md) · [ADR 0008](adr/0008-source-connectors.md) · [S3](connectors/s3-connector.md) · [GCS and Azure Blob](connectors/cloud-object-storage-connectors.md) · [Parquet and Arrow](connectors/dataset-connector.md) · [HTTP polling](connectors/http-connector.md) · [Kafka/Redpanda](connectors/kafka-connector.md) · [PostgreSQL](connectors/postgres-connector.md) · [Hugging Face](connectors/huggingface-connector.md) · [Connector abstraction design note](connectors/cloud-connector-abstraction.md)
+- [Declarative project definitions](guides/project-definition.md) — `sandman.yaml` structure and validation.
+- [End-to-end workflows](guides/workflows.md) — pipelines, jobs, replay, and backfill paths.
+- [Dataset contracts and drift](guides/dataset-contracts.md) — contract fixtures and failure behavior.
+- [Source connectors](connectors/README.md) — connector landing index and per-source guides.
+
+## Investigate
+
+- [Observing runs](guides/observing.md) — status, logs, metrics, and health.
+- [Failure recovery](guides/failure-recovery.md) — diagnose and recover failed jobs and revisions.
+- [Revision comparison and promotion](guides/revision-comparison-and-promotion.md) — compare, assess, and promote revisions.
 
 ## Operate
 
-- **Day two:** [Operations](operations/operations.md) · [Recovery and operations runbook](operations/runbook-operations.md) · [Alert runbook](operations/runbook-alerts.md) · [Health metrics](operations/metrics.md) · [Backups, retention, and verification](operations/backup.md) · [Persistent state ownership](operations/state-ownership.md) (generated) · [Storage accounting and retention](operations/storage-retention.md) · [Recovery indexes](operations/recovery-indexes.md) · [Deep semantic consistency checks](operations/deep-check.md) · [Metadata migrations](operations/migrations.md) · [Log retention and job index](operations/log-retention.md)
-- **Fleet and upgrades:** [Rolling worker upgrades](operations/rolling-upgrades.md) · [Upgrade recovery](operations/upgrade-recovery.md) · [Upgrade compatibility](operations/upgrade-compatibility.md) · [Recommended deployments](operations/recommended-deployments.md) · [Capacity planning](operations/capacity-planning.md) · [Disk-pressure handling](operations/disk-pressure.md) · [Resource quotas](operations/quotas.md) · [Worker draining](operations/worker-draining.md) · [Worker placement scoring](operations/worker-placement.md) · [Graceful shutdown](operations/shutdown.md)
-- **Runbooks and storage backends:** [Promotion rollback](operations/rollback-runbook.md) · [Document-intelligence operator runbook](operations/reference-document-intelligence-runbook.md) · [Shared object-store backend](operations/shared-object-storage.md)
-- **Trust boundary:** Sandman is designed for one team on a private network; there is no daemon TLS, no per-worker identity, and no complete route authorization. See [authentication and trust boundary](operations/authentication.md), [threat model](concepts/sandman-threat-model.md), [workspace model](concepts/workspace-model.md), and [feature boundaries](architecture/feature-boundaries.md).
+- [Operations](operations/operations.md) — day-two ownership, limits, and procedures.
+- [Operations runbook](operations/runbook-operations.md) — incident and recovery procedures.
+- [Backup, restore, and verification](operations/backup.md) — archives, drills, and semantic verification.
+- [Rolling upgrades and upgrade recovery](operations/upgrade-recovery.md) — drain, upgrade, and roll back safely.
+- [Authentication and trust boundary](operations/authentication.md) — private-network assumptions and controls.
 
 ## Reference
 
-- **CLI, API, and contracts:** [CLI reference](reference/cli-reference.md) · [JSON output and scripting](reference/json-contracts.md) · [CLI discoverability audit](reference/cli-discoverability.md) · [Capabilities](reference/capabilities.md) · [Data plane](reference/data-plane.md) · [Events and streaming](reference/events.md) · [Notifications](reference/notifications.md) · [Deadlines](reference/deadlines.md) · [Worker input caching](reference/worker-cache.md) · [Usage attribution](reference/usage-attribution.md) · [Usage reports](reference/usage-reports.md) · [Cost estimates](reference/cost-estimates.md) · [Quality gates](reference/quality-gates.md) · [Cross-release compatibility matrix](reference/compatibility.md) · [Capability support matrix](reference/capability-support-matrix.md) · [Capability support-matrix schema](reference/capability-support-matrix-schema.md) · [Dataset analysis contracts](reference/dataset-analysis-contracts.md) · [Dataset page APIs](reference/dataset-page-api.md) · [Revision comparison contract](reference/revision-comparison-contracts.md) · [Dataset profiling](reference/dataset-profiling.md)
-- **Schemas and generated data:** [`dataset-contract.schema.json`](dataset-contract.schema.json) · [`dataset-drift.schema.json`](dataset-drift.schema.json) · [`event-bus.schema.json`](event-bus.schema.json) · [`quality-gates.schema.json`](quality-gates.schema.json) · [`revision-assessment.schema.json`](revision-assessment.schema.json) · [`workspace.schema.json`](workspace.schema.json) · [`qualification-registry.json`](qualification-registry.json) · [`qualification-matrix.json`](qualification-matrix.json) · [`examples/sandman.yaml`](examples/sandman.yaml) · [`assets/readme-demo.svg`](assets/readme-demo.svg)
-- **Architecture:** [Architecture](architecture/architecture.md) · [runJob orchestration boundary](architecture/architecture-runjob.md) · [Execution lifecycle](architecture/execution-lifecycle.md) · [Provenance and reproducibility](architecture/provenance.md) · [Durability and recovery](architecture/durability.md) · [Compatibility and mixed-version interoperation](architecture/compatibility.md) · [Correctness invariants](architecture/correctness-invariants.md) · [Lifecycle state-machine models](architecture/lifecycle-models.md) · [Failed-job recovery summary](architecture/failed-job-recovery-summary.md) · [Persistence write classification](architecture/persistence-classification.md) · [Producer disposition design](architecture/producer-disposition-design.md) · [Message-broker adapter](architecture/broker-adapter.md) · [Federated execution prototype](architecture/federated-execution-prototype.md) · [Feature boundaries](architecture/feature-boundaries.md) · [Expansion priorities](architecture/expansion-priorities.md) · [Scope deferrals](architecture/scope-deferrals.md)
-- **Design records outside `docs/adr/`:** [Deployment approvals and risk gates](architecture/deployment-approvals-and-risk-gates.md) · [Capacity management and scheduling](architecture/capacity-management-and-scheduling.md) · [Dataset replication and trust](architecture/dataset-replication-and-trust.md) · [Federated execution and remote trust](architecture/federated-execution-and-remote-trust.md) · [Shared object storage and transfer](architecture/shared-object-storage-and-transfer.md) (identity and OIDC designs are promoted to ADRs 0015 and 0016).
-- **ADRs** ([all records](adr/)): [0001 input binding](adr/0001-input-binding-late-binding-replay.md) · [0002 immutable execution plan](adr/0002-immutable-execution-plan.md) · [0003 project workflow UX](adr/0003-project-workflow-ux.md) · [0004 dataset promotion](adr/0004-dataset-promotion.md) · [0005 Python SDK](adr/0005-python-sdk.md) · [0006 worker placement](adr/0006-worker-placement-scoring.md) · [0007 deep consistency check](adr/0007-deep-consistency-check.md) · [0008 source connectors](adr/0008-source-connectors.md) · [0009 revision assessment](adr/0009-revision-assessment.md) · [0010 reverse provenance index](adr/0010-reverse-provenance-index.md) · [0011 dataset contracts](adr/0011-dataset-contracts.md) · [0012 event bus](adr/0012-event-bus.md) · [0013 workspace environments](adr/0013-workspace-environments.md) · [0014 transfer and locality](adr/0014-transfer-and-locality-decision.md) · [0015 identity and access](adr/0015-project-scoped-identity-and-access.md) · [0016 sessions and OIDC](adr/0016-multiuser-sessions-oidc.md) · [0017 publication delivery and recovery](adr/0017-durable-publication-delivery-and-recovery.md) · [0018 crash-consistent metadata](adr/0018-crash-consistent-metadata-and-recovery.md) · [0019 schema compatibility](adr/0019-schema-compatibility-and-mixed-version-interoperation.md) · [0020 historical execution isolation](adr/0020-historical-execution-isolation-and-side-effect-boundaries.md) · [0021 producer authority and retention](adr/0021-durable-producer-authority-and-evidence-retention.md) · [0022 quality-gated outcomes](adr/0022-quality-gated-outcomes-and-managed-output-disposition.md) · [0023 private-network trust](adr/0023-private-network-trust-and-secret-isolation.md) · [0024 dataset replication](adr/0024-cross-installation-dataset-replication.md) · [0025 cloud object-storage connectors](adr/0025-cloud-object-storage-connector-abstraction.md)
+- [Command guide](reference/command-guide.md) — commands grouped by task and workflow.
+- [CLI reference](reference/cli-reference.md) — syntax, flags, and examples.
+- [JSON output and scripting contracts](reference/json-contracts.md) — schemas, envelopes, and exit codes.
+- [Cross-release compatibility matrix](reference/compatibility.md) — supported version pairs and evidence lanes.
+- [Capability support matrix](reference/capability-support-matrix.md) — generated capability maturity and limits.
 
 ## Contribute
 
-- **Start here:** [CONTRIBUTING.md](../CONTRIBUTING.md) · [bug report](../.github/ISSUE_TEMPLATE/bug_report.yml) · [feature request](../.github/ISSUE_TEMPLATE/feature_request.yml) · [pull request](../.github/PULL_REQUEST_TEMPLATE.md) · [issue chooser](../.github/ISSUE_TEMPLATE/config.yml)
-- **Policies and conventions:** [Product guardrails](contributing/product-guardrails.md) · [Documentation conventions](documentation-conventions.md) · [Documentation style and navigation](contributing/documentation-style-and-navigation.md) · [Documentation history and archive policy](contributing/documentation-history-policy.md) · [Naming and archive policy](naming-and-archive-policy.md) · [Link and anchor checking](contributing/link-checking.md) · [Public/private boundary](contributing/public-private-boundary.md) · [Package boundaries and root extraction](contributing/package-boundaries.md) · [Closure criteria](contributing/closure-criteria.md)
-- **Tests, release, and qualification:** [Test environment](contributing/test-environment.md) · [Release qualification gates](contributing/release-qualification.md) · [Compatibility support policy](contributing/compatibility-support-policy.md) · [Compatibility binary matrix](contributing/compatibility-binary-matrix.md) · [Qualification levels](contributing/qualification-levels.md) · [Feature qualification matrix](contributing/qualification-matrix.md) · [Qualification evidence](contributing/qualification-evidence.md) · [Clean-environment qualification](contributing/clean-environment-qualification.md) · [Operator experience metrics](contributing/operator-experience-metrics.md) · [Sustained workload harness](contributing/sustained-workload.md) · [Workflow invariant harness](contributing/workflow-invariants.md) · [Streaming transfer target](contributing/streaming-transfer.md) · [Rollout and rollback drill](contributing/rollout-rollback-drill.md)
-- **Regression and fixture maps:** [Regression coverage map](contributing/regression-coverage-map.md) · [Historical-execution fixtures](contributing/historical-execution-fixtures.md) · [Historical-execution regressions](contributing/historical-execution-regressions.md) · [Promotion-quality-recovery fixtures](contributing/promotion-quality-recovery-fixtures.md) · [Previous-findings coverage](contributing/previous-findings-coverage.md)
-- **Benchmarks:** [Operational benchmarks](contributing/benchmarks.md) · [Benchmark history](contributing/benchmark-history.md) · [Benchmark baselines](contributing/benchmark-baselines.md)
+- [Documentation conventions](documentation-conventions.md) — single documentation policy: placement, naming, maturity, history, and generated docs.
+- [Test environment](contributing/test-environment.md) — determinism, isolation, and focused test targets.
+- [Release qualification gates](contributing/release-qualification.md) — required gates and CI/release wiring.
+- [Regression coverage map](contributing/regression-coverage-map.md) — invariants mapped to tests and gates.
+- [Public/private boundary](contributing/public-private-boundary.md) — what belongs in the repository.
 
 ## Historical records
 
-Point-in-time audit, verification, recheck, acceptance, planning, benchmark-investigation, and manual-test records are frozen and non-authoritative in the [engineering archive](audits/archive/README.md). They are not part of the current reading path; see the [archive index](audits/archive/README.md#archive-index) for original paths and provenance, and [documentation-history-policy.md](contributing/documentation-history-policy.md#4-link-archive-records-without-reintroducing-process-dependencies) for how active docs link archived evidence.
+Point-in-time audit, verification, recheck, acceptance, planning,
+benchmark-investigation, and manual-test records are frozen and
+non-authoritative in the [engineering archive](audits/archive/README.md). They
+are not part of the current reading path; see the
+[archive index](audits/archive/README.md#archive-index) for retained evidence
+and provenance.
 
 ## Maintenance
 
-- Add a page to the matching category above and label its maturity per [documentation-conventions.md](documentation-conventions.md).
-- Keep generated files (`state-ownership.md`, `qualification-matrix.md`, `reference/capability-support-matrix.md`) synchronized from their sources.
-- Keep new investigations out of the active reading path; follow [documentation-history-policy.md](contributing/documentation-history-policy.md).
-- Run `scripts/check-lifecycle-docs-policy.sh --static-only` after doc or link changes; see [link-checking.md](contributing/link-checking.md).
+- Add a page to the matching category above and label its maturity per
+  [documentation-conventions.md](documentation-conventions.md); the generated
+  catalogue indexes all pages.
+- Keep generated files (`state-ownership.md`, `qualification-matrix.md`,
+  `reference/capability-support-matrix.md`, `reference/documentation-catalogue.md`)
+  synchronized from their sources.
+- Keep new investigations out of the active reading path; follow
+  [documentation-conventions.md](documentation-conventions.md#current-documentation-and-historical-records).
+- Run `scripts/check-lifecycle-docs-policy.sh --static-only` after doc or link
+  changes; see [link-checking.md](contributing/link-checking.md) for fixes.

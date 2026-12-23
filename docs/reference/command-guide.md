@@ -1,26 +1,32 @@
-# CLI discoverability and help audit
+# Command guide
 
-This audit reviews the `sandman` command surface against common operator
-workflows and documents high-friction paths and conservative improvements.
-Command names, flags, JSON output, and exit codes are compatibility contracts;
-changes here avoid breaking existing scripts.
+Status: Stable — task and workflow guide to the `sandman` command surface; the
+command registry is the source of truth.
 
-## Command inventory
+This guide maps the command surface to common operator and developer tasks.
+Command names, flags, groups, JSON output, and exit codes are compatibility
+contracts; changes here must preserve existing scripts and follow
+[documentation-conventions.md](../documentation-conventions.md) and
+[json-contracts.md](json-contracts.md). The exhaustive command metadata lives
+in [`internal/cli/command_registry_data.go`](../../internal/cli/command_registry_data.go);
+help output and the tables below are derived from that registry. See
+[cli-reference.md](cli-reference.md) for syntax and flags,
+[workflows.md](../guides/workflows.md) and
+[progression-guide.md](../getting-started/progression-guide.md) for worked
+examples, [docs/examples/sandman.yaml](../examples/sandman.yaml) for the
+project-definition example, and the
+[reference examples](../examples/README.md) for larger applications.
+
+## Command model
 
 `sandman --help`, `sandman help`, and `sandman -h` render the same five
-user-intention groups from the authoritative command registry
-([`internal/cli/command_registry_data.go`](../../internal/cli/command_registry_data.go)),
-which is checked against the executable command tree by the CLI registry and
-help-surface tests. The tables below list every executable top-level command in
-those help groups and map common operator workflows to commands and supporting
-docs. See [cli-reference.md](cli-reference.md) for syntax and flags,
-[workflows.md](../guides/workflows.md) and [progression-guide.md](../getting-started/progression-guide.md)
-for worked examples, [docs/examples/sandman.yaml](../examples/sandman.yaml) for
-the project-definition example, and
-[examples/document-intelligence/README.md](../../examples/document-intelligence/README.md)
-for the larger reference application.
+user-intention groups from the authoritative command registry, which is
+checked against the executable command tree by the CLI registry and help
+tests. `federation` and `object-store` are marked experimental in both the
+registry and `sandman --help`; the remaining top-level commands are generally
+available.
 
-### Help groups
+## Commands by help group
 
 | Help group | Top-level commands | Supporting docs |
 | --- | --- | --- |
@@ -30,11 +36,7 @@ for the larger reference application.
 | Releasing data (`releasing-data`) | `promote`, `replication` | [promotion.md](../guides/promotion.md), [dataset-replication.md](../guides/dataset-replication.md) |
 | Operating Sandman (`operating-sandman`) | `access`, `attach`, `backup`, `backup-schedule`, `capabilities`, `capacity`, `completion`, `cost`, `daemon`, `dashboard`, `detach`, `disk-pressure`, `dispositions`, `events`, `federation`, `gc`, `help`, `host`, `invite`, `nodes`, `notifications`, `object-store`, `provider`, `quotas`, `reset`, `retention`, `run`, `service-account`, `session`, `shutdown-status`, `stats`, `storage`, `token`, `update`, `usage`, `user`, `worker` | [runbook-operations.md](../operations/runbook-operations.md), [release-qualification.md](../contributing/release-qualification.md), [storage-retention.md](../operations/storage-retention.md), [backup.md](../operations/backup.md), [events.md](events.md), [security/authentication.md](../operations/authentication.md), [shared-object-storage.md](../operations/shared-object-storage.md), [installation.md](../getting-started/installation.md) |
 
-`federation` and `object-store` are marked experimental in both the registry
-and `sandman --help`; the remaining top-level commands are generally
-available.
-
-### Workflow map
+## Task workflows
 
 | Workflow | Primary commands | Supporting docs |
 | --- | --- | --- |
@@ -52,17 +54,31 @@ available.
 | Context and MCP | `context` | [context-packs.md](../guides/context-packs.md) |
 | SDK | Sandman Python SDK (sdk/python) | [sdk.md](../guides/sdk.md) |
 
-Project definitions are operated through the top-level `validate`, `plan`,
-`apply`, `status`, `init`, and `dev` commands rather than a `project` wrapper.
-MCP tools are served by the Sandman daemon (`daemon -context-pack <dir>` over
-`/mcp/sse` and `/mcp/messages`); `sandman` has no `mcp` CLI verb.
+## Behavior and boundaries
 
-## Findings
+- Project definitions are operated through the top-level `validate`, `plan`,
+  `apply`, `status`, `init`, and `dev` commands rather than a `project`
+  wrapper. MCP tools are served by the Sandman daemon (`daemon -context-pack
+  <dir>` over `/mcp/sse` and `/mcp/messages`); `sandman` has no `mcp` CLI verb.
+- `ps` is a documented alias of `job list`; `status` is the one-glance entry
+  point.
+- `doctor` gives the aggregate health report with an automation exit status;
+  `check` reports persistence/recovery findings and supports `--deep` logical
+  verification.
+- Commands with `--json` emit the documented schema and structured error
+  envelope; `job reproduce` emits JSON directly on both success and error.
+- Deep checks, rollback downstream policies, promote approvals, restore-drill
+  deep checks, connectors, qualification gates, and dataset page APIs live in
+  their owning feature docs; [cli-reference.md](cli-reference.md) covers syntax
+  and flags.
 
-- The command surface is grouped into the five `sandman --help` groups above; `ps` is a documented alias of `job list` and `status` is the one-glance entry point.
-- `sandman` exposes no `project` or `mcp` verb: project workflows use the top-level commands above, and MCP is daemon-served ([context-packs.md](../guides/context-packs.md)).
-- Deep checks, rollback downstream policies, promote approvals, restore-drill deep checks, connectors, qualification gates, and dataset page APIs live in their owning feature docs; [cli-reference.md](cli-reference.md) covers syntax and flags.
-- `doctor` gives the aggregate health report with an automation exit status; `check` reports persistence/recovery findings and supports `--deep` logical verification.
-- Commands with `--json` emit the documented schema and structured error envelope; `job reproduce` emits JSON directly on both success and error.
+Command names, flags, help groups, and JSON shapes remain backward-compatible;
+see [json-contracts.md](json-contracts.md) for output contracts.
 
-Command names, flags, help groups, and JSON shapes remain backward-compatible; see [json-contracts.md](json-contracts.md) for output contracts.
+## Related documents
+
+- [CLI reference](cli-reference.md)
+- [JSON output and scripting contracts](json-contracts.md)
+- [End-to-end workflows](../guides/workflows.md)
+- [Progression guide](../getting-started/progression-guide.md)
+- [Documentation conventions](../documentation-conventions.md)

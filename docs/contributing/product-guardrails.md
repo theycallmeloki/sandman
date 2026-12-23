@@ -56,7 +56,7 @@ a documentation, test, or operability improvement.
   maturity label. Discoverability work is not a feature proposal.
 - Add a new document only when no existing document owns the subject. Place it
   in the matching reader-journey directory from the
-  [documentation style and navigation guide](documentation-style-and-navigation.md),
+  [documentation conventions](../documentation-conventions.md),
   give it one canonical `Status:` line, link it from the relevant index and
   the docs home, and update the docs-home row in the same change. Do not use
   an analysis or audit page as an accidental navigation hub.
@@ -102,9 +102,8 @@ narrows the proposal or routes it to the owning record instead.
       [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership);
       summaries link to or are generated from the owning source rather than
       duplicating mutable counts, levels, or work status. Any docs change
-      follows the
-      [documentation history policy](documentation-history-policy.md),
-      [naming and archive policy](../naming-and-archive-policy.md), and
+      follows the [documentation
+      conventions](../documentation-conventions.md) and
       [link checking](link-checking.md) rules. No new process document or
       process layer is added unless the route below explicitly approves it.
 - [ ] **Evidence and qualification.** The proposal names the deterministic
@@ -168,7 +167,7 @@ narrows the proposal or routes it to the owning record instead.
 | Add deterministic tests or a clean-environment/operator baseline for an existing feature, then update its registry evidence. | Accept | Closes an operability and qualification gap using the existing contract. |
 | Record that a deferral trigger fired, convene the listed owners, and update the boundary record, ADR, state lifecycle, and qualification evidence together. | Accept as a recorded review | A trigger starts review; the review decision and required contract changes precede implementation. |
 | Ship a bounded, default-off or opt-in slice inside an existing deferral when owners accept it and the active contract, tests, state ownership, and limits are updated. | Accept only with review | The slice must preserve the full deferral, cannot close it implicitly, and must state its limitations. |
-| Create a new roadmap, milestone-planning, sprint, or numbered audit/review document in active docs or the archive. | Reject | [Scope deferral 4](../architecture/scope-deferrals.md#4-roadmap-and-milestone-planning-documents) and the [documentation history policy](documentation-history-policy.md) route durable decisions to ADRs, schedules to release tickets, and dated evidence to the archive. |
+| Create a new roadmap, milestone-planning, sprint, or numbered audit/review document in active docs or the archive. | Reject | [Scope deferral 4](../architecture/scope-deferrals.md#4-roadmap-and-milestone-planning-documents) and the [documentation conventions](../documentation-conventions.md) route durable decisions to ADRs, schedules to release tickets, and dated evidence to the archive. |
 | Claim complete identity, RBAC, TLS, or tenant isolation because a partial opt-in implementation exists, without a threat-model trigger. | Reject | Broad multi-tenancy remains deferred; partial implementations do not close deferrals or establish tenant isolation. |
 | Add worker direct-read or worker-to-worker shared object transfer without the ADR 0014 gates and full-scale transfer evidence. | Reject | [ADR 0014](../adr/0014-transfer-and-locality-decision.md) requires a measured multi-host bottleneck, qualified full-scale evidence, and security/operational review. |
 | Add an external scheduler, autoscaler, workflow engine, or DAG coordinator without a concrete workload and accepted single-authority lifecycle design. | Reject or narrow to existing triggers/placement/quotas/chains | The product positioning excludes preemption, autoscaling, and a cross-pipeline resource broker; a new abstraction would duplicate settlement and placement authority. |
@@ -267,10 +266,7 @@ boundary, or documentation default remains in force.
 - [Scope deferrals](../architecture/scope-deferrals.md)
 - [Sandman threat model](../concepts/sandman-threat-model.md)
 - [Operations owners and approvals](../operations/operations.md#owners-and-approvals)
-- [Documentation maturity and metadata conventions](../documentation-conventions.md)
-- [Documentation style and navigation guide](documentation-style-and-navigation.md)
-- [Documentation history and archive policy](documentation-history-policy.md)
-- [Naming and engineering-archive policy](../naming-and-archive-policy.md)
+- [Documentation conventions](../documentation-conventions.md)
 - [Link and anchor checking](link-checking.md)
 - [Evidence and qualification levels](qualification-levels.md)
 - [Feature qualification matrix](qualification-matrix.md)

@@ -5,7 +5,7 @@
 - What changes for users, operators, API/SDK clients, or stored state?
 - What is intentionally out of scope?
 - Public issue/ADR references only (see
-  [naming and archive policy](../docs/naming-and-archive-policy.md)).
+  [documentation conventions](../docs/documentation-conventions.md)).
 
 ## Tests and edge cases
 
@@ -58,7 +58,7 @@ Test environment knobs and conventions are in
 - [ ] Names describe behavior, capability, contract, or version, not
   development history; historical material belongs under
   `docs/audits/archive/` per the
-  [naming and archive policy](../docs/naming-and-archive-policy.md).
+  [documentation conventions](../docs/documentation-conventions.md).
 
 ## Security and secret handling
 

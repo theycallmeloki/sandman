@@ -22,7 +22,7 @@
 #
 # All user-facing text and embedded Markdown pass through user_facing_text()
 # and user_facing_markdown() before rendering. Those hooks deterministically
-# filter development-history terminology (see docs/naming-and-archive-policy.md)
+# filter development-history terminology (see docs/documentation-conventions.md)
 # from summaries, headings, bullets, table cells, and report-derived
 # limitations; internal-only entries are omitted and the full compare link is
 # always kept for raw history.
@@ -324,7 +324,7 @@ def fail(message):
 # --- Public release-note terminology filtering -----------------------------
 #
 # Release notes are a public product surface. Development-history terminology
-# defined in docs/naming-and-archive-policy.md (audit-round labels, milestone
+# defined in docs/documentation-conventions.md (audit-round labels, milestone
 # codes, tracker identifiers, finding labels, and process/worktree narration)
 # must never be emitted, while product audit semantics, technical content,
 # release/API versions, and false-positive product names are preserved. The
@@ -738,7 +738,7 @@ def user_facing_text(text):
     Classification and rendering call this function before emitting text, so
     terminology or redaction rules can be applied here without changing the
     classifier, section layout, or report rendering. Development-history
-    terminology is filtered according to docs/naming-and-archive-policy.md;
+    terminology is filtered according to docs/documentation-conventions.md;
     product audit semantics and technical content are preserved.
     """
     cleaned = []

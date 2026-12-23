@@ -187,7 +187,7 @@ echo "lifecycle-docs-policy: running internal Markdown link and anchor guard"
 
 echo "lifecycle-docs-policy: running terminology guard"
 "$script_dir/check-terminology.sh" --root "$root" \
-  || fail "terminology guard failed (name active product surfaces by behavior/contract/version; see docs/naming-and-archive-policy.md)"
+  || fail "terminology guard failed (name active product surfaces by behavior/contract/version; see docs/documentation-conventions.md)"
 
 if [ "$static_only" -eq 1 ]; then
   echo "lifecycle-docs-policy: static checks only (--static-only; Go sync guards skipped)"
