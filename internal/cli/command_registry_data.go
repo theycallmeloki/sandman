@@ -35,7 +35,7 @@ var commandRegistryData = withCommandExamples([]CommandMetadata{
 	{Path: "doctor", Group: GroupDevelopingPipelines, Short: "aggregate operational health report (daemons, workers, pipelines, recovery)"},
 	{Path: "explain", Group: GroupDevelopingPipelines, Short: "explain why a pipeline, job, commit, worker, or revision is (not) running"},
 	{Path: "explain commit", Use: "commit <id>", Short: "explain one commit's branches, changes, deliveries, downstream jobs, and disposition"},
-	{Path: "explain job", Use: "job <id>", Short: "explain one job's bindings, attempts, blockers, bounded logs, and disposition", Long: "Explain one job's frozen input bindings, dependencies, attempts, bounded logs, assessment, disposition, and terminal recovery summary. \n\nFailed and killed jobs add a recovery block (failure category/reason, datum counts, output state and lifecycle/publication, revision-level promotion status and reasons, preserved work, and advisory next actions). The human output and --json expose the same values; --json is authoritative."},
+	{Path: "explain job", Use: "job <id>", Short: "explain one job's bindings, attempts, blockers, bounded logs, and disposition", Long: "Explain one job's frozen input bindings, dependencies, attempts, bounded logs, assessment, disposition, terminal recovery summary, and incremental execution explanation. \n\nThe incremental block reports reused versus executed work from durable evidence: cache policy, execution identity, conserved counts with by-reason totals, explicit unavailable/truncated/gap states, transfer-cache availability, and bounded per-datum reason codes with evidence. The human output stays bounded; --json is authoritative and carries every server-returned entry.\n\nFailed and killed jobs add a recovery block (failure category/reason, datum counts, output state and lifecycle/publication, revision-level promotion status and reasons, preserved work, and advisory next actions). The human output and --json expose the same values; --json is authoritative."},
 	{Path: "explain pipeline", Use: "pipeline <name>", Short: "explain a pipeline's state, inputs, placement, and queued work"},
 	{Path: "explain placement", Use: "placement <job-id>", Short: "explain the persisted placement decision for one job"},
 	{Path: "explain revision", Use: "revision <repo@rev>", Short: "explain one dataset revision against its parent across changes, inputs, pipeline, schema, quality, cost, promotion, and downstream", Long: "Explain one dataset revision against its resolved parent (or report an\nexplicit null base when the revision has no parent) using the unified\nrevision comparison document. The revision argument is repo@rev, where rev\nresolves as a commit id, branch head, or tag (a plain repo means its master\nbranch).\n\nThe eight answers, statuses, reasons, evidence targets, gaps, bounds, cost\nassumptions, and optional --destination promotion plan are identical to\n'sandman compare'. Use 'sandman compare <base> <head>' to compare two\nexplicit revisions. --json emits the exact client.RevisionComparison\ndocument."},
@@ -62,7 +62,7 @@ var commandRegistryData = withCommandExamples([]CommandMetadata{
 	{Path: "job restart-datum", Use: "restart-datum <job> <datum>", Short: "restart one datum of a job"},
 	{Path: "job stop", Use: "stop <id>", Short: "stop a queued or running job"},
 	{Path: "datum", Group: GroupDevelopingPipelines, Short: "manage datums"},
-	{Path: "datum inspect", Use: "inspect <job> <datum>", Short: "show one datum's state, reason, and timings"},
+	{Path: "datum inspect", Use: "inspect <job> <datum>", Short: "show one datum's state, reason, timings, and incremental explanation", Long: "Show one datum's state, reason, timing, and, when the daemon provides it, the per-datum incremental execution explanation (outcome, reason code, source, input hash, prior/carried evidence, mismatch fields, and evidence targets). --json emits the raw datum record including the incremental object."},
 	{Path: "datum list", Use: "list <job>", Short: "list a job's datums"},
 	{Path: "datum restart", Use: "restart <job> <datum>", Short: "restart one datum of a job"},
 	{Path: "pipeline", Group: GroupDevelopingPipelines, Short: "manage pipelines"},
@@ -387,7 +387,8 @@ var commandExampleData = map[string]string{
   sandman datum inspect <job-id> <datum>`,
 	"datum list": `  sandman datum list <job-id>
   sandman datum list <job-id> --json`,
-	"datum inspect": `  sandman datum inspect <job-id> <datum>`,
+	"datum inspect": `  sandman datum inspect <job-id> <datum>
+  sandman datum inspect <job-id> <datum> --json`,
 	"datum restart": `  sandman datum restart <job-id> <datum>`,
 	"flush":         `  sandman flush commit in@master`,
 	"check": `  sandman check

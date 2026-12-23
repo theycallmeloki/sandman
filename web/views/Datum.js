@@ -2,6 +2,7 @@
 // plus a best-effort viewer of its first output file from the job's
 // output commit.
 import { api, shortID } from "../shared.js";
+import { incrementalDatumModel } from "../incremental.js";
 import {
   EvaAlert, EvaCard, EvaSection, EvaStat, EvaStatus, EvaTable,
 } from "../eva/index.js";
@@ -54,6 +55,7 @@ export default {
   },
   computed: {
     state() { return this.info ? this.info.state : ""; },
+    incremental() { return incrementalDatumModel(this.info && this.info.incremental); },
   },
   template: `
     <div class="breadcrumb">
@@ -91,6 +93,31 @@ export default {
             </EvaTable>
           </div>
         </EvaCard>
+      </EvaSection>
+      <EvaSection title="Incremental execution">
+        <EvaCard v-if="incremental">
+          <div class="keyvals">
+            <span class="k">outcome</span><span class="ds-mono">{{ incremental.outcome || "—" }}</span>
+            <span class="k">reason code</span><span class="ds-mono">{{ incremental.reasonCode || "—" }}</span>
+            <span class="k">source</span><span>{{ incremental.source || "—" }}</span>
+            <span class="k">input hash</span><span class="ds-mono">{{ incremental.inputHash || "—" }}</span>
+            <span class="k">previous</span>
+            <span>{{ incremental.previousOutcome || "—" }}<span v-if="incremental.previousOutputCommit"> · commit <span class="ds-mono">{{ incremental.previousOutputCommit }}</span></span></span>
+            <span class="k">carried from</span>
+            <span>{{ incremental.carriedFromJob || "—" }}<span v-if="incremental.carriedFromOutputCommit"> · commit <span class="ds-mono">{{ incremental.carriedFromOutputCommit }}</span></span></span>
+            <span class="k">mismatch fields</span><span>{{ (incremental.mismatchFields || []).join(", ") || "—" }}</span>
+            <span class="k">evidence</span>
+            <span v-if="incremental.evidence.length">
+              <span v-for="(ev, i) in incremental.evidence" :key="ev.kind + ':' + ev.id + ':' + ev.target">
+                <a v-if="ev.target" :href="ev.target" target="_blank" rel="noopener">{{ ev.kind }} {{ shortID(ev.id) }}</a>
+                <span v-else>{{ ev.kind }} {{ shortID(ev.id) }}</span>
+                <span v-if="i < incremental.evidence.length - 1"> · </span>
+              </span>
+            </span>
+            <span v-else class="muted">—</span>
+          </div>
+        </EvaCard>
+        <EvaAlert v-else tone="info" title="incremental explanation unavailable">The daemon did not return a per-datum incremental reason; cache reuse is not inferred from the datum state alone.</EvaAlert>
       </EvaSection>
       <EvaSection v-if="out" :title="'Output: ' + out.path">
         <pre v-if="out.json" class="json">{{ JSON.stringify(out.json, null, 2) }}</pre>

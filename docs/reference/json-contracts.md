@@ -91,7 +91,12 @@ is bounded/opt-in and does not upgrade qualification levels
   records without per-datum evidence return `available:false`,
   `datum_evidence_unavailable` gap, and no guessed reason codes. Repeated
   requests over unchanged state are byte-identical; no host paths, worker
-  addresses, or secrets are included.
+  addresses, or secrets are included. `sandman explain job` and
+  `sandman datum inspect` render the same values in human output and expose
+  the full server-returned JSON with `--json`; human datum/gap lists are
+  bounded to 20 entries with explicit truncation notes. The Sandman Console
+  job and datum views render the same explanation with counts, reason codes,
+  evidence links, explicit unavailable/truncated states, and gaps.
 - **No secrets.** JSON documents, human output, and error envelopes never
   include secret values. Reproducibility manifests and artifact metadata
   record secret names only. The CLI redacts the configured auth password,
