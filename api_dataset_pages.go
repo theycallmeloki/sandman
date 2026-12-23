@@ -185,6 +185,15 @@ func (d *daemon) datasetOverview(repo, ref, baseRaw string, jobsLimit, evaluatio
 // subject and base snapshot. It never re-resolves a branch ref, so branch
 // advancement during one request cannot mix file/diff/quality revisions.
 func (d *daemon) datasetOverviewForResolved(resolved datasetResolvedRevision, base *datasetResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetOverview, error) {
+	qdoc, producerTotal, qerr := d.datasetQualityForResolved(resolved, jobsLimit, evaluationsLimit)
+	return d.datasetOverviewWithResolvedQuality(resolved, base, qdoc, producerTotal, qerr)
+}
+
+// datasetOverviewWithResolvedQuality builds the overview from an already
+// resolved subject/base snapshot and a quality document resolved once by the
+// caller, so investigation aggregation does not re-resolve provenance or
+// quality evidence.
+func (d *daemon) datasetOverviewWithResolvedQuality(resolved datasetResolvedRevision, base *datasetResolvedRevision, qdoc client.DatasetQuality, producerTotal int, qerr error) (client.DatasetOverview, error) {
 	out := client.DatasetOverview{
 		SchemaVersion: client.DatasetPageSchemaVersion,
 		Revision:      resolved.Ref,
@@ -233,7 +242,6 @@ func (d *daemon) datasetOverviewForResolved(resolved datasetResolvedRevision, ba
 	}
 
 	// Quality compact summary.
-	qdoc, producerTotal, qerr := d.datasetQualityForResolved(resolved, jobsLimit, evaluationsLimit)
 	if qerr != nil {
 		addGap("quality_unavailable", resolved.Ref.Commit, fmt.Sprintf("quality evidence is unavailable: %v", qerr))
 		out.Quality.State = "unavailable"
@@ -606,6 +614,17 @@ type datasetQualityCheckInfo struct {
 }
 
 func (d *daemon) datasetQualityForResolved(resolved datasetResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetQuality, int, error) {
+	prov, apiErr := d.promotionProvenance(resolved.Rec)
+	if apiErr != nil {
+		return client.DatasetQuality{}, 0, internal("quality provenance could not be resolved: %s", apiErr.message)
+	}
+	return d.datasetQualityWithProvenance(resolved, prov, jobsLimit, evaluationsLimit)
+}
+
+// datasetQualityWithProvenance builds the quality document from provenance
+// already resolved by the caller, so investigation aggregation shares one
+// provenance read across its stages.
+func (d *daemon) datasetQualityWithProvenance(resolved datasetResolvedRevision, prov client.PromotionProvenance, jobsLimit, evaluationsLimit int) (client.DatasetQuality, int, error) {
 	out := client.DatasetQuality{
 		SchemaVersion:       client.DatasetPageSchemaVersion,
 		Revision:            resolved.Ref,
@@ -613,10 +632,6 @@ func (d *daemon) datasetQualityForResolved(resolved datasetResolvedRevision, job
 		ContractBindings:    []client.DatasetQualityContractBinding{},
 		ContractEvaluations: []client.DatasetQualityContractEvaluation{},
 		Gaps:                []client.DatasetGap{},
-	}
-	prov, apiErr := d.promotionProvenance(resolved.Rec)
-	if apiErr != nil {
-		return client.DatasetQuality{}, 0, internal("quality provenance could not be resolved: %s", apiErr.message)
 	}
 	totalProducers := len(prov.ProducerJobs)
 	if totalProducers > jobsLimit {

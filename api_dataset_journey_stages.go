@@ -1,0 +1,858 @@
+package main
+
+// Stage builders for the dataset investigation journey. Each builder derives
+// one ordered journey stage from the request-scoped resolved investigation
+// context and the facts loaded once for that context; builders never
+// re-resolve the subject/base refs or repeat provenance/quality queries.
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"sandman/client"
+	"sandman/internal/promotion"
+	"sandman/internal/revision"
+)
+
+// journeyState is the request-scoped fact set shared by every stage builder:
+// resolved subject/base snapshots, overview, comparison, quality document,
+// producer provenance/jobs, focus selection, and destination plan.
+type journeyState struct {
+	d         *daemon
+	ctx       journeyResolvedContext
+	resolved  datasetResolvedRevision
+	limits    journeyLimits
+	requested journeyRequestedRef
+
+	focusJob      string
+	focusPipeline string
+	focus         client.DatasetJourneyFocus
+
+	overview   client.DatasetOverview
+	compare    client.RevisionComparison
+	prov       client.PromotionProvenance
+	provErr    *promotionAPIError
+	qualityDoc client.DatasetQuality
+	qerr       error
+
+	producers       []journeyProducer
+	failedProducers []journeyProducer
+	provTruncated   bool
+
+	destRaw  string
+	destPlan *client.RevisionComparisonDestinationPlan
+	destErr  error
+
+	subjectHeadTracker *journeyHeadTracker
+	destHeadTracker    *journeyHeadTracker
+}
+
+// buildJourneyState resolves the request context once and loads each
+// investigation fact once: provenance, quality evidence, overview,
+// revision comparison, producer job records, focus validation, and the
+// destination promotion plan.
+func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) (*journeyState, error) {
+	s := &journeyState{
+		d:             d,
+		ctx:           ctx,
+		resolved:      ctx.Subject,
+		limits:        ctx.Limits,
+		requested:     ctx.Requested,
+		focusJob:      p.job,
+		focusPipeline: p.pipeline,
+	}
+	resolved := s.resolved
+	// Deterministic seamed boundary: subject/base are resolved once and
+	// pinned; the test hook may advance a branch here without mixing facts.
+	d.callJourneyStageHook("resolved")
+	if resolved.Ref.Kind == "branch" {
+		s.subjectHeadTracker = newJourneyHeadTracker(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch), resolved.Ref.Commit)
+		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+	}
+
+	// Producer provenance is resolved once and shared by the quality
+	// document, overview, and producer-job stages.
+	prov, provErr := d.promotionProvenance(resolved.Rec)
+	s.prov = prov
+	s.provErr = provErr
+	var qualityDoc client.DatasetQuality
+	var producerTotal int
+	var qerr error
+	if provErr != nil {
+		qerr = internal("quality provenance could not be resolved: %s", provErr.message)
+	} else {
+		qualityDoc, producerTotal, qerr = d.datasetQualityWithProvenance(resolved, prov, s.limits.JobsLimit, s.limits.EvaluationsLimit)
+	}
+	s.qualityDoc = qualityDoc
+	s.qerr = qerr
+
+	overview, err := d.datasetOverviewWithResolvedQuality(s.resolved, ctx.Base, qualityDoc, producerTotal, qerr)
+	if err != nil {
+		return nil, err
+	}
+	s.overview = overview
+
+	pair := ctx.comparisonPair()
+	compare, err := d.revisionCompare(revisionComparisonParams{
+		repo:        s.requested.Repo,
+		ref:         s.requested.Ref,
+		base:        s.requested.Base,
+		destination: s.requested.Destination,
+		jobsLimit:   s.limits.JobsLimit,
+		maxFiles:    s.limits.MaxFiles,
+		maxRows:     s.limits.MaxRows,
+		maxBytes:    s.limits.MaxBytes,
+		assumptions: client.DefaultCostAssumptions(),
+		resolved:    &pair,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.compare = compare
+
+	// Producer jobs and their durable records (bounded by jobsLimit).
+	producers := make([]journeyProducer, 0, len(prov.ProducerJobs))
+	provTruncated := false
+	if provErr == nil {
+		if len(prov.ProducerJobs) > s.limits.JobsLimit {
+			provTruncated = true
+		}
+		for i := range prov.ProducerJobs {
+			if i >= s.limits.JobsLimit {
+				break
+			}
+			pj := prov.ProducerJobs[i]
+			jp := &pj
+			jpCopy := *jp
+			producers = append(producers, journeyProducer{job: &jpCopy})
+		}
+	}
+	for i := range producers {
+		if producers[i].job.JobID == "" {
+			continue
+		}
+		rec, err := d.loadJobRec(producers[i].job.JobID)
+		if err == nil && rec != nil {
+			producers[i].rec = rec
+			producers[i].load = true
+		}
+	}
+	s.producers = producers
+	s.provTruncated = provTruncated
+
+	// Focus job validation (producer or output-commit job for this revision).
+	focus := client.DatasetJourneyFocus{Stage: "dataset"}
+	if s.focusJob != "" {
+		focusJob := s.focusJob
+		var rec *jobRec
+		if r, err := d.loadJobRec(focusJob); err == nil && r != nil {
+			rec = r
+		}
+		if rec == nil {
+			if all, _ := d.scanJobRecsBounded(); all != nil {
+				for i := range all {
+					if all[i].OutputCommit == focusJob {
+						if r, err := d.loadJobRec(all[i].ID); err == nil && r != nil {
+							rec = r
+							break
+						}
+					}
+				}
+			}
+		}
+		related := false
+		if rec != nil {
+			related = rec.OutputCommit == resolved.Ref.Commit
+			for _, pr := range producers {
+				if pr.job.JobID == rec.ID {
+					related = true
+					break
+				}
+			}
+		}
+		if !related {
+			return nil, fmt.Errorf("job_not_related: job %q is not a producer or output-commit job for %s@%s", s.focusJob, resolved.Ref.Repo, resolved.Ref.Commit)
+		}
+		focus.Stage = "job"
+		focus.JobID = rec.ID
+		focus.Pipeline = rec.Pipeline
+	}
+	if s.focusPipeline != "" {
+		focus.Pipeline = s.focusPipeline
+		if focus.JobID == "" && focus.Stage == "dataset" {
+			focus.Stage = "pipeline"
+		}
+	}
+	s.focus = focus
+
+	// Resolve the destination plan (requested or inferred) once for the
+	// promotion stage.
+	destRaw := s.requested.Destination
+	if destRaw == "" {
+		destRaw = overview.Promotion.Destination
+	}
+	if destRaw == "" {
+		destRaw = resolved.Ref.Repo + "@" + datasetEffectiveBranch(resolved.Ref.Branch)
+	}
+	s.destRaw = destRaw
+	if destRaw != "" {
+		s.destPlan, s.destErr = d.comparisonDestinationPlan(resolved.Ref, destRaw)
+	}
+	d.callJourneyStageHook("plan")
+	if s.destPlan != nil {
+		s.destHeadTracker = newJourneyHeadTracker(s.destPlan.Repo, s.destPlan.Branch, s.destPlan.ExpectedDestinationHead)
+		s.destHeadTracker.observe(d.observeJourneyHead(s.destPlan.Repo, s.destPlan.Branch))
+	}
+	if s.subjectHeadTracker != nil {
+		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+	}
+	return s, nil
+}
+
+// datasetStage builds stage 1: dataset overview files and view gaps.
+func (s *journeyState) datasetStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	overview := s.overview
+	st := newJourneyStage(client.DatasetJourneyStageDataset, 1, "Dataset")
+	st.Summary = fmt.Sprintf("%s@%s has %d files at commit %s", resolved.Ref.Repo, resolved.Ref.Ref, overview.Files.Count, journeyShortID(resolved.Ref.Commit))
+	st.Counts["files"] = int64(overview.Files.Count)
+	st.Counts["bytes"] = int64(overview.Files.TotalBytes)
+	st.Evidence = append(st.Evidence,
+		journeyEvidence("dataset-overview", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/overview", url.Values{
+			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
+			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "evaluationsLimit": {strconv.Itoa(s.limits.EvaluationsLimit)},
+		})),
+		journeyEvidence("dataset-files", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/files", url.Values{
+			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "sort": {"path"},
+		})),
+		journeyEvidence("dataset-history", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/history", url.Values{
+			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit},
+		})),
+	)
+	st.Links = append(st.Links,
+		journeyLink("browse", "Browse files", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "browse", nil)),
+		journeyLink("preview", "Preview file", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "preview", nil)),
+		journeyLink("history", "History", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "history", nil)),
+	)
+	if overview.Files.Truncated {
+		st.Truncated = true
+		journeyAddGap(&st, "view_truncated", resolved.Ref.Commit, "resolved file view was truncated")
+	}
+	for _, g := range overview.Gaps {
+		if strings.HasPrefix(g.Code, "view_") {
+			journeyAddGap(&st, g.Code, g.Subject, g.Message)
+		}
+	}
+	return journeyFinalizeStage(&st, client.DatasetJourneyStatusOK)
+}
+
+// revisionStage builds stage 2: commit lifecycle, provenance, and assessment.
+func (s *journeyState) revisionStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	overview := s.overview
+	compare := s.compare
+	st := newJourneyStage(client.DatasetJourneyStageRevision, 2, "Revision")
+	lifecycle := overview.Commit.Lifecycle
+	if lifecycle == "" {
+		lifecycle = datasetEffectiveLifecycle(resolved.Rec)
+	}
+	st.Summary = fmt.Sprintf("commit %s (%s, parent %s)", journeyShortID(resolved.Ref.Commit), lifecycle, journeyShortID(firstNonEmpty(overview.Commit.ParentID, "none")))
+	st.Counts["provenance"] = int64(len(overview.Commit.Provenance))
+	st.Counts["changedFiles"] = int64(overview.ChangedFiles.Summary.TotalChanges)
+	if overview.ChangedFiles.HasBase {
+		st.Counts["hasBase"] = 1
+		st.Evidence = append(st.Evidence, journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", url.Values{
+			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
+			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "maxFiles": {strconv.Itoa(s.limits.MaxFiles)},
+			"maxRows": {strconv.Itoa(s.limits.MaxRows)}, "maxBytes": {strconv.Itoa(s.limits.MaxBytes)},
+		})))
+	}
+	st.Evidence = append(st.Evidence,
+		journeyEvidence("dataset-overview", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/overview", url.Values{"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}})),
+		journeyEvidence("explain-commit", resolved.Ref.Commit, "/api/v1/explain/commit/"+url.PathEscape(resolved.Ref.Commit)),
+	)
+	st.Links = append(st.Links,
+		journeyLink("history", "Revision history", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "history", nil)),
+		journeyLink("compare", "Compare revisions", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "compare", url.Values{"base": {s.requested.Base}})),
+	)
+	for _, g := range overview.Gaps {
+		if g.Code == "changed_files_unavailable" || g.Code == "view_unreadable" || g.Code == "parent_not_found" {
+			journeyAddGap(&st, g.Code, g.Subject, g.Message)
+		}
+	}
+	declared := client.DatasetJourneyStatusOK
+	if !overview.Commit.Finished || lifecycle == "open" {
+		journeyAddReason(&st, "commit_open", false, "revision commit is not finished")
+		declared = client.DatasetJourneyStatusAttention
+	}
+	if overview.Commit.Empty {
+		journeyAddReason(&st, "commit_empty", false, "revision commit is empty")
+		declared = client.DatasetJourneyStatusAttention
+	}
+	headAssess := compare.Assessment.Head
+	if headAssess == nil || !headAssess.Available {
+		if headAssess != nil && revision.AssessmentExternal(headAssess) {
+			journeyAddReason(&st, "external_unassessed", false, "revision is an external/unmanaged commit without a producer assessment")
+			declared = client.DatasetJourneyStatusNotApplicable
+		} else {
+			journeyAddGap(&st, "assessment_unavailable", resolved.Ref.Commit, "revision assessment evidence is unavailable")
+		}
+	}
+	return journeyFinalizeStage(&st, declared)
+}
+
+// jobStage builds stage 3: producing job records, states, and failures.
+func (s *journeyState) jobStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	producers := s.producers
+	st := newJourneyStage(client.DatasetJourneyStageJob, 3, "Producing job")
+	jobStates := map[string]int64{}
+	failedProducers := []journeyProducer{}
+	var jobGaps []client.DatasetGap
+	if s.provErr != nil {
+		jobGaps = append(jobGaps, client.DatasetGap{Code: "provenance_unavailable", Subject: resolved.Ref.Commit, Message: "producer provenance evidence is unavailable"})
+	}
+	if s.provTruncated {
+		st.Truncated = true
+	}
+	manual := resolved.Rec.ManagedJobID == "" && len(resolved.Rec.Provenance) == 0
+	for _, pr := range producers {
+		pj := pr.job
+		if pj == nil {
+			continue
+		}
+		state := pj.State
+		if state == "" {
+			state = "unknown"
+		}
+		jobStates[state]++
+		st.Counts["producers"]++
+		jobID := pj.JobID
+		if jobID != "" {
+			if pr.rec == nil {
+				jobGaps = append(jobGaps, client.DatasetGap{Code: "producer_job_unreadable", Subject: jobID, Message: fmt.Sprintf("producer job %s evidence could not be read", jobID)})
+			}
+			st.Evidence = append(st.Evidence,
+				journeyEvidence("job", jobID, "/api/v1/jobs/"+url.PathEscape(jobID)),
+				journeyEvidence("explain-job", jobID, "/api/v1/explain/job/"+url.PathEscape(jobID)),
+			)
+			if pr.rec != nil && pr.rec.Manifest != nil {
+				st.Evidence = append(st.Evidence, journeyEvidence("manifest", pr.rec.Manifest.ID, "/api/v1/jobs/"+url.PathEscape(jobID)+"/manifest"))
+			}
+			if pj.Pipeline != "" {
+				st.Links = append(st.Links,
+					journeyLink("job", "Producing job "+jobID, journeyJobHash(pj.Pipeline, jobID, nil)),
+					journeyLink("pipeline", "Pipeline "+pj.Pipeline, journeyPipelineHash(pj.Pipeline)),
+					journeyLink("manifest", "Job manifest", journeyJobHash(pj.Pipeline, jobID, nil)),
+				)
+			}
+		}
+		switch state {
+		case stateFailure, stateKilled:
+			failedProducers = append(failedProducers, pr)
+		}
+	}
+	s.failedProducers = failedProducers
+	for state, n := range jobStates {
+		st.Counts[state] = n
+	}
+	declared := client.DatasetJourneyStatusOK
+	if len(producers) == 0 {
+		if manual {
+			st.Summary = "unmanaged/manual commit has no producing job"
+			journeyAddReason(&st, "no_producer_job", false, "revision has no managed producing job")
+			declared = client.DatasetJourneyStatusNotApplicable
+		} else if s.provErr != nil {
+			st.Summary = "producer evidence is unavailable"
+		} else {
+			st.Summary = "no producer job record was found for this revision"
+			jobGaps = append(jobGaps, client.DatasetGap{Code: "producer_job_missing", Subject: resolved.Ref.Commit, Message: "revision claims managed provenance but no producer job record was found"})
+		}
+	} else {
+		successes := int64(0)
+		blocked := false
+		inProgress := false
+		for _, pr := range producers {
+			if pr.job == nil {
+				continue
+			}
+			switch pr.job.State {
+			case stateSuccess:
+				successes++
+			case stateFailure, stateKilled:
+				blocked = true
+				journeyAddReason(&st, "producer_job_failed", true, fmt.Sprintf("producer job %s is %s", pr.job.JobID, pr.job.State))
+			case stateQueued, stateRunning:
+				inProgress = true
+				journeyAddReason(&st, "producer_job_in_progress", false, fmt.Sprintf("producer job %s is %s", pr.job.JobID, pr.job.State))
+			}
+		}
+		st.Summary = fmt.Sprintf("%d producer job(s): success=%d failed/killed=%d", len(producers), successes, jobStates[stateFailure]+jobStates[stateKilled])
+		if blocked {
+			declared = client.DatasetJourneyStatusBlocked
+		} else if inProgress {
+			declared = client.DatasetJourneyStatusAttention
+		}
+	}
+	for _, g := range jobGaps {
+		journeyAddGap(&st, g.Code, g.Subject, g.Message)
+	}
+	return journeyFinalizeStage(&st, declared)
+}
+
+// inputsStage builds stage 4: input revisions and lineage.
+func (s *journeyState) inputsStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	inAns := s.compare.Answers.Inputs
+	st := newJourneyStage(client.DatasetJourneyStageInputs, 4, "Input revisions")
+	st.Summary = fmt.Sprintf("%d input commit(s), %d producer(s), %d changed binding(s), %d missing commit(s)",
+		len(inAns.Head.InputCommits), len(inAns.Head.Producers), len(inAns.Changes), len(inAns.MissingCommits))
+	st.Counts["inputCommits"] = int64(len(inAns.Head.InputCommits))
+	st.Counts["producers"] = int64(len(inAns.Head.Producers))
+	st.Counts["changes"] = int64(len(inAns.Changes))
+	st.Counts["missingCommits"] = int64(len(inAns.MissingCommits))
+	st.Truncated = inAns.Truncated
+	st.Gaps = append(st.Gaps, inAns.Gaps...)
+	for _, c := range inAns.MissingCommits {
+		journeyAddGap(&st, "missing_input_commit", c, fmt.Sprintf("input commit %s is referenced but not present in the store", c))
+	}
+	st.Evidence = append(st.Evidence,
+		journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", url.Values{
+			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
+			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "maxFiles": {strconv.Itoa(s.limits.MaxFiles)},
+			"maxRows": {strconv.Itoa(s.limits.MaxRows)}, "maxBytes": {strconv.Itoa(s.limits.MaxBytes)},
+		})),
+		journeyEvidence("lineage", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/lineage", url.Values{
+			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit},
+		})),
+	)
+	st.Links = append(st.Links,
+		journeyLink("lineage", "Input lineage", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "lineage", nil)),
+		journeyLink("compare", "Compare inputs", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "compare", url.Values{"base": {s.requested.Base}})),
+	)
+	for _, pr := range s.producers {
+		if pr.job != nil && pr.job.Pipeline != "" && pr.job.JobID != "" {
+			st.Links = append(st.Links, journeyLink("job", "Producer "+pr.job.JobID, journeyJobHash(pr.job.Pipeline, pr.job.JobID, nil)))
+		}
+	}
+	declared := client.DatasetJourneyStatusOK
+	switch inAns.Status {
+	case client.RevisionComparisonStatusUnknown:
+		declared = client.DatasetJourneyStatusUnknown
+	case client.RevisionComparisonStatusNotApplicable:
+		declared = client.DatasetJourneyStatusNotApplicable
+	}
+	if len(st.Gaps) > 0 || inAns.Truncated {
+		if declared != client.DatasetJourneyStatusNotApplicable {
+			declared = client.DatasetJourneyStatusUnknown
+		}
+	}
+	return journeyFinalizeStage(&st, declared)
+}
+
+// pipelineStage builds stage 5: pipeline definition, producer links, and drift.
+func (s *journeyState) pipelineStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	pipeAns := s.compare.Answers.Pipeline
+	st := newJourneyStage(client.DatasetJourneyStagePipeline, 5, "Pipeline definition")
+	st.Summary = fmt.Sprintf("%d pipeline producer(s), %d change(s)", len(pipeAns.Head.Producers), len(pipeAns.Changes))
+	st.Counts["producers"] = int64(len(pipeAns.Head.Producers))
+	st.Counts["changes"] = int64(len(pipeAns.Changes))
+	st.Truncated = pipeAns.Truncated
+	st.Gaps = append(st.Gaps, pipeAns.Gaps...)
+	var declared string
+	if pipeAns.Status == client.RevisionComparisonStatusUnknown {
+		declared = client.DatasetJourneyStatusUnknown
+	} else if pipeAns.Status == client.RevisionComparisonStatusNotApplicable {
+		declared = client.DatasetJourneyStatusNotApplicable
+	} else {
+		declared = client.DatasetJourneyStatusOK
+	}
+	if len(pipeAns.Head.Producers) == 0 && len(s.producers) == 0 {
+		declared = client.DatasetJourneyStatusNotApplicable
+	}
+	// Drift versus the live pipeline definition: a persisted producer's
+	// version/spec/transform differing from the current pipeline is
+	// reported as an explicit non-blocking reason, never silently ok.
+	seenPipelines := map[string]bool{}
+	for _, pr := range s.producers {
+		if pr.job == nil || pr.job.Pipeline == "" || seenPipelines[pr.job.Pipeline] {
+			continue
+		}
+		seenPipelines[pr.job.Pipeline] = true
+		name := pr.job.Pipeline
+		st.Evidence = append(st.Evidence, journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", url.Values{"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}})))
+		st.Links = append(st.Links,
+			journeyLink("pipeline", "Pipeline "+name, journeyPipelineHash(name)),
+			journeyLink("job", "Producer jobs", journeyJobHash(name, firstNonEmpty(pr.job.JobID, "none"), nil)),
+		)
+		if pl, err := s.d.loadPipeline(name); err == nil && pr.rec != nil {
+			if pl.Version != pr.rec.Version || (pr.rec.SpecCommit != "" && pl.SpecCommit != "" && pl.SpecCommit != pr.rec.SpecCommit) {
+				journeyAddReason(&st, "pipeline_drifted", false, fmt.Sprintf("live pipeline %s (v%d) differs from producing version v%d", name, pl.Version, pr.rec.Version))
+			}
+		} else if err != nil {
+			journeyAddReason(&st, "live_pipeline_unavailable", false, fmt.Sprintf("live pipeline %s definition is unavailable", name))
+		}
+	}
+	if len(pipeAns.Head.Producers) > 0 {
+		st.Evidence = append(st.Evidence, journeyEvidence("manifest", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/lineage", url.Values{"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}})))
+	}
+	return journeyFinalizeStage(&st, declared)
+}
+
+// qualityStage builds stage 6: quality evidence, reports, and contract evaluations.
+func (s *journeyState) qualityStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	st := newJourneyStage(client.DatasetJourneyStageQuality, 6, "Quality assessment")
+	declared := client.DatasetJourneyStatusOK
+	if s.qerr != nil {
+		st.Summary = "quality evidence is unavailable"
+		journeyAddGap(&st, "quality_unavailable", resolved.Ref.Commit, fmt.Sprintf("quality evidence is unavailable: %v", s.qerr))
+		declared = client.DatasetJourneyStatusUnknown
+	} else {
+		q := s.qualityDoc
+		st.Gaps = append(st.Gaps, q.Gaps...)
+		st.Truncated = q.Truncated || q.JobsTruncated
+		st.Counts["producerJobs"] = int64(len(q.ProducerJobs))
+		st.Counts["contracts"] = int64(len(q.ContractBindings))
+		st.Counts["evaluations"] = int64(len(q.ContractEvaluations))
+		reports := int64(0)
+		quarantined := int64(0)
+		for _, pj := range q.ProducerJobs {
+			if pj.Quality.ReportAvailable {
+				reports++
+				st.Evidence = append(st.Evidence, journeyEvidence("job-quality", pj.JobID, "/api/v1/jobs/"+url.PathEscape(pj.JobID)+"/quality"))
+			}
+			if pj.Quality.Quarantined {
+				quarantined++
+			}
+			if pj.JobID != "" && pj.Pipeline != "" {
+				st.Links = append(st.Links, journeyLink("job", "Producer "+pj.JobID, journeyJobHash(pj.Pipeline, pj.JobID, nil)))
+			}
+		}
+		st.Counts["qualityReports"] = reports
+		st.Counts["quarantined"] = quarantined
+		for _, ev := range q.ContractEvaluations {
+			if ev.EvaluationID != "" {
+				st.Evidence = append(st.Evidence, journeyEvidence("contract-evaluation", ev.EvaluationID, "/api/v1/contracts/evaluations/"+url.PathEscape(ev.EvaluationID)))
+			}
+		}
+		st.Summary = fmt.Sprintf("quality outcome %s: %d producer job(s), %d report(s), %d contract evaluation(s)", q.Outcome, len(q.ProducerJobs), reports, len(q.ContractEvaluations))
+		st.Evidence = append(st.Evidence, journeyEvidence("quality", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/quality", url.Values{
+			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit},
+			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "evaluationsLimit": {strconv.Itoa(s.limits.EvaluationsLimit)},
+		})))
+		st.Links = append(st.Links, journeyLink("quality", "Quality", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "quality", nil)))
+		switch q.Outcome {
+		case "passed":
+			// explicit pass evidence only
+		case "failed":
+			journeyAddReason(&st, "quality_failed", true, "quality reports or contract evaluations failed")
+			declared = client.DatasetJourneyStatusBlocked
+		case "warned":
+			journeyAddReason(&st, "quality_warned", false, "quality evidence has non-blocking warnings")
+			declared = client.DatasetJourneyStatusAttention
+		case "unavailable":
+			journeyAddGap(&st, "quality_unavailable", resolved.Ref.Commit, "quality evidence is incomplete or unavailable")
+			declared = client.DatasetJourneyStatusUnknown
+		default:
+			if len(q.ProducerJobs) == 0 && len(q.ContractBindings) == 0 && len(q.ContractEvaluations) == 0 {
+				journeyAddReason(&st, "no_quality_policy", false, "no quality policy, contract, or producer quality evidence applies")
+				declared = client.DatasetJourneyStatusNotApplicable
+			} else {
+				journeyAddGap(&st, "quality_unavailable", resolved.Ref.Commit, "quality evidence is absent for a revision with quality policy/contract evidence")
+				declared = client.DatasetJourneyStatusUnknown
+			}
+		}
+	}
+	return journeyFinalizeStage(&st, declared)
+}
+
+// comparisonStage builds stage 7: revision comparison answers and gaps.
+func (s *journeyState) comparisonStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	compare := s.compare
+	st := newJourneyStage(client.DatasetJourneyStageComparison, 7, "Comparison")
+	st.Counts["answers"] = 8
+	st.Counts["gaps"] = int64(len(compare.Gaps))
+	if compare.Answers.WhatChanged.Summary.TotalChanges > 0 || compare.Base != nil {
+		st.Counts["changedFiles"] = int64(compare.Answers.WhatChanged.Summary.TotalChanges)
+	}
+	st.Truncated = compare.Truncated
+	st.Gaps = append(st.Gaps, compare.Gaps...)
+	st.Evidence = append(st.Evidence, journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", url.Values{
+		"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
+		"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "maxFiles": {strconv.Itoa(s.limits.MaxFiles)},
+		"maxRows": {strconv.Itoa(s.limits.MaxRows)}, "maxBytes": {strconv.Itoa(s.limits.MaxBytes)},
+	})))
+	st.Links = append(st.Links, journeyLink("compare", "Compare revisions", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "compare", url.Values{"base": {s.requested.Base}})))
+	declared := client.DatasetJourneyStatusOK
+	if compare.Base == nil && compare.BaseSource == "none" {
+		st.Summary = "no base revision resolved; comparison answers are not applicable"
+		journeyAddReason(&st, "no_base", false, "no base revision was resolved for comparison")
+		declared = client.DatasetJourneyStatusNotApplicable
+	} else {
+		baseCommit := resolved.Ref.Commit
+		if compare.Base != nil && compare.Base.Commit != "" {
+			baseCommit = compare.Base.Commit
+		}
+		st.Summary = fmt.Sprintf("comparison over %s..%s: %d changed file(s), %d answer gap(s)", journeyShortID(baseCommit), journeyShortID(resolved.Ref.Commit), compare.Answers.WhatChanged.Summary.TotalChanges, len(compare.Gaps))
+	}
+	if len(st.Gaps) > 0 && declared != client.DatasetJourneyStatusNotApplicable {
+		declared = client.DatasetJourneyStatusUnknown
+	}
+	return journeyFinalizeStage(&st, declared)
+}
+
+// promotionStage builds stage 8: destination promotion eligibility and links.
+func (s *journeyState) promotionStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	overview := s.overview
+	headAssess := s.compare.Assessment.Head
+	st := newJourneyStage(client.DatasetJourneyStagePromotion, 8, "Promotion eligibility")
+	declared := client.DatasetJourneyStatusOK
+	st.Counts["blocking"] = 0
+	st.Counts["warnings"] = 0
+	if s.destPlan != nil {
+		destPlan := s.destPlan
+		st.Counts["blocking"] = int64(len(destPlan.Blocking))
+		st.Counts["warnings"] = int64(len(destPlan.Warnings))
+		if destPlan.Applyable {
+			st.Counts["applyable"] = 1
+		}
+		st.Evidence = append(st.Evidence, journeyEvidence("promotion-plan", destPlan.PlanHash, "/api/v1/promotions/plan"))
+		st.Summary = fmt.Sprintf("destination %s@%s: applyable=%t blocking=%d warnings=%d", destPlan.Repo, destPlan.Branch, destPlan.Applyable, len(destPlan.Blocking), len(destPlan.Warnings))
+		if !destPlan.Applyable {
+			declared = client.DatasetJourneyStatusBlocked
+			journeyAddReason(&st, "promotion_blocked", true, fmt.Sprintf("destination promotion plan is not applyable (%d blocking check(s))", len(destPlan.Blocking)))
+			for i, b := range destPlan.Blocking {
+				if i >= 5 {
+					break
+				}
+				journeyAddReason(&st, firstNonEmpty(b.Code, "promotion_blocking"), true, b.Message)
+			}
+		}
+		if len(destPlan.Warnings) > 0 {
+			journeyAddReason(&st, "promotion_warnings", false, fmt.Sprintf("promotion plan has %d warning(s)", len(destPlan.Warnings)))
+			if declared == client.DatasetJourneyStatusOK {
+				declared = client.DatasetJourneyStatusAttention
+			}
+		}
+		if destPlan.DownstreamSummary.Inconsistent > 0 {
+			journeyAddReason(&st, "downstream_inconsistent", false, fmt.Sprintf("%d downstream dataset(s) are inconsistent with the destination revision", destPlan.DownstreamSummary.Inconsistent))
+			if declared == client.DatasetJourneyStatusOK {
+				declared = client.DatasetJourneyStatusAttention
+			}
+		}
+	} else {
+		st.Summary = fmt.Sprintf("destination %s plan evidence is unavailable", s.destRaw)
+		journeyAddGap(&st, "promotion_plan_unavailable", s.destRaw, fmt.Sprintf("destination promotion plan is unavailable: %v", s.destErr))
+		declared = client.DatasetJourneyStatusUnknown
+	}
+	if overview.Promotion.LatestRecordID != "" {
+		st.Counts["records"] = 1
+		st.Evidence = append(st.Evidence, journeyEvidence("promotion-record", overview.Promotion.LatestRecordID, "/api/v1/promotions/"+url.PathEscape(overview.Promotion.LatestRecordID)))
+	}
+	if overview.Promotion.ActivePromotionID != "" {
+		journeyAddReason(&st, "promotion_pending", false, fmt.Sprintf("active promotion %s is %s", overview.Promotion.ActivePromotionID, overview.Promotion.LatestStatus))
+		if declared == client.DatasetJourneyStatusOK {
+			declared = client.DatasetJourneyStatusAttention
+		}
+	}
+	if overview.Promotion.RollbackAvailable {
+		st.Counts["rollbackAvailable"] = 1
+	}
+	if headAssess != nil && headAssess.Available {
+		st.Counts["productionEligible"] = 0
+		if headAssess.ProductionEligible {
+			st.Counts["productionEligible"] = 1
+		}
+	}
+	for _, pr := range s.producers {
+		if pr.job != nil && pr.job.JobID != "" {
+			st.Links = append(st.Links, journeyLink("job", "Producer "+pr.job.JobID, journeyJobHash(pr.job.Pipeline, pr.job.JobID, nil)))
+		}
+	}
+	st.Links = append(st.Links, journeyLink("promote", "Promote revision", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "promote", url.Values{"destination": {s.destRaw}})))
+	st.Links = append(st.Links, journeyLink("rollback", "Rollback", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "rollback", nil)))
+	return journeyFinalizeStage(&st, declared)
+}
+
+// recoveryStage builds stage 9: failed-producer recovery and rollback evidence.
+func (s *journeyState) recoveryStage() client.DatasetJourneyStage {
+	resolved := s.resolved
+	overview := s.overview
+	st := newJourneyStage(client.DatasetJourneyStageRecoveryRollback, 9, "Recovery and rollback")
+	declared := client.DatasetJourneyStatusOK
+	recoverySummaries := map[string]*client.RecoverySummary{}
+	unreplayable := false
+	retryAvailable := false
+	for _, pr := range s.failedProducers {
+		if pr.rec == nil || pr.job == nil {
+			continue
+		}
+		rec := pr.rec
+		var ass *client.AssessmentSummary
+		if s.d != nil {
+			ass = s.d.assessmentSummaryForJobRec(rec)
+		}
+		var disp *client.DispositionSummary
+		if ass != nil {
+			disp = s.d.dispositionSummaryForJobRec(rec)
+			ass.Disposition = disp
+		}
+		summary := s.d.recoverySummaryForJobRec(rec, ass, disp)
+		recoverySummaries[rec.ID] = summary
+		st.Counts["failedProducers"]++
+		st.Evidence = append(st.Evidence,
+			journeyEvidence("recovery", rec.ID, "/api/v1/explain/job/"+url.PathEscape(rec.ID)),
+			journeyEvidence("explain-job", rec.ID, "/api/v1/explain/job/"+url.PathEscape(rec.ID)),
+			journeyEvidence("job", rec.ID, "/api/v1/jobs/"+url.PathEscape(rec.ID)),
+		)
+		st.Links = append(st.Links,
+			journeyLink("job", "Failed job "+rec.ID, journeyJobHash(rec.Pipeline, rec.ID, nil)),
+			journeyLink("replay", "Inspect replay options", journeyJobHash(rec.Pipeline, rec.ID, url.Values{"replay": {"failed-only"}})),
+		)
+		if summary == nil {
+			journeyAddGap(&st, "recovery_unavailable", rec.ID, fmt.Sprintf("recovery evidence for failed job %s is unavailable", rec.ID))
+			continue
+		}
+		hasRetry := false
+		for _, a := range summary.SuggestedActions {
+			if a.Kind == client.RecoveryActionRetryFailed {
+				hasRetry = true
+				retryAvailable = true
+				journeyAddReason(&st, "retry_available", false, fmt.Sprintf("failed-only replay action is available for job %s: %s", rec.ID, a.Command))
+			}
+		}
+		if !hasRetry && summary.Counts.Failed > 0 {
+			unreplayable = true
+			journeyAddReason(&st, "producer_unreplayable", true, fmt.Sprintf("failed job %s has failed datums but no replay action is available", rec.ID))
+		}
+	}
+	if len(recoverySummaries) > 0 {
+		st.Counts["reusableDatums"] = 0
+		st.Counts["failedDatums"] = 0
+		for _, summary := range recoverySummaries {
+			st.Counts["reusableDatums"] += int64(summary.Counts.Processed + summary.Counts.Recovered)
+			st.Counts["failedDatums"] += int64(summary.Counts.Failed)
+		}
+	}
+	if unreplayable {
+		declared = client.DatasetJourneyStatusBlocked
+	}
+	// Rollback candidate/availability evidence.
+	if overview.Promotion.RollbackAvailable {
+		st.Counts["rollbackAvailable"] = 1
+		journeyAddReason(&st, "rollback_available", false, "a rollback promotion candidate is available for the destination branch")
+		if declared == client.DatasetJourneyStatusOK {
+			declared = client.DatasetJourneyStatusAttention
+		}
+	} else if overview.Promotion.LatestStatus == promotion.StatusApplied && overview.Promotion.LatestRecordID != "" {
+		st.Counts["rollbackRefused"] = 1
+		journeyAddReason(&st, "rollback_refused", true, fmt.Sprintf("latest applied promotion %s has no available rollback candidate", overview.Promotion.LatestRecordID))
+		declared = client.DatasetJourneyStatusBlocked
+	}
+	if s.destPlan != nil && s.destPlan.DownstreamSummary.Inconsistent > 0 {
+		journeyAddReason(&st, "downstream_inconsistent", false, fmt.Sprintf("%d downstream dataset(s) are inconsistent", s.destPlan.DownstreamSummary.Inconsistent))
+		if declared == client.DatasetJourneyStatusOK {
+			declared = client.DatasetJourneyStatusAttention
+		}
+	}
+	if len(s.failedProducers) == 0 && !overview.Promotion.RollbackAvailable {
+		declared = client.DatasetJourneyStatusNotApplicable
+		if len(st.Gaps) == 0 {
+			journeyAddReason(&st, "no_recovery_action", false, "no failed/killed producer and no rollback candidate exist")
+		}
+	}
+	if retryAvailable {
+		st.Summary = fmt.Sprintf("%d failed producer(s); failed-only replay action available, %d rollback candidate(s)", len(s.failedProducers), boolInt(overview.Promotion.RollbackAvailable))
+	} else if len(s.failedProducers) > 0 {
+		st.Summary = fmt.Sprintf("%d failed producer(s); no replay action available", len(s.failedProducers))
+	} else {
+		st.Summary = fmt.Sprintf("no failed producer; rollback available=%t", overview.Promotion.RollbackAvailable)
+	}
+	for _, pr := range s.producers {
+		if pr.job != nil && pr.job.JobID != "" && !failedProducerContains(s.failedProducers, pr.job.JobID) {
+			st.Evidence = append(st.Evidence, journeyEvidence("job", pr.job.JobID, "/api/v1/jobs/"+url.PathEscape(pr.job.JobID)))
+		}
+	}
+	if overview.Promotion.LatestRecordID != "" {
+		st.Evidence = append(st.Evidence, journeyEvidence("promotion-record", overview.Promotion.LatestRecordID, "/api/v1/promotions/"+url.PathEscape(overview.Promotion.LatestRecordID)))
+	}
+	if s.destPlan != nil {
+		st.Evidence = append(st.Evidence, journeyEvidence("promotion-plan", s.destPlan.PlanHash, "/api/v1/promotions/plan"))
+	}
+	st.Links = append(st.Links, journeyLink("rollback", "Rollback", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "rollback", nil)))
+	return journeyFinalizeStage(&st, declared)
+}
+
+// observeJourneyHeads records mutable branch-head observations after all
+// stages are derived; these observations never alter the resolved
+// subject/base snapshot facts.
+func (s *journeyState) observeJourneyHeads(out *client.DatasetJourney) {
+	resolved := s.resolved
+	if s.subjectHeadTracker != nil {
+		s.subjectHeadTracker.observe(s.d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+	}
+	if s.destHeadTracker != nil && s.destPlan != nil {
+		s.destHeadTracker.observe(s.d.observeJourneyHead(s.destPlan.Repo, s.destPlan.Branch))
+	}
+	var observed client.DatasetJourneyObserved
+	if s.subjectHeadTracker != nil {
+		head := s.subjectHeadTracker.snapshot()
+		observed.SubjectHead = &head
+		ds := &out.Stages[0]
+		switch {
+		case !head.Available:
+			journeyAddReason(ds, "branch_moved", false, fmt.Sprintf("current head of %s@%s is unavailable", head.Repo, head.Branch))
+			journeyAddGap(ds, "current_head_unavailable", head.Repo+"@"+head.Branch, fmt.Sprintf("observed branch %s@%s no longer resolves; stage facts remain pinned to commit %s", head.Repo, head.Branch, journeyShortID(head.SnapshotCommit)))
+		case head.Moved:
+			journeyAddReason(ds, "branch_moved", false, fmt.Sprintf("current head of %s@%s is %s", head.Repo, head.Branch, journeyShortID(head.Commit)))
+			journeyAddGap(ds, "current_head_moved", head.Repo+"@"+head.Branch, fmt.Sprintf("current head %s differs from resolved subject commit %s; stage facts use the resolved commit", journeyShortID(head.Commit), journeyShortID(head.SnapshotCommit)))
+		}
+		if head.ChangedDuringRequest {
+			journeyAddGap(ds, "branch_moved_during_request", head.Repo+"@"+head.Branch, fmt.Sprintf("branch %s@%s moved during the request; stage facts remain pinned to commit %s", head.Repo, head.Branch, journeyShortID(head.SnapshotCommit)))
+		}
+		*ds = journeyFinalizeStage(ds, ds.Status)
+	}
+	if s.destHeadTracker != nil && s.destPlan != nil {
+		head := s.destHeadTracker.snapshot()
+		observed.DestinationHead = &head
+		ps := &out.Stages[7]
+		if head.ChangedDuringRequest {
+			switch {
+			case !head.Available:
+				journeyAddGap(ps, "destination_head_unavailable", head.Repo+"@"+head.Branch, fmt.Sprintf("observed destination branch %s@%s no longer resolves; promotion plan expected head %s", head.Repo, head.Branch, journeyShortID(head.SnapshotCommit)))
+			case head.Commit != head.SnapshotCommit && head.SnapshotCommit != "":
+				journeyAddGap(ps, "destination_head_moved", head.Repo+"@"+head.Branch, fmt.Sprintf("destination head moved to %s after the plan expected %s", journeyShortID(head.Commit), journeyShortID(head.SnapshotCommit)))
+			default:
+				journeyAddGap(ps, "destination_moved_during_request", head.Repo+"@"+head.Branch, fmt.Sprintf("destination branch %s@%s moved during the request", head.Repo, head.Branch))
+			}
+			*ps = journeyFinalizeStage(ps, ps.Status)
+		}
+	}
+	if observed.SubjectHead != nil || observed.DestinationHead != nil {
+		out.Observed = &observed
+	}
+}
+
+// finalizeJourneyRollup computes the cross-stage gap/truncation rollup.
+func finalizeJourneyRollup(out *client.DatasetJourney) {
+	var allGaps []client.DatasetGap
+	truncated := false
+	for i := range out.Stages {
+		if out.Stages[i].Truncated {
+			truncated = true
+		}
+		allGaps = append(allGaps, out.Stages[i].Gaps...)
+	}
+	out.Gaps = datasetPageNormalizeGaps(allGaps)
+	if out.Gaps == nil {
+		out.Gaps = []client.DatasetGap{}
+	}
+	out.Truncated = truncated
+	out.Complete = len(out.Gaps) == 0 && !truncated
+}
