@@ -26,6 +26,12 @@ feature contract.
   run is verified to fail preflight cleanly with no child processes or state.
 - `kubectl` only for the cluster smoke script (`make smoke-k8s`), never for the
   bounded unit/conformance suites.
+- Chrome or Chromium for the optional offline dashboard browser smoke
+  (`node scripts/dashboard-browser-smoke.mjs`). The harness searches `PATH`
+  and honors `CHROME_BIN`; it fails with a named prerequisite diagnostic when
+  no browser is found instead of silently passing. `SANDMAN_BIN` can reuse an
+  existing daemon binary; otherwise the script builds a temporary binary with
+  Go.
 
 ## Zero-selection test guard
 
@@ -60,6 +66,38 @@ Intentional zero-match cases are limited to two optional exceptions:
   running automatically once the benchmark lands under that name. Every
   required Make target and CI selector must match at least one test or
   benchmark; no required selector may rely on a zero-match alternative.
+
+## Browser offline dashboard smoke
+
+`scripts/dashboard-browser-smoke.mjs` is a bounded, dependency-free browser
+harness for the embedded dashboard. It requires Node 18+, a daemon binary
+(built with Go unless `SANDMAN_BIN` is set), and Chrome/Chromium (resolved
+from `--chrome`, `CHROME_BIN`, or `PATH`). It starts:
+
+- an isolated loopback daemon on an ephemeral `127.0.0.1` port with a
+  temporary state directory, `-runner process`, and `-no-mdns`;
+- headless Chrome/Chromium with a temporary profile over the DevTools pipe
+  (`--remote-debugging-pipe`), so no debugging port is opened.
+
+Before navigating, the harness enables CDP `Fetch` interception for every
+request and allows only the exact dashboard origin; external requests are
+failed at the browser layer and recorded. Chrome host-resolver rules also
+deny non-loopback names. The smoke waits on observable state (daemon
+`/api/v1/version`, rendered Flow view, `document.fonts.status`), loads every
+declared local `@font-face`, sends one explicit external probe to prove
+blocking is active, and fails on page exceptions, console errors, local
+asset failures, or any unexpected external request. It asserts the local
+HTML, Vue module, font CSS, at least one `woff2` font, and `/api/v1/version`
+responses, then shuts down both processes and removes temporary state.
+
+Run it directly (a future Make target can wrap the same command):
+
+```sh
+node scripts/dashboard-browser-smoke.mjs
+```
+
+The dependency-free helper tests (`web/test/browser-harness.test.mjs`) run
+with `make test-web` and do not require a browser or daemon binary.
 
 ## Network and port assumptions
 
@@ -172,8 +210,11 @@ make test-lifecycle
 # deterministic document-intelligence reference workflow
 make test-reference-document-intelligence
 
-# offline local-first quickstart smoke (fake docker CLI shim; requires python3)
-make test-local-first-smoke
+ # offline local-first quickstart smoke (fake docker CLI shim; requires python3)
+ make test-local-first-smoke
+
+# offline dashboard browser smoke (requires Chrome/Chromium and Go)
+node scripts/dashboard-browser-smoke.mjs
 
 # compatibility matrix
 go test -count=1 -run '^TestCompatibilityMatrix' .
