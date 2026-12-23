@@ -94,7 +94,8 @@
       "checks": [
         "rolling-upgrade-smoke",
         "self-update-install-and-check",
-        "previous-release-state-migration"
+        "previous-release-state-migration",
+        "upgrade-existing-installation-acceptance"
       ]
     },
     {
@@ -118,7 +119,8 @@
         "backup-restore-properties",
         "backup-restore-daemon-replay",
         "backup-verify-corruption",
-        "backup-semantic-verifier"
+        "backup-semantic-verifier",
+        "backup-restore-state-procedure"
       ]
     }
   ],
@@ -357,6 +359,26 @@
         "./internal/backup"
       ],
       "run": "^(TestSemanticVerifierValidArchive|TestSemanticVerifierValidatesDispositions|TestCapturePlanOrdersDependentsBeforeTargets)$",
+      "timeout": "5m"
+    },
+    {
+      "id": "upgrade-existing-installation-acceptance",
+      "kind": "go-test",
+      "description": "A previous-release state directory upgrades under the current binary, keeps existing pipelines and jobs inspectable, and accepts new work.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestUpgradeExistingInstallationAcceptance$",
+      "timeout": "5m"
+    },
+    {
+      "id": "backup-restore-state-procedure",
+      "kind": "go-test",
+      "description": "The documented backup, verify, restore-drill, and start-on-restored-state procedure preserves repositories, pipeline, and file content through the CLI.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestBackupRestoreStateProcedureAcceptance$",
       "timeout": "5m"
     }
   ]
