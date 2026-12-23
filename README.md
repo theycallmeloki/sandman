@@ -1,5 +1,7 @@
 # Sandman
 
+<img width="1402" height="1122" alt="Sandman hero illustration" src="docs/assets/sandman-hero.png" />
+
 Sandman runs versioned data pipelines across machines you own: start locally
 with Docker, add CPU or GPU workers on your network, and trace every output
 back to its inputs and execution. The same single static binary runs the
@@ -51,8 +53,7 @@ and ports, macOS notes, GPU prerequisites, and updates.
 The four commands above are the complete local-first path: `init` scaffolds
 one of six offline templates, `validate` checks `sandman.yaml` strictly
 offline, and `dev --once` starts an isolated loopback control plane and local
-`cpu` worker under `.sandman/dev/`, publishes the sample input, applies the
-project, runs `transform` to success, and stops both children.
+`cpu` worker under `.sandman/dev/`, publishes the sample input, applies the project, runs `transform` to success, and stops both children.
 
 Expected result: exit `0`, a finished `transform` output commit containing
 `clean.csv` and `summary.json` (the `python-etl` sample reports 5 rows read,
@@ -83,11 +84,10 @@ The core workflow needs no Kubernetes, external database, message broker,
 separate scheduler service, cloud account, object store, or identity
 provider; the embedded daemon control plane owns placement, and one daemon
 per LAN is the normal shape. S3/object-storage connectors, external OIDC, and
-published service ports are optional integrations. The tradeoff is
-intentional: Sandman is smaller and more inspectable than a cluster
-orchestrator, and assumes a trusted private network, explicit placement, and
-container transforms. See [Product positioning](docs/concepts/product-positioning.md)
-for target users and workloads.
+published service ports are optional integrations. The tradeoff is intentional:
+Sandman is smaller and more inspectable than a cluster orchestrator, and assumes
+a trusted private network, explicit placement, and container transforms. See
+[Product positioning](docs/concepts/product-positioning.md) for target users and workloads.
 
 ## How it works
 
