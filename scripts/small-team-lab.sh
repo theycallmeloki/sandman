@@ -93,6 +93,11 @@ while IFS= read -r line || [ -n "$line" ]; do
 			die "invalid manifest key: $key"
 			;;
 	esac
+	case "$key" in
+		*SECRET*|*TOKEN*|*PASSWORD*|*CREDENTIAL*)
+			die "manifest must not carry secrets or credentials ($key); use host-side /etc/sandman/auth.env"
+			;;
+	esac
 	if [ -n "${M[$key]+x}" ]; then
 		die "duplicate manifest key: $key"
 	fi

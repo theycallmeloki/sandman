@@ -247,43 +247,62 @@ Restore procedure:
 
 The small-team lab shape is declared in
 [`deploy/small-team/lab-fleet.env`](../../deploy/small-team/lab-fleet.env)
+(and the three-worker add-capacity shape in
+[`deploy/small-team/lab-fleet-add-capacity.env`](../../deploy/small-team/lab-fleet-add-capacity.env))
 and described in
 [recommended deployments](recommended-deployments.md#small-team-reference-deployment-lab-shape).
-Run the offline exercise before relying on the procedure on real hosts:
+Run the offline reference deployment verification before relying on the
+procedure on real hosts:
 
 ```sh
 scripts/small-team-recovery-exercise.sh
-# optional: reuse a built binary / skip only the Go probe
+# optional: reuse a built binary / skip only the focused Go probes
 scripts/small-team-recovery-exercise.sh --bin ./sandman
 scripts/small-team-recovery-exercise.sh --skip-go-probe
 ```
 
-Expected output ends with `small-team-recovery: OK`. The exercise is
-deterministic and offline (no Docker job execution, network, or cluster) and
-uses a temporary state directory; it never reads or modifies live state. It
-covers:
+Prerequisites: bash, coreutils, awk, and free loopback TCP ports; Go to build
+a temporary binary and run the focused probes unless `--bin`/`SANDMAN_BIN`
+supplies a binary and `--skip-go-probe` is passed. No Docker job execution,
+network, cluster, root, or live state directory is used, and no secret
+material is read. Expected output ends with `small-team-recovery: OK`. The
+exercise covers all four scenarios:
 
-1. **Worker loss semantics:** the focused Go probe
+1. **Add capacity:** the baseline and add-capacity declarations are validated
+   offline with `small-team-lab.sh --check` (2 to 3 workers), the third
+   worker unit is rendered into a temporary tree, and the focused capacity
+   probe `TestBuildCapacityReportDeterministicAndExplicitMissing` checks the
+   report contract. In the live loopback phase, a real `sandman worker`
+   (`lab-worker-a`) registers, a second real worker (`lab-worker-b` with the
+   declared `gpu,cpu,batch` labels) starts, and `sandman capacity report
+   --json` must report `workers.registered` and `workers.live` rising from 1
+   to 2 while `sandman host status --json` lists both hosts.
+2. **Worker loss:** the focused Go probe
    `TestWorkerLossReleasesLeaseAndRestartHasNoOrphanRunningState` drives a
    lost worker, failed attempt settlement, lease release, and a restarted
-   daemon with no orphan running job or retained registry entry.
-2. **Real worker registration and graceful stop:** a loopback daemon
-   (`-runner process -no-mdns`) starts with a real `sandman worker`; the
-   exercise waits for `nodes --json` to show the worker, then sends
-   `SIGTERM` and requires the host to deregister.
+   daemon with no orphan running job or retained registry entry. In the live
+   phase, the exercise sends `SIGTERM` to `lab-worker-a` and requires
+   `host status --json` to drop it while keeping `lab-worker-b`, with
+   capacity falling from 2 to 1; stopping the remaining worker drops
+   capacity to 0.
 3. **Daemon restart:** a tagged repository is written through the API,
    backed up, and the daemon is stopped and restarted on the same state
-   directory; the tag and repository must still read back.
-4. **Backup verify and restore drill:** `sandman backup verify` and
+   directory; the tag and repository must still read back, and the
+   in-memory host registry reports zero registered/live workers.
+4. **Backup verify, restore, and readback:** `sandman backup verify` and
    `sandman backup restore-drill <archive> --deep --json --target <dir>`
-   must report `status: success` and `stateInventoryOk: true`.
-5. **Restored daemon readback:** the daemon starts on the restored directory,
-   serves the tag/repository, and passes `sandman check --json`.
+   must report `status: success` and `stateInventoryOk: true`. The daemon
+   then starts on the restored directory, serves the tag/repository, reports
+   zero registered/live workers, and passes `sandman check --json`.
 
 **Live-lab expectations and limits.** On real hosts, also perform these
 checks (they need actual workers/hosts and are intentionally outside the
 offline exercise):
 
+- Add a worker by editing the manifest, running
+  `scripts/small-team-lab.sh --check` and `--render`, installing the new
+  worker unit, starting the worker service, and observing host status and
+  the capacity report before touching traffic.
 - Kill a worker abruptly (`SIGKILL`) and confirm the affected job attempt
   fails and the host ages out after the 30s heartbeat TTL; the queue then
   re-places on a live compatible worker (or remains explicitly unplaceable).
@@ -301,10 +320,11 @@ offline exercise):
   exec port only from the daemon host; never widen these to a whole subnet
   or expose them off-LAN.
 
-The offline exercise proves orchestration, state restart/restore, and the
-deterministic worker-loss contract; it does not measure live heartbeat-TTL
-timing, container execution on a worker, real disk/network latency, or
-failover (none exists). See [backup.md](backup.md),
+The offline exercise proves declaration validation, live add-capacity and
+worker-loss visibility on a loopback process backend, orchestration, state
+restart/restore, and the deterministic capacity/worker-loss contracts; it
+does not measure live heartbeat-TTL timing, container execution on a worker,
+real disk/network latency, or failover (none exists). See [backup.md](backup.md),
 [worker-draining.md](worker-draining.md), [shutdown.md](shutdown.md), and
 [host operations](../../deploy/ops/README.md).
 

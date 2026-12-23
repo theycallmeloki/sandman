@@ -280,6 +280,21 @@ one worker unit per host (the existing `deploy/sandman-worker.service` with
 only `ExecStart` flags filled in: name, control URL, exec port, advertise,
 labels, and explicit GPU indices), and a deterministic `fleet-summary.json`.
 It never applies units, opens ports, contacts hosts, or writes credentials.
+The declaration validator also rejects secret-bearing keys (`SECRET`, `TOKEN`,
+`PASSWORD`, `CREDENTIAL`) so credentials cannot drift into the manifest.
+To add capacity, edit the declaration and raise `WORKER_COUNT` with a
+`WORKER_<n>_*` block, then validate and render the expanded shape before
+installing the new worker unit; the checked-in three-worker example is
+[`deploy/small-team/lab-fleet-add-capacity.env`](../../deploy/small-team/lab-fleet-add-capacity.env).
+Adding a worker never mutates the daemon state directory:
+
+```sh
+scripts/small-team-lab.sh \
+  --manifest deploy/small-team/lab-fleet-add-capacity.env --check
+scripts/small-team-lab.sh \
+  --manifest deploy/small-team/lab-fleet-add-capacity.env \
+  --render /tmp/sandman-lab-add-capacity
+```
 
 **Capacity and placement expectations.**
 
@@ -290,7 +305,10 @@ It never applies units, opens ports, contacts hosts, or writes credentials.
   filter: a pin to a drained, stale, or unknown host stays unplaceable rather
   than falling back to another worker.
 - Worker host state is in-memory with a 30s heartbeat TTL; leases and
-  in-flight accounting are released on normal settlement. A worker loss
+  in-flight accounting are released on normal settlement. Adding a worker
+  registers it and raises `workers.registered`/`workers.live` in
+  `sandman capacity report --json` and the host status view; removing or
+  losing one lowers them without touching authoritative state. A worker loss
   fails the affected attempt (it is not silently retried on another host),
   and the queued work can re-place once a compatible worker is live. A
   graceful worker shutdown deregisters immediately.
@@ -312,20 +330,34 @@ It never applies units, opens ports, contacts hosts, or writes credentials.
   declaration), copy archives off-host, and keep secrets out of backups;
   recreate secret material from the operator store after a restore.
 
-**Recovery exercise.** Run the deterministic offline exercise to prove the
-operator path on a loopback daemon with the process runner:
+**Reference deployment verification exercise.** Run the deterministic
+offline exercise to prove the add-capacity, worker-loss, daemon-restart, and
+restore operator paths on loopback daemons with the process runner:
 
 ```sh
 scripts/small-team-recovery-exercise.sh
+# optional: reuse a built binary / skip only the focused Go probes
+scripts/small-team-recovery-exercise.sh --bin ./sandman
+scripts/small-team-recovery-exercise.sh --skip-go-probe
 ```
 
-It runs the focused worker-loss/lease-release/restart Go probe, starts a
-real daemon and worker (registration plus graceful deregistration), snapshots
-a tagged state over the API, restarts the daemon, then runs `backup verify`,
+Prerequisites are bash, coreutils, awk, and free loopback TCP ports; Go is
+needed to build a temporary binary and run the focused probes unless `--bin`
+or `SANDMAN_BIN` is provided and `--skip-go-probe` is passed. It needs
+neither Docker jobs, a network, root, nor a cluster, and it never touches a
+live state directory or secret material. The exercise validates the baseline
+and add-capacity declarations offline (including rendering the third worker
+unit), runs the focused capacity determinism and worker-loss/lease-release/
+restart Go probes, starts a real loopback daemon, registers `lab-worker-a`,
+adds `lab-worker-b` and requires `sandman capacity report --json` to report
+`workers.registered`/`workers.live` rising from 1 to 2 and both hosts in
+`host status --json`, then gracefully stops each worker and requires
+capacity to drop to 1 and then 0. It snapshots a tagged state over the API,
+restarts the daemon on the same state directory (authoritative state remains
+and the in-memory host registry is empty), then runs `backup verify`,
 `backup restore-drill --deep`, and starts a daemon on the restored directory
-to read the tag back. It needs neither Docker jobs nor a cluster, and it
-never touches a live state directory. Its limits and the live-lab procedures
-are recorded in
+to read the tag back and pass `sandman check --json`. Its limits and the
+live-lab procedures are recorded in
 [runbook-operations.md](runbook-operations.md#small-team-worker-loss-and-daemon-restartrestore-exercise).
 For real hosts, also verify an abrupt worker kill (SIGKILL) ages out after
 the heartbeat TTL, and confirm 4242/9595 are unreachable from an allowed and
