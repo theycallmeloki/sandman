@@ -1,9 +1,9 @@
 package main
 
-// Job replay (sandman-q9y.3.3 / .3.4): re-run a terminal job from its
-// immutable reproducibility manifest rather than from current pipeline
-// heads. A replay is a NEW job linked to the original (ReplayOf) — the
-// original job record and manifest are never mutated. Execution uses the
+// Job replay: re-run a terminal job from its immutable reproducibility
+// manifest rather than from current pipeline heads. A replay is a NEW job
+// linked to the original (ReplayOf) — the original job record and manifest
+// are never mutated. Execution uses the
 // original job's recorded input bindings, recorded pipeline version
 // snapshot, and recorded immutable image digest (pinned as
 // repository@digest); it never silently falls back to the current pipeline

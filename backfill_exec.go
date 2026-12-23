@@ -1,6 +1,6 @@
 package main
 
-// Durable backfill execution (sandman-q9y.3.16).
+// Durable backfill execution.
 //
 // An accepted backfill request is a durable record under
 // <state>/backfills/<id>.json. Each planned (pipeline, revision) item is

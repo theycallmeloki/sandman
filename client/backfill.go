@@ -2,10 +2,10 @@ package client
 
 import "net/url"
 
-// Backfill execution wire contract (sandman-q9y.3.16). A backfill request is
-// accepted by the control plane, persisted as a durable record, and executed
-// as durable jobs pinned to the selected revisions. The record below is both
-// the progress snapshot and the final summary document.
+// Backfill execution wire contract. A backfill request is accepted by the
+// control plane, persisted as a durable record, and executed as durable jobs
+// pinned to the selected revisions. The record below is both the progress
+// snapshot and the final summary document.
 //
 // Schema version 2 adds frozen execution plans (pipeline version, spec
 // commit, image digest, complete input bindings/policy, output branch,

@@ -16,8 +16,8 @@ package main
 //   - terminal immutable audit manifest under <state>/promotions/<id>.json.
 //
 // Same-key retries and startup/same-key reconciliation never compensate an
-// applied CAS and never replay a delivery. Rollback apply is owned by the
-// follow-up rollback bead; this file rejects non-promote actions cleanly.
+// applied CAS and never replay a delivery. Rollback apply is handled by
+// separate rollback handlers; this file rejects non-promote actions cleanly.
 
 import (
 	"bytes"

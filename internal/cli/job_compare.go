@@ -1,6 +1,6 @@
 package cli
 
-// `sandman job compare <job-a> <job-b>` (sandman-q9y.3.5): compare two jobs
+// `sandman job compare <job-a> <job-b>` compares two jobs
 // by their immutable reproducibility manifests and lineage. Comparison is
 // read-only: it fetches both manifests through the existing client API and
 // never mutates a job, manifest, or server state. Registration lives in

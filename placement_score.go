@@ -16,8 +16,7 @@ package main
 // zero cached bytes, stale health is unknown, missing link rates use the
 // policy default, and missing history uses the documented default
 // duration. Every such fallback is recorded in the decision document so
-// `explain` (sandman-9j9.3.42) can render the same snapshot the scheduler
-// used.
+// `explain` can render the same snapshot the scheduler used.
 
 import (
 	"math"

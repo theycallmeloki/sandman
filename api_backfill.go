@@ -1,6 +1,6 @@
 package main
 
-// HTTP routes for durable backfill execution (sandman-q9y.3.16).
+// HTTP routes for durable backfill execution.
 // Registration lives in registerBackfillRoutes so api.go's route table can
 // call it from the daemon's mux; tests exercise the same function directly
 // until that call is wired.

@@ -1,6 +1,6 @@
 package backfill
 
-// Durable backfill storage layout (sandman-9j9.2.24 / B9).
+// Durable backfill storage layout.
 //
 // A backfill is stored under <state>/backfills/ as:
 //

@@ -1,8 +1,7 @@
 package cli
 
-// Authoritative CLI command metadata (sandman-4c0g.5.2). Keep this table in
-// sync with the command constructors; registry tests fail on missing or stale
-// entries.
+// Authoritative CLI command metadata. Keep this table in sync with the
+// command constructors; registry tests fail on missing or stale entries.
 
 var commandRegistryData = withCommandExamples([]CommandMetadata{
 	{Path: "sandman", Short: "sandman — versioned data pipelines on machines you own"},

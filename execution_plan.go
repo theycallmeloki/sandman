@@ -1,6 +1,6 @@
 package main
 
-// Immutable execution-plan routing (sandman-9j9.2.4/.2.5).
+// Immutable execution-plan routing.
 //
 // Every execution-creation path builds its plan once through the registered
 // internal/execution builders and persists it on the job record together
