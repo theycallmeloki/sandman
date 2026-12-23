@@ -55,7 +55,7 @@ statuses as `unknown` (3).
 
 **Check.**
 1. From the monitoring host: `curl -fsS https://<daemon>:<port>/api/v1/metrics | grep sandman_daemon_up`.
-2. Check the daemon process/service (`systemctl status sandmand` or the
+2. Check the Sandman daemon process/service (`systemctl status sandman` or the
    container/pod state) and its logs for crashes or OOM kills.
 3. Check the port/listener and firewall/auth configuration (Basic Auth
    credentials and `SANDMAN_WORKER_TOKEN` must match the scraper).

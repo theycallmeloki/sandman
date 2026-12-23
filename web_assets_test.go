@@ -1,7 +1,7 @@
 package main
 
-// Static and serving guards for the embedded dashboard assets: the
-// dashboard must work offline (no external runtime URLs, fonts vendored
+// Static and serving guards for the Sandman Console assets: the
+// Sandman Console must work offline (no external runtime URLs, fonts vendored
 // with licenses), and vendored Vue/font assets must be served from the
 // embedded FS with the right MIME type and revalidating cache headers.
 
@@ -203,6 +203,43 @@ func TestWebFontsVendoredLocally(t *testing.T) {
 	}
 }
 
+func TestWebBrandingUsesSandmanConsole(t *testing.T) {
+	index, err := webUI.ReadFile("web/index.html")
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+	if !strings.Contains(string(index), "<title>Sandman Console</title>") {
+		t.Errorf("index.html title is not Sandman Console")
+	}
+	manifest, err := webUI.ReadFile("web/site.webmanifest")
+	if err != nil {
+		t.Fatalf("read site.webmanifest: %v", err)
+	}
+	if !strings.Contains(string(manifest), `"name": "Sandman Console"`) ||
+		!strings.Contains(string(manifest), `"short_name": "Sandman Console"`) {
+		t.Errorf("site.webmanifest does not name the Sandman Console")
+	}
+	app, err := webUI.ReadFile("web/app.js")
+	if err != nil {
+		t.Fatalf("read app.js: %v", err)
+	}
+	if !strings.Contains(string(app), `<h1><a href="#/flow">Sandman Console</a></h1>`) {
+		t.Errorf("app.js header is not branded Sandman Console")
+	}
+	if !strings.Contains(string(app), "<span>Sandman Console</span>") {
+		t.Errorf("app.js footer is not branded Sandman Console")
+	}
+	for name, body := range map[string][]byte{
+		"web/index.html":       index,
+		"web/site.webmanifest": manifest,
+		"web/app.js":           app,
+	} {
+		if strings.Contains(string(body), "sandmand") {
+			t.Errorf("%s still uses the old sandmand brand", name)
+		}
+	}
+}
+
 func TestWebVendorAssetsServedWithMimeAndCache(t *testing.T) {
 	h := (&daemon{}).apiHandler()
 	get := func(target string, headers map[string]string) *httptest.ResponseRecorder {
@@ -242,7 +279,7 @@ func TestWebVendorAssetsServedWithMimeAndCache(t *testing.T) {
 		{"/ui/vendor/fonts/barlow-condensed/barlow-condensed-600-latin.woff2", "font/woff2", "wOF2"},
 		{"/ui/vendor/fonts/ATTRIBUTION.txt", "text/plain", "Share Tech Mono"},
 		{"/ui/vendor/fonts/newsreader/OFL.txt", "text/plain", "SIL Open Font License"},
-		{"/ui/site.webmanifest", "application/manifest+json", "sandmand"},
+		{"/ui/site.webmanifest", "application/manifest+json", "Sandman Console"},
 	}
 	for _, c := range checks {
 		rec = get(c.path, nil)

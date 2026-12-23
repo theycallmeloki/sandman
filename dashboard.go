@@ -36,7 +36,7 @@ func cmdDashboard(args []string) {
 	app := tview.NewApplication()
 
 	title := tview.NewTextView().SetDynamicColors(true).
-		SetText("[::b]sandman[::] [gray]fabric dashboard[::-]")
+		SetText("[::b]Sandman[::] [gray]fabric dashboard[::-]")
 	info := tview.NewTextView().SetDynamicColors(true).SetTextAlign(tview.AlignRight)
 	header := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(title, 0, 1, false).

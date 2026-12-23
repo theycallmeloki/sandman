@@ -1,6 +1,6 @@
 # Reverse direction: let the cluster's Prometheus (kube-prometheus-stack,
 # auto-discovers ServiceMonitors tagged release: monitoring) scrape the
-# sandmand control plane running on the LAN VM at 192.168.1.15:4242.
+# Sandman daemon control plane running on the LAN VM at 192.168.1.15:4242.
 # The daemon serves native Prometheus text at GET /api/v1/metrics.
 apiVersion: v1
 kind: Service

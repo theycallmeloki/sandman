@@ -2,9 +2,9 @@
 
 Sandman is a single-team control plane and worker fleet for a trusted
 private network, with an isolated local development mode. Each node runs
-the same static binary. One daemon per LAN is the normal shape; the daemon's
-local runner and registered workers execute containers placed by its control
-plane. There is no Kubernetes, external database, message broker, or separate
+the same static binary. One Sandman daemon per LAN is the normal shape; its
+local runner and registered Sandman workers execute containers placed by its
+control plane. There is no Kubernetes, external database, message broker, or separate
 coordinator service required for the core workflow.
 
 For the user-facing role definitions, see
@@ -18,9 +18,9 @@ For concrete sequencing and data structures, see
 | --- | --- | --- |
 | **Direct peer execution** (`sandman run <node>`) | Opens the job protocol to a daemon node and streams an ephemeral container with live stdin/stdout/stderr, signals, and exit code. The shell chooses placement. | Not a queued pipeline job; no repository commit, provenance record, or retry. Cannot target a worker's placement endpoint directly. |
 | **Ad-hoc worker execution** (`sandman run --worker <name>`) | Resolves a registered execution worker through the control plane and calls its `/exec` endpoint with live output. | Not placed by a pipeline; no commit or provenance. |
-| **Embedded control plane** (`sandman daemon`, `sandman dev`) | The single binary contains the daemon, API, embedded read-only dashboard, discovery, and state handling. `dev` starts an isolated loopback control plane and local worker under `.sandman/dev/`. `init` and `validate` are offline. | Not a SaaS control plane, database, or separate coordinator service; not required for scaffolding or validation. |
+| **Embedded control plane** (`sandman daemon`, `sandman dev`) | The single binary contains the Sandman daemon, API, embedded read-only Sandman Console, discovery, and state handling. `dev` starts an isolated loopback control plane and local Sandman worker under `.sandman/dev/`. `init` and `validate` are offline. | Not a SaaS control plane, database, or separate coordinator service; not required for scaffolding or validation. |
 | **Managed pipeline execution** | Pipelines subscribe to input revisions. The daemon creates a job, freezes input bindings, places it on the local runner or a matching registered worker, runs datums in the transform container, commits `OUT`, records provenance and a manifest, and propagates success downstream. | Not an automatic cluster scheduler; no preemption, autoscaling, or cross-pipeline resource broker. Parallelism and resource requests are per pipeline; backfill is explicit. |
-| **Worker participation** | `sandman worker` registers with a control plane, advertises address, placement labels, capabilities, and GPUs, and executes containers for placed jobs and `/exec`. | Not a second daemon and does not serve the job protocol for `sandman run <node>`. Does not schedule the fleet by itself. |
+| **Worker participation** | A Sandman worker (`sandman worker`) registers with a control plane, advertises address, placement labels, capabilities, and GPUs, and executes containers for placed jobs and `/exec`. | Not a second daemon and does not serve the job protocol for `sandman run <node>`. Does not schedule the fleet by itself. |
 | **External infrastructure** | Local use needs Linux/macOS, the binary, Docker, and the declared image locally or pullable. Multi-machine use adds network reachability and a private LAN (mDNS on one L2 segment, or `sandman attach`/static `-control`). | No Kubernetes, external database, message broker, separate scheduler service, cloud account, object store, or identity provider is required for core workflows. S3, OIDC, and published service ports are optional. |
 
 ## Design principles
@@ -45,8 +45,8 @@ For concrete sequencing and data structures, see
 
 ## Control plane
 
-The daemon is the control plane: it serves the HTTP API, embedded dashboard,
-and line-oriented job protocol, owns the Docker socket, places pipeline
+The Sandman daemon is the control plane: it serves the HTTP API, the Sandman
+Console, and the line-oriented job protocol, owns the Docker socket, places pipeline
 jobs, and records provenance. Pipelines subscribe to input revisions; every
 commit carries its parentage, so the daemon knows what runs next, what
 depends on what, and how failures propagate. Provenance is the graph edge:
@@ -116,9 +116,9 @@ processes.
 
 The JSON API lives on the **same port** as the job protocol: each
 connection is routed by its first bytes (an HTTP method line goes to the
-API, `HELLO` to the text protocol). The dashboard rides that port too. On
-the worker side, the placement API and `/exec` endpoint use the worker's
-advertised exec port; they are not the daemon job-protocol port.
+API, `HELLO` to the text protocol). The Sandman Console rides that port too.
+On the worker side, the placement API and `/exec` endpoint use the Sandman
+worker's advertised exec port; they are not the daemon job-protocol port.
 
 ## State
 
@@ -150,4 +150,4 @@ conformance suite (`go test ./conformance/`) is the behavior contract: one
 test per spec record, driving the API through the `client` package against a
 booted daemon. If you change behavior, the suite is what says so. See
 [CONTRIBUTING.md](../../CONTRIBUTING.md) for development and test details and
-[sdk.md](../guides/sdk.md) for the Python client.
+[sdk.md](../guides/sdk.md) for the Sandman Python SDK.

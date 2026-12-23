@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bounded clean-environment verification for the sandman-pipelines Python SDK.
+# Bounded clean-environment verification for the Sandman Python SDK (sandman-pipelines distribution).
 #
 # Builds (or reuses with SANDMAN_SDK_DIST_DIR) the wheel and sdist, writes and
 # verifies the per-file .sha256 checksums exactly as documented in

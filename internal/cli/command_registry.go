@@ -96,7 +96,7 @@ var commandGroupInfo = []CommandGroupInfo{
 	{
 		ID:      GroupOperatingSandman,
 		Title:   "Operating Sandman",
-		Summary: "Run daemons and workers, operate the fleet, storage, quotas, notifications, and access.",
+		Summary: "Run the Sandman daemon and Sandman workers, operate the fleet, storage, quotas, notifications, and access.",
 		Example: "  sandman daemon\n" +
 			"  sandman worker --control http://127.0.0.1:4242 --label gpu\n" +
 			"  sandman backup sandman-backup.tar.gz",

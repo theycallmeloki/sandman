@@ -148,7 +148,7 @@ The `client` package is the typed Go client for the whole API, and the
 conformance suite (`go test ./conformance/`) is the behavior contract: one
 test per spec record, driving the API through the `client` package against a
 booted daemon. If you change behavior, the suite is what says so. The
-Python SDK is documented in [docs/guides/sdk.md](docs/guides/sdk.md); shared JSON
+Sandman Python SDK is documented in [docs/guides/sdk.md](docs/guides/sdk.md); shared JSON
 conventions are in [docs/reference/json-contracts.md](docs/reference/json-contracts.md).
 
 Behavior and contract changes should be reflected in focused conformance tests

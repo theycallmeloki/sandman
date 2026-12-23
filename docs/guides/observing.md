@@ -1,10 +1,10 @@
 # Observing: logs, jobs, metrics, dashboard
 
-Status: Stable — current logs, inspection, metrics, and embedded dashboard
+Status: Stable — current logs, inspection, metrics, and Sandman Console
 contract.
 
 This page covers logs, job/datum inspection, reproducibility manifests,
-artifacts, metrics, stats, and the embedded web UI. For replay and compare
+artifacts, metrics, stats, and the Sandman Console. For replay and compare
 workflows, see [reproduce-replay.md](reproduce-replay.md) and
 [job-compare.md](job-compare.md). For the dataset revision page, see
 [dataset-exploration.md](dataset-exploration.md).
@@ -106,14 +106,14 @@ that adapts to any terminal size, colors, and `q`/ctrl-c to quit. Each node
 row carries its own cpu/mem gauge; the rows below it break the node down
 per container. On short terminals the table scrolls with the mouse wheel,
 `j`/`k`, `PgUp`/`PgDn`, `Home`/`End`. Any tool can consume the JSONL; the
-dashboard is only one consumer. For a browser, the daemon also serves a
-read-only web console (see [Web UI](#web-ui)).
+dashboard is only one consumer. For a browser, the Sandman daemon also serves
+the read-only Sandman Console (see [Web UI](#web-ui)).
 
 ## Web UI
 
-A read-only dashboard ships embedded in the daemon: point a browser at the
-daemon's port (`http://<host>:4242`) and you get an operator's console
-organized around questions, not resource types:
+The read-only Sandman Console is embedded in the Sandman daemon: point a
+browser at the daemon's port (`http://<host>:4242`) and you get an
+operator console organized around questions, not resource types:
 
 - **Flow**: is the DAG moving, and how does data flow? A pulse row
   (jobs running/queued, datums in flight, failures in the last 24h,
@@ -148,19 +148,19 @@ organized around questions, not resource types:
   diff, validation, provenance, downstream, delivery) and allow a confirmed,
   idempotency-keyed apply through the guarded `POST /api/v1/promotions`
   endpoint, with a copyable CLI fallback and same-origin/CSRF + Basic Auth
-  enforcement. Daemon authentication gates the dashboard and API (Basic Auth
-  or the opt-in `rbac`/session/OIDC slice); the dashboard login UI and
-  complete per-resource RBAC checks for promotion routes remain deferred.
+  enforcement. Sandman daemon authentication gates the Sandman Console and API
+  (Basic Auth or the opt-in `rbac`/session/OIDC slice); the Sandman Console
+  login UI and complete per-resource RBAC checks for promotion routes remain deferred.
 
 Drill from pipeline → job → datum with per-job logs and live auto-refresh
 while jobs run, and follow pipeline/source links into the dataset page. A
 persistent header pulse and an attention badge follow you across views. The
-dashboard is served on the same port as the API (`GET /` serves the page,
-`/ui/*` its assets; the API's `/api/v1/...` routes and the uniform JSON 404
-for unknown paths are untouched). All ordinary writes still go through the
+Sandman Console is served on the same port as the API (`GET /` serves the
+page, `/ui/*` its assets; the API's `/api/v1/...` routes and the uniform JSON
+404 for unknown paths are untouched). All ordinary writes still go through the
 CLI (`sandman pipeline start`, `run`, `update`, …); the sole browser mutation
 is the guarded, confirmed promotion/rollback apply on the dataset page. No
-build step: the dashboard is plain Vue 3 vendored into its embedded assets
-with its MIT license and resolved through a local ESM import map; its
-webfonts are vendored locally with their OFL licenses, so the dashboard
+build step: the Sandman Console is plain Vue 3 vendored into its embedded
+assets with its MIT license and resolved through a local ESM import map; its
+webfonts are vendored locally with their OFL licenses, so the Sandman Console
 makes no external runtime requests.

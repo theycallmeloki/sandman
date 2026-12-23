@@ -33,7 +33,7 @@ the promotion, assessment, analysis, and browser surfaces it reuses are in
 
 `sandman dashboard` is the node/container terminal dashboard; it is not the
 revision comparison view. The comparison UI is the dataset page Compare tab
-in the browser console.
+in the Sandman Console.
 
 ## Compare revisions
 
@@ -445,7 +445,7 @@ Fail-closed rules to rely on:
    ```
 
    For a parent-based review, run `sandman explain revision data@staging
-   --destination data@prod --json`. The Compare tab in the dashboard gives
+   --destination data@prod --json`. The Compare tab in the Sandman Console gives
    the same review interactively.
 
 2. **Check completeness first.** Read top-level `complete`, `truncated`, and
@@ -708,7 +708,7 @@ before treating the review as clean. Use the evidence target and
 to find the missing evidence; do not assume the revision is eligible because
 the comparison returned a document.
 
-### Example: dashboard Compare tab
+### Example: Sandman Console Compare tab
 
 Open:
 

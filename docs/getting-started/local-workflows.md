@@ -491,11 +491,11 @@ and serialized:
 
 | Listener | Default | Binding | Override |
 | --- | --- | --- | --- |
-| Dev control plane and dashboard | port from `contexts.dev.address` (generated: `14242`), else `14242` | `127.0.0.1` only | `--port N`; `--port 0` ephemeral |
+| Dev control plane and Sandman Console | port from `contexts.dev.address` (generated: `14242`), else `14242` | `127.0.0.1` only | `--port N`; `--port 0` ephemeral |
 | Dev worker exec endpoint | ephemeral | `127.0.0.1` only | `--worker-port N` |
 
-The dashboard URL is `http://127.0.0.1:<daemon-port>/`; the API base is the
-same address. The embedded web console is served on the API port. `dev`
+The Sandman Console URL is `http://127.0.0.1:<daemon-port>/`; the API base is the
+same address. The Sandman Console is served on the API port. `dev`
 never binds a non-loopback interface and never advertises a port on the LAN.
 
 ### Logs

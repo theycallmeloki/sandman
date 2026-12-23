@@ -35,7 +35,7 @@ sandman explain job <job-id>             # bindings, attempts, evidence, recover
 sandman explain job <job-id> --json
 ```
 
-The browser dashboard's job page (`#/pipelines/<pipeline>/jobs/<job-id>`) also
+The Sandman Console's job page (`#/pipelines/<pipeline>/jobs/<job-id>`) also
 renders the same read-only recovery summary for failed/killed jobs from
 `GET /api/v1/jobs/{id}`; its suggested actions are shown as copyable commands
 and are never executed by the page.

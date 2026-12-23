@@ -780,7 +780,7 @@ Behavioral contracts:
   invite create responses use `Cache-Control: no-store`; errors are uniform
   (`unauthorized`/`forbidden`/`not_found`) and never hint whether a wrong
   token is revoked vs expired vs unknown.
-- UI: the embedded dashboard gains a same-origin login/redirect flow when
+- UI: the Sandman Console gains a same-origin login/redirect flow when
   OIDC providers exist, sends `X-Sandman-CSRF` on unsafe requests (fetching
   the token from the same-origin endpoint), renders whoami/logout, and never
   stores tokens in localStorage/sessionStorage or URLs. Static assets and

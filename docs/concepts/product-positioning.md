@@ -21,6 +21,19 @@ Shortform for metadata or a CLI tagline:
 
 > Versioned data pipelines on machines you own.
 
+## Product names
+
+Use these names consistently in product and operator surfaces:
+
+| Name | What it is |
+| --- | --- |
+| **Sandman** | The product: a single-team control plane and worker fleet for a trusted private network. |
+| **`sandman`** | The CLI binary and command name. |
+| **Sandman daemon** | The control plane role, started by `sandman daemon`. |
+| **Sandman worker** | The execution host role, started by `sandman worker`. |
+| **Sandman Console** | The read-only browser app served by the daemon at `/` (assets under `/ui/`). |
+| **Sandman Python SDK** | The Python package for the HTTP JSON API (`sandman-pipelines` distribution, `sandman` import package). |
+
 Do not describe Sandman as a Kubernetes replacement, a cloud service, or a
 multi-tenant platform. It is a single-team control plane and worker fleet for
 a trusted private network, with an isolated local development mode.
@@ -83,10 +96,10 @@ material:
    input). A job runs the image and command, writes its `OUT` directory as a
    new commit in the pipeline's output repository, and records what produced
    it.
-3. **The daemon coordinates and workers execute.** Each node runs the same
-   binary. A daemon provides the control plane, API, discovery, and embedded
-   dashboard; a worker registers with it and runs containers. One daemon per
-   LAN is the normal shape.
+3. **The Sandman daemon coordinates and Sandman workers execute.** Each node
+   runs the same binary. A Sandman daemon provides the control plane, API,
+   discovery, and the embedded Sandman Console; a Sandman worker registers
+   with it and runs containers. One Sandman daemon per LAN is the normal shape.
 4. **Everything is files and provenance.** State is plain files under a
    state directory, not an external database. Output commits carry lineage to
    input commits, pipeline versions, execution participants, and image
@@ -99,9 +112,9 @@ Do not use "runs on the fleet" as a catch-all. Use the precise role below.
 | Term | What it means | What it is not |
 | --- | --- | --- |
 | **Direct peer execution** | `sandman run <node> -- <image> <cmd...>` opens the job protocol to a daemon node and streams an ephemeral container with live stdin/stdout/stderr, signals, and the container's exit code. The shell chooses placement (for example `sandman nodes \| grep gpu \| ...`). `sandman run --worker <name>` targets a registered execution worker ad hoc through its `/exec` endpoint, resolving the worker by name via the control plane. | It is not a queued or scheduled pipeline job. It produces no repository commit, provenance record, or automatic retry. `run <node>` cannot target a worker's placement endpoint directly. |
-| **Embedded control plane** | The single `sandman` binary contains the daemon/control plane, API, embedded read-only dashboard, discovery, and state handling. `sandman daemon` runs it as a node service. `sandman dev` starts an isolated loopback control plane (plus a local worker when placement requires one) under the project's `.sandman/dev/` directory, with its own state, logs, and ephemeral loopback ports. `sandman init` and `sandman validate` are offline and need no control plane at all. | It is not a SaaS control plane, and it is not a database or external coordinator. It is not required for scaffolding or validation. |
+| **Embedded control plane** | The single `sandman` binary contains the Sandman daemon (control plane), API, embedded read-only Sandman Console, discovery, and state handling. `sandman daemon` runs it as a node service. `sandman dev` starts an isolated loopback control plane (plus a local Sandman worker when placement requires one) under the project's `.sandman/dev/` directory, with its own state, logs, and ephemeral loopback ports. `sandman init` and `sandman validate` are offline and need no control plane at all. | It is not a SaaS control plane, and it is not a database or external coordinator. It is not required for scaffolding or validation. |
 | **Managed pipeline execution** | Declarative or API-created pipelines subscribe to input revisions. On a matching commit (or cron/size trigger), the daemon creates a job, freezes input bindings, places it on the local daemon runner or a matching registered worker, runs datums in the transform container, commits `OUT`, records provenance and a reproducibility manifest, and propagates successful output to downstream pipelines. Failures and retries are recorded. | It is not an automatic cluster scheduler: there is no preemption, autoscaling, or cross-pipeline resource broker. Parallelism and resource requests are per pipeline; historical backfill is explicit. |
-| **Worker participation** | A `sandman worker` process registers with a control plane, advertises an address, placement labels (such as `cpu` or `gpu`), capabilities, and GPUs, and executes containers for placed jobs and `/exec` requests. It has no control-plane duties. The control plane places work onto it; it does not schedule the fleet by itself. | A worker is not a second daemon and does not advertise the job protocol for `sandman run <node>`. A local worker is started automatically by `sandman dev` for placed pipelines; a distributed worker is started explicitly. |
+| **Worker participation** | A Sandman worker process (`sandman worker`) registers with a control plane, advertises an address, placement labels (such as `cpu` or `gpu`), capabilities, and GPUs, and executes containers for placed jobs and `/exec` requests. It has no control-plane duties. The control plane places work onto it; it does not schedule the fleet by itself. | A Sandman worker is not a second daemon and does not advertise the job protocol for `sandman run <node>`. A local worker is started automatically by `sandman dev` for placed pipelines; a distributed worker is started explicitly. |
 | **External infrastructure requirements** | Core local use requires Linux or macOS, the `sandman` binary, Docker for container execution (the quickstart's placed templates check `docker version`), and the declared image available locally or pullable from its registry. Multi-machine use additionally requires network reachability and a private LAN; mDNS discovery works on one L2 segment, with `sandman attach` or a static `-control` URL for routed hosts. | No Kubernetes, external database, message broker, scheduler daemon, cloud account, object store, or identity provider is required for the core local and LAN workflows. S3/object-storage connectors, external OIDC, and published service ports are optional integrations, not prerequisites. |
 
 ## Why Sandman is useful
@@ -139,14 +152,15 @@ Requirements, stated plainly:
   installed `sandman` binary, loopback ports free, and `python:3.12-slim`
   available on the Docker host (the templates do not pull images themselves;
   first-time pulls need network).
-- **Distributed fleet:** a control-plane host running `sandman daemon`
-  (default `:4242`), execution hosts running `sandman worker` with Docker and
+- **Distributed fleet:** a control-plane host running a Sandman daemon
+  (`sandman daemon`, default `:4242`), execution hosts running Sandman workers
+  (`sandman worker`) with Docker and
   a reachable advertised address (`-advertise` for remote hosts), placement
   labels matching the pipeline (for example `-label cpu` or GPU
   advertisement), and network/mDNS visibility or an explicit static peer or
   `-control` URL.
 - **Trust:** private LAN or an L2 segment you control. Optional HTTP Basic
-  Auth covers the HTTP API, MCP, dashboard, and worker registration when
+  Auth covers the HTTP API, MCP, Sandman Console, and worker registration when
   configured; the text job protocol is outside HTTP auth; worker `/exec` and
   cache/object worker routes are unauthenticated unless a shared
   `SANDMAN_WORKER_TOKEN` is set on both ends and the worker is reachable, and
@@ -229,11 +243,12 @@ inspect.
 
 - **Local requirements:** Linux or macOS, Docker, and `python:3.12-slim`
   available locally (or network access to pull it).
-- **Distributed:** run one `sandman daemon` control plane on a host and
-  `sandman worker` on machines with CPU or GPU capacity; no Kubernetes,
-  database, broker, or cloud account is required for the core workflow.
+- **Distributed:** run one Sandman daemon (`sandman daemon`) control plane on a
+  host and Sandman workers (`sandman worker`) on machines with CPU or GPU
+  capacity; no Kubernetes, database, broker, or cloud account is required for
+  the core workflow.
 - **Trust:** built for one team on a private LAN with one control plane per
-  LAN. The daemon owns the Docker socket; keep fabric ports private. See
+  LAN. The Sandman daemon owns the Docker socket; keep fabric ports private. See
   [Security](#security).
 
 Next: [Quickstart](docs/getting-started/quickstart.md) ·
@@ -294,7 +309,7 @@ sandman get transform@master:summary.json --addr 127.0.0.1:14242
 sandman logs --job <job-id> --addr 127.0.0.1:14242
 ```
 
-Open the dashboard URL from the banner to see Flow, DAG, Attention, Jobs,
+Open the Sandman Console URL from the banner to see Flow, DAG, Attention, Jobs,
 Fleet, and the Dataset page. Note that template transforms are silent on
 success, so an empty log is expected; the job record and commit are the
 evidence.
@@ -367,7 +382,7 @@ definition.
 
 **Expected result:** the worker appears with its labels, the applied project is
 deployed, and the explicit input commit triggers the pipeline on the worker.
-The dashboard Fleet view shows where work runs. For a quick second-instance
+The Sandman Console Fleet view shows where work runs. For a quick second-instance
 experiment on one machine, the quickstart's loopback `sandman daemon -bind
 127.0.0.1 -no-mdns` plus `-control http://127.0.0.1:<port>` avoids any LAN
 setup.
@@ -453,9 +468,9 @@ same operation.
   scheduling".
 - Calling `sandman dev` a "cluster" or implying it registers on the LAN. It is
   loopback-only and isolated under `.sandman/dev/`.
-- Calling `sandman worker` a daemon or saying `sandman run <node>` targets a
-  worker. Workers are execution participants placed by a control plane, and
-  ad-hoc worker runs use `sandman run --worker`.
+- Calling a Sandman worker a daemon or saying `sandman run <node>` targets a
+  worker. Sandman workers are execution participants placed by a control plane,
+  and ad-hoc worker runs use `sandman run --worker`.
 - Saying `apply` uploads data or that `promote` deploys a project.
 - Claiming the six starter templates are production OCR, embedding, or ML
   systems. They are deterministic, dependency-free starting points; the

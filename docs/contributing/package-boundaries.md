@@ -64,7 +64,7 @@ Keep at the module root only binary and daemon composition:
 
 - Process entry and Cobra command assembly (`main.go`), version/global flags,
   fabric text client, and dashboard rendering.
-- Daemon runtime, HTTP/MCP/embedded dashboard (`web.go` plus the root `web/`
+- Daemon runtime, HTTP/MCP/Sandman Console (`web.go` plus the root `web/`
   asset tree), worker process, job orchestration, persistence/API
   integration, and daemon-only adapters over internal packages.
 - Binary-specific wire and release contracts: `protocol.go`, `capabilities.go`,

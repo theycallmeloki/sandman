@@ -1,6 +1,6 @@
 # web/eva — EVA Vue components
 
-A small, build-free Vue 3 component layer for the sandmand console. The
+A small, build-free Vue 3 component layer for the Sandman Console. The
 visual language is ported from [EVA-UI](https://www.ff.bio/ui/evangelion)
 by Soham Waychal (MIT); no React code is used. Every module exports a
 `defineComponent` options object with a runtime template string, so the

@@ -427,7 +427,7 @@ The lines mean:
   labels and images, the failure class, sanitized root cause, and remediation,
   and starts no children.
 - The dev context is the isolated control plane on `127.0.0.1:<port>` (the
-  generated `dev` context port `14242` by default). The embedded dashboard is
+  generated `dev` context port `14242` by default). The Sandman Console is
   served on the same port at `http://127.0.0.1:<port>/`.
 - The dev worker is named `sandman-dev-<project>` and advertises the
   placement labels found in the project (`cpu` for every template).

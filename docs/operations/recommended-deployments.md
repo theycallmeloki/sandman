@@ -3,8 +3,8 @@
 Status: Stable — current deployment and trust guidance for supported Sandman
 shapes; it adds no capability, qualification level, or trust boundary.
 
-Sandman ships as one static binary that runs either a control-plane daemon or
-an execution worker. The supported product shape is deliberately small: **one
+Sandman ships as one static binary that runs either a Sandman daemon (control
+plane) or a Sandman worker (execution host). The supported product shape is deliberately small: **one
 producing team on a private network, one authoritative control plane per LAN,
 and explicit workers attached to it**. This page states where that shape is
 recommended today, which controls are required for each deployment scenario,
@@ -37,8 +37,8 @@ stub-cluster drills.
 ## Scenario 1: Single-machine / local-first
 
 This is the lowest-risk and best-covered way to run Sandman today. A single
-host runs the daemon (or the isolated `sandman dev` control plane and local
-worker) with state under the project's `.sandman/dev/` directory or an
+host runs the Sandman daemon (or the isolated `sandman dev` control plane and
+local worker) with state under the project's `.sandman/dev/` directory or an
 operator-controlled state directory. It needs Linux or macOS, Docker for
 container execution, and the declared image available locally or pullable
 from its registry. No Kubernetes, external database, message broker, cloud
@@ -85,10 +85,11 @@ daemon binds all interfaces.
 
 ## Scenario 2: Trusted-LAN control plane
 
-Use one `sandman daemon` on a private network for a single producing team
-whose operators reach its HTTP API, MCP transport, embedded dashboard, CLI, or
-text protocol. Workers are optional; this scenario includes operator clients
-and a control plane without a remote worker fleet. This is the shape assumed
+Use one Sandman daemon (`sandman daemon`) on a private network for a single
+producing team whose operators reach its HTTP API, MCP transport, Sandman
+Console, CLI, or text protocol. Sandman workers are optional; this scenario
+includes operator clients and a control plane without a remote worker fleet.
+This is the shape assumed
 by the threat model's seven deferral conditions.
 
 **Recommended uses.** One team's shared pipelines, connectors, scheduled

@@ -269,7 +269,7 @@ fi
 
 sudo tee /etc/systemd/system/sandman-worker.service >/dev/null <<EOF
 [Unit]
-Description=Sandman execution worker (joins a control plane)
+Description=Sandman worker (execution host, joins a control plane)
 After=network-online.target
 Wants=network-online.target
 

@@ -1,6 +1,6 @@
 {
-  "name": "sandmand",
-  "short_name": "sandman",
+  "name": "Sandman Console",
+  "short_name": "Sandman Console",
   "icons": [
     {
       "src": "/ui/web-app-manifest-192x192.png",

@@ -1,5 +1,5 @@
 [Unit]
-Description=Sandman fabric node (zeroconf peer-to-peer docker)
+Description=Sandman daemon (control plane)
 After=network-online.target
 Wants=network-online.target
 

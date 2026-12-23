@@ -126,7 +126,7 @@ const app = createApp({
   },
   template: `
     <header class="top">
-      <h1><a href="#/flow">sandmand</a></h1>
+      <h1><a href="#/flow">Sandman Console</a></h1>
       <nav class="tabs">
         <a v-for="t in tabs" :key="t.id" :href="t.hash" :class="{ active: tab === t.id }">
           {{ t.label }}
@@ -147,7 +147,7 @@ const app = createApp({
     </main>
     <footer class="foot">
       <span class="live"><span class="dot"></span>LIVE</span>
-      <span>sandmand · operations console</span>
+      <span>Sandman Console</span>
       <span class="spacer"></span>
       <span class="pill">{{ version ? "build " + version : "" }}</span>
       <span>promotion apply is guarded; other writes go through the CLI</span>

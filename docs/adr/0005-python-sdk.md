@@ -1,8 +1,8 @@
-# ADR 0005: Python SDK package, API surface, auth/config, and typed errors
+# ADR 0005: Sandman Python SDK package, API surface, auth/config, and typed errors
 
 - Status: Accepted
 - Date: 2026-12-17
-- Scope: Python SDK package, API surface, auth/config, typed errors,
+- Scope: Sandman Python SDK package, API surface, auth/config, typed errors,
   streaming/pagination, async parity, extras, and packaging/release.
 - Implemented slices: repository/commit/streaming, pipelines/jobs/artifacts,
   replay/backfill/promotion/quality, async and extras, integration/error/docs
@@ -12,7 +12,7 @@
 
 Sandman's public programmatic interface is currently the Go client package
 (`sandman/client`) over the daemon's HTTP JSON API, plus the CLI. Python
-data and ML users need a first-class Python SDK so they
+data and ML users need a first-class Sandman Python SDK so they
 can commit data, manage pipelines, submit and wait for jobs, fetch
 artifacts, replay jobs, run backfills, promote revisions, and read quality
 reports without shelling out to the CLI or hand-rolling HTTP calls.
@@ -1387,7 +1387,7 @@ as `sandman ... --json` (`code: "not_found"`, `exitCode: 1`, `status: 404`).
 
 ### 13. Explicit non-goals
 
-The initial Python SDK (and this design) does **not**:
+The initial Sandman Python SDK (and this design) does **not**:
 
 - Reimplement daemon scheduling, datum execution, input binding/planning,
   backfill planning, promotion impact/validation, or quality gate evaluation

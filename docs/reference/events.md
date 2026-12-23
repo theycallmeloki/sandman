@@ -236,9 +236,9 @@ mutation routes; do not expose those routes to untrusted operators). All event
 HTTP/SSE routes inherit the daemon's authentication and mutation audit
 wrappers. Cursor checksums are tamper-evident, not authorization.
 
-## Python SDK
+## Sandman Python SDK
 
-The typed SDK exposes `client.events`:
+The Sandman Python SDK exposes `client.events`:
 
 ```python
 from sandman import EventFilter, Sandman

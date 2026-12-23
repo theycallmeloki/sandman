@@ -41,7 +41,7 @@ Sandman already emits operational signals, but each is a one-off adapter:
   another team's service) have no stable way to observe "what happened since
   cursor X", replay a window after an outage, or subscribe once and receive
   at-least-once deliveries with deduplication.
-- The embedded dashboard and CLI poll; MCP uses an SSE transport for its own
+- The Sandman Console and CLI poll; MCP uses an SSE transport for its own
   protocol; there is no user-facing event endpoint or durable subscription
   resource.
 

@@ -552,10 +552,10 @@ and the [stub drill report](../contributing/rollout-rollback-drill.md).
 ### Graceful shutdown
 
 ```sh
-# daemon flags
-sandmand -shutdown-policy drain -shutdown-timeout 30s
+# Sandman daemon flags
+sandman daemon -shutdown-policy drain -shutdown-timeout 30s
 sandman shutdown-status --json   # state running|draining|stopped, acceptingWork, inFlightJobs
-# worker flag
+# Sandman worker flag
 sandman worker -shutdown-grace 30s
 ```
 

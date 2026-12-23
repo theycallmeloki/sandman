@@ -244,11 +244,12 @@ named by the context. Workspace/environment bindings, `--environment`, and
 
 ### Start a control plane and worker
 
-A distributed control plane is an ordinary `sandman daemon` with a `sandman
-worker` registered to it; templates carry `placement: cpu`, so a worker
-started with `-label cpu` satisfies that placement wherever it runs. For a
-second control plane on the same machine (loopback only, isolated state),
-start the daemon and a worker in separate terminals or background jobs:
+A distributed control plane is an ordinary Sandman daemon (`sandman daemon`)
+with a Sandman worker (`sandman worker`) registered to it; templates carry
+`placement: cpu`, so a worker started with `-label cpu` satisfies that
+placement wherever it runs. For a second control plane on the same machine
+(loopback only, isolated state), start the Sandman daemon and a Sandman worker
+in separate terminals or background jobs:
 
 ```sh
 sandman daemon -name prod-daemon -port 14243 \

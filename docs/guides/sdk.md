@@ -1,8 +1,8 @@
-# Python SDK
+# Sandman Python SDK
 
-Status: Preview — independently versioned typed sync/async client over the current daemon HTTP JSON API; real-daemon integration tests remain opt-in.
+Status: Preview — independently versioned typed sync/async client over the current Sandman daemon HTTP JSON API; real-daemon integration tests remain opt-in.
 
-The Python SDK in `sdk/python/` is a typed sync and async client over the
+The Sandman Python SDK in `sdk/python/` is a typed sync and async client over the
 Sandman HTTP JSON API. It mirrors the server contracts in
 [`docs/reference/json-contracts.md`](../reference/json-contracts.md) and does not reimplement server
 planning, scheduling, promotion policy, or quality decisions.
@@ -285,7 +285,7 @@ Runnable examples live in `sdk/python/examples/` (`pipelines_jobs_artifacts.py`)
 
 ## Versioning and compatibility
 
-The SDK is versioned independently from the daemon (`sdk/python/src/sandman/_version.py`,
+The Sandman Python SDK is versioned independently from the Sandman daemon (`sdk/python/src/sandman/_version.py`,
 currently `0.1.0`) using semantic versioning. It supports the server API
 contracts documented at the current schema versions and tolerates additive
 fields; unknown higher schema versions raise `UnsupportedSchemaVersionError`.

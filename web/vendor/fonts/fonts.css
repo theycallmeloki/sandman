@@ -1,4 +1,4 @@
-/* Self-hosted webfonts for the embedded dashboard. No runtime network
+/* Self-hosted webfonts for the embedded Sandman Console. No runtime network
    requests: every file is vendored under /ui/vendor/fonts/ and licensed
    under the SIL Open Font License 1.1 (see each family's OFL.txt and
    ATTRIBUTION.txt in this directory). */

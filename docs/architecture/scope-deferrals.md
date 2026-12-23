@@ -325,24 +325,24 @@ distributed execution.
 
 **Decision.** Do not pursue a comprehensive dashboard redesign or frontend
 replatforming, a new SPA build/toolchain, or a full browser administration
-surface. Keep the embedded read-only console, the dataset page, and the
+surface. Keep the Sandman Console, the dataset page, and the
 CLI/API/SDK/MCP/TUI surfaces as they are, with bounded fixes only where a
 current contract is wrong or a concrete usability gap is recorded.
 
 **Rationale.** The CLI, HTTP API, JSON contracts, events, and SDK are the
-authoritative operator and automation surfaces; the embedded console is a
+authoritative operator and automation surfaces; the Sandman Console is a
 no-build read-only view over the same API and is already organized around
 Flow, DAG, Attention, Jobs, Fleet, and Dataset questions. The dataset page is
 read-only except for the guarded promotion/rollback apply, and it explicitly
-lacks a dashboard login UI and complete per-resource RBAC checks. A redesign
+lacks a Sandman Console login UI and complete per-resource RBAC checks. A redesign
 would introduce a frontend build and expanded supply-chain dependency (the
-current console vendors Vue 3 and its webfonts into its embedded assets),
+Sandman Console vendors Vue 3 and its webfonts into its embedded assets),
 browser/accessibility test and
 qualification work, asset lifecycle handling, and duplicated API/UI churn
 without evidence that the current operator contract is inadequate.
 
 **Current posture and alternatives.** Use `sandman ... --json`, the HTTP
-API/SSE, the Python/Go SDKs, MCP, the TUI dashboard, and the embedded console
+API/SSE, the Python/Go SDKs, MCP, the TUI dashboard, and the Sandman Console
 with its dataset page; use `sandman job compare`, `trace`, and
 `check --deep` for inspection. See [observing](../guides/observing.md#web-ui),
 [dataset exploration](../guides/dataset-exploration.md), and

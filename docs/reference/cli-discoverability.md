@@ -50,11 +50,11 @@ available.
 | Replication | `replication status`, `replication peer/grant/link/revision/import/tombstone ...` | [dataset-replication.md](../guides/dataset-replication.md), [dataset-replication-and-trust.md](../architecture/dataset-replication-and-trust.md) |
 | Fleet and workers | `nodes`, `stats`, `worker`, `daemon`, `attach`, `detach`, `run`, `dashboard`, `update`, `completion`, `version` | [worker-draining.md](../operations/worker-draining.md), [worker-placement.md](../operations/worker-placement.md), [rolling-upgrades.md](../operations/rolling-upgrades.md), [installation.md](../getting-started/installation.md) |
 | Context and MCP | `context` | [context-packs.md](../guides/context-packs.md) |
-| SDK | Python SDK (sdk/python) | [sdk.md](../guides/sdk.md) |
+| SDK | Sandman Python SDK (sdk/python) | [sdk.md](../guides/sdk.md) |
 
 Project definitions are operated through the top-level `validate`, `plan`,
 `apply`, `status`, `init`, and `dev` commands rather than a `project` wrapper.
-MCP tools are served by the daemon (`daemon -context-pack <dir>` over
+MCP tools are served by the Sandman daemon (`daemon -context-pack <dir>` over
 `/mcp/sse` and `/mcp/messages`); `sandman` has no `mcp` CLI verb.
 
 ## Findings
