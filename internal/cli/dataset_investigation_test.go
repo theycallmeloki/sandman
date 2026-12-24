@@ -32,7 +32,15 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 			Subject:       client.DatasetRevisionRef{Repo: r.URL.Query().Get("repo"), Ref: r.URL.Query().Get("ref"), Kind: "branch", Commit: "c222222222222222", Branch: "master"},
 			Base:          &client.DatasetRevisionRef{Repo: "data", Ref: "v1", Kind: "tag", Commit: "c111111111111111", Branch: "master", Tag: "data@v1"},
 			Destination:   &client.DatasetJourneyDestination{Repo: "data", Ref: "data@prod", Commit: "c333333333333333"},
-			Focus:         client.DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "pipe"},
+			Navigation: &client.DatasetJourneyNavigation{
+				RequestedRepo: "data", RequestedRef: "master", RequestedBase: "v1", RequestedDestination: "data@prod",
+				SubjectRef: "master", SubjectCommit: "c222222222222222", CurrentBranch: "master",
+				CurrentHead: "c444444444444444", CurrentHeadAvailable: true,
+				ComparisonBaseRef: "v1", ComparisonBaseCommit: "c111111111111111",
+				PromotionDestination: "data@prod", PromotionDestinationCommit: "c333333333333333",
+				PromotionDestinationHead: "c333333333333333", PromotionDestinationHeadAvailable: true,
+			},
+			Focus: client.DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "pipe"},
 			Stages: []client.DatasetJourneyStage{{
 				Key: "dataset", Order: 1, Label: "Dataset", Status: client.DatasetJourneyStatusAttention,
 				Summary: "2 file(s) in resolved view",
@@ -43,7 +51,8 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 					{Kind: "datasets.overview", ID: "overview", Target: "/api/v1/datasets/overview?repo=data&ref=master"},
 				},
 				Links: []client.DatasetJourneyLink{
-					{Rel: "browse", Label: "Browse files", Href: "#/datasets/data/master/browse"},
+					{Rel: "browse", Label: "Browse files (commit c222222222)", Href: "#/datasets/data/c222222222222222/browse", Mode: client.DatasetJourneyLinkModeSnapshot, Commit: "c222222222222222"},
+					{Rel: "latest-browse", Label: "Browse latest branch head (live data@master)", Href: "#/datasets/data/master/browse", Mode: client.DatasetJourneyLinkModeLive},
 				},
 				Truncated: true,
 			}},
@@ -72,7 +81,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	}
 	raw := decodeJSONObject(t, "investigate", out)
 	assertSchemaVersion(t, "investigate", raw, client.DatasetJourneySchemaVersion)
-	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "destination", "focus", "stages", "gaps", "truncated", "complete")
+	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "destination", "navigation", "focus", "stages", "gaps", "truncated", "complete")
 	for k, want := range map[string]string{
 		"repo": "data", "ref": "master", "base": "v1", "destination": "data@prod", "job": "job-1", "pipeline": "pipe",
 		"jobsLimit": "10", "evaluationsLimit": "5", "maxFiles": "20", "maxRows": "100", "maxBytes": "2048",
@@ -88,6 +97,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	}
 	for _, want := range []string{
 		"investigate: data@master [branch c222222222222222",
+		"navigation: requested=data@master subject=c222222222222222 currentHead=c444444444444444 comparisonBase=c111111111111111 promotionDestination=data@prod destinationCommit=c333333333333333 destinationHead=c333333333333333",
 		"base: data@v1 [tag c111111111111111",
 		"destination: data@prod commit=c333333333333333",
 		"focus: stage=job job=job-1 pipeline=pipe",
@@ -97,7 +107,8 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"reason code=branch_moved blocking=false message=\"branch moved\"",
 		"gap code=files_truncated subject=data@master message=\"listing bounded\"",
 		"evidence kind=datasets.overview id=overview target=/api/v1/datasets/overview?repo=data&ref=master",
-		"link rel=browse label=\"Browse files\" href=#/datasets/data/master/browse",
+		"link rel=browse mode=snapshot label=\"Browse files (commit c222222222)\" href=#/datasets/data/c222222222222222/browse",
+		"link rel=latest-browse mode=live label=\"Browse latest branch head (live data@master)\" href=#/datasets/data/master/browse",
 		"gaps:",
 	} {
 		if !strings.Contains(human, want) {

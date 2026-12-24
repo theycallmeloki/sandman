@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -247,6 +248,10 @@ func TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot(t *testing.T) {
 			if out.Observed.DestinationHead != nil && out.Observed.DestinationHead.Moved {
 				t.Fatalf("destination head should match the plan snapshot: %+v", *out.Observed.DestinationHead)
 			}
+			if out.Navigation == nil || out.Navigation.SubjectCommit != c2.ID || out.Navigation.CurrentHead != advanced.ID ||
+				out.Navigation.ComparisonBaseCommit != c1.ID || out.Navigation.RequestedRef != "master" {
+				t.Fatalf("navigation identity = %+v", out.Navigation)
+			}
 
 			byKey := journeyStagesByKey(out)
 			ds := byKey[client.DatasetJourneyStageDataset]
@@ -265,6 +270,18 @@ func TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot(t *testing.T) {
 			}
 			if !journeyEvidenceIDs(ds.Evidence)["dataset-files:"+c2.ID] {
 				t.Fatalf("dataset evidence must target resolved commit %s: %+v", c2.ID, ds.Evidence)
+			}
+			for _, rel := range []string{"browse", "preview", "history"} {
+				lk := journeyLinkByRel(t, ds, rel)
+				_, ref, _, _ := journeyDatasetLinkTarget(t, lk.Href)
+				if lk.Mode != client.DatasetJourneyLinkModeSnapshot || lk.Commit != c2.ID || ref != c2.ID {
+					t.Fatalf("dataset %s link not pinned to %s: %+v", rel, c2.ID, lk)
+				}
+			}
+			liveBrowse := journeyLinkByRel(t, ds, "latest-browse")
+			_, liveRef, _, _ := journeyDatasetLinkTarget(t, liveBrowse.Href)
+			if liveBrowse.Mode != client.DatasetJourneyLinkModeLive || liveRef != "master" {
+				t.Fatalf("latest-browse live link = %+v", liveBrowse)
 			}
 
 			rs := byKey[client.DatasetJourneyStageRevision]
@@ -530,7 +547,22 @@ func TestDatasetJourneyDestinationMovementIsExplicitGap(t *testing.T) {
 	if out.Observed.SubjectHead == nil || out.Observed.SubjectHead.Moved {
 		t.Fatalf("subject head should be unchanged: %+v", out.Observed.SubjectHead)
 	}
+	if out.Navigation == nil || out.Navigation.PromotionDestination != "data@staging" ||
+		out.Navigation.PromotionDestinationCommit != c1.ID || !out.Navigation.PromotionDestinationHeadAvailable ||
+		out.Navigation.PromotionDestinationHead != moved.ID || out.Navigation.SubjectCommit != c2.ID {
+		t.Fatalf("navigation identity = %+v", out.Navigation)
+	}
 	ps := journeyStagesByKey(out)[client.DatasetJourneyStagePromotion]
+	promote := journeyLinkByRel(t, ps, "promote")
+	_, promoteRef, _, promoteQ := journeyDatasetLinkTarget(t, promote.Href)
+	if promote.Mode != client.DatasetJourneyLinkModeSnapshot || promote.Commit != c2.ID || promoteRef != c2.ID || promoteQ.Get("destination") != "data@staging" {
+		t.Fatalf("promote link not pinned to immutable source %s: %+v", c2.ID, promote)
+	}
+	destLive := journeyLinkByRel(t, ps, "destination-live")
+	_, destRef, _, _ := journeyDatasetLinkTarget(t, destLive.Href)
+	if destLive.Mode != client.DatasetJourneyLinkModeLive || destRef != "staging" || !strings.Contains(strings.ToLower(destLive.Label), "live") {
+		t.Fatalf("destination live link = %+v", destLive)
+	}
 	if !journeyGapCodes(ps.Gaps)["destination_head_moved"] || !journeyGapCodes(out.Gaps)["destination_head_moved"] {
 		t.Fatalf("destination gaps = %v / %v", ps.Gaps, out.Gaps)
 	}
@@ -578,5 +610,330 @@ func TestDatasetJourneyRebasedSubjectKeepsSnapshotParent(t *testing.T) {
 	}
 	if !journeyGapCodes(out.Gaps)["current_head_moved"] || out.Complete {
 		t.Fatalf("rebased gaps/complete = %v / %t", out.Gaps, out.Complete)
+	}
+}
+
+func journeyDatasetLinkTarget(t *testing.T, href string) (repo, ref, tab string, query url.Values) {
+	t.Helper()
+	if !strings.HasPrefix(href, "#/datasets/") {
+		t.Fatalf("link %q is not a dataset hash route", href)
+	}
+	raw := strings.TrimPrefix(href, "#/datasets/")
+	parts := strings.SplitN(raw, "?", 2)
+	segs := strings.Split(parts[0], "/")
+	if len(segs) != 3 {
+		t.Fatalf("link %q has %d path segments, want repo/ref/tab", href, len(segs))
+	}
+	repo, err := url.PathUnescape(segs[0])
+	if err != nil {
+		t.Fatalf("link %q repo escape: %v", href, err)
+	}
+	ref, err = url.PathUnescape(segs[1])
+	if err != nil {
+		t.Fatalf("link %q ref escape: %v", href, err)
+	}
+	tab = segs[2]
+	query = url.Values{}
+	if len(parts) == 2 && parts[1] != "" {
+		q, err := url.ParseQuery(parts[1])
+		if err != nil {
+			t.Fatalf("link %q query: %v", href, err)
+		}
+		query = q
+	}
+	return repo, ref, tab, query
+}
+
+func journeyLinkByRel(t *testing.T, st client.DatasetJourneyStage, rel string) client.DatasetJourneyLink {
+	t.Helper()
+	for _, lk := range st.Links {
+		if lk.Rel == rel {
+			return lk
+		}
+	}
+	t.Fatalf("stage %s missing link rel %q: %+v", st.Key, rel, st.Links)
+	return client.DatasetJourneyLink{}
+}
+
+// TestDatasetJourneyNavigationLinksResolveOriginalCommitAfterBranchAdvance is
+// the navigation-identity regression: after the subject branch advances from
+// the two-file revision to a three-file head, every revision-specific console
+// link and evidence URL stays pinned to the resolved subject/base commits and
+// resolves the original revision, while explicitly labelled live links follow
+// the requested branch and resolve the newer head.
+func TestDatasetJourneyNavigationLinksResolveOriginalCommitAfterBranchAdvance(t *testing.T) {
+	d, _, c1, c2 := datasetPagesFixture(t)
+	mux := http.NewServeMux()
+	d.registerDatasetRoutes(mux)
+	d.registerDatasetPageRoutes(mux)
+	d.registerDatasetPreviewRoutes(mux)
+	d.registerDatasetProfileRoutes(mux)
+	h := http.Handler(mux)
+	var advanced client.Commit
+	d.setJourneyStageHook(func(stage string) {
+		if stage != "resolved" {
+			return
+		}
+		advanced = datasetTestCommit(t, d, "data", "master", map[string]string{
+			"a.txt": "one", "b.txt": "two", "c.txt": "three",
+		}, nil, []string{c2.ID})
+	})
+	t.Cleanup(func() { d.setJourneyStageHook(nil) })
+
+	var out client.DatasetJourney
+	code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID, &out)
+	if code != http.StatusOK {
+		t.Fatalf("journey status = %d", code)
+	}
+	if advanced.ID == "" || advanced.ID == c2.ID {
+		t.Fatalf("hook did not advance master: %+v", advanced)
+	}
+	if out.Navigation == nil {
+		t.Fatal("navigation identity missing")
+	}
+	nav := *out.Navigation
+	if nav.RequestedRepo != "data" || nav.RequestedRef != "master" || nav.RequestedBase != c1.ID ||
+		nav.SubjectRef != "master" || nav.SubjectCommit != c2.ID ||
+		nav.CurrentBranch != "master" || !nav.CurrentHeadAvailable || nav.CurrentHead != advanced.ID ||
+		nav.ComparisonBaseRef != c1.ID || nav.ComparisonBaseCommit != c1.ID ||
+		nav.PromotionDestination != "data@master" || nav.PromotionDestinationCommit != advanced.ID ||
+		!nav.PromotionDestinationHeadAvailable || nav.PromotionDestinationHead != advanced.ID {
+		t.Fatalf("navigation identity = %+v", nav)
+	}
+
+	byKey := journeyStagesByKey(out)
+	snapshotRels := map[string]bool{
+		"browse": true, "preview": true, "history": true, "compare": true,
+		"lineage": true, "quality": true, "promote": true, "rollback": true,
+	}
+	liveRels := map[string]bool{
+		"latest-browse": true, "branch-history": true, "destination-live": true,
+	}
+	seenSnapshot := map[string]bool{}
+	seenLive := map[string]bool{}
+	for _, st := range out.Stages {
+		for _, lk := range st.Links {
+			if snapshotRels[lk.Rel] {
+				seenSnapshot[lk.Rel] = true
+				if lk.Mode != client.DatasetJourneyLinkModeSnapshot || lk.Commit != c2.ID {
+					t.Fatalf("stage %s link %s not snapshot-pinned: %+v", st.Key, lk.Rel, lk)
+				}
+				if !strings.Contains(lk.Label, "commit") {
+					t.Fatalf("stage %s snapshot link label not revision-specific: %+v", st.Key, lk)
+				}
+				repo, ref, _, q := journeyDatasetLinkTarget(t, lk.Href)
+				if repo != "data" || ref != c2.ID {
+					t.Fatalf("stage %s snapshot link %s resolves %s@%s, want data@%s", st.Key, lk.Rel, repo, ref, c2.ID)
+				}
+				if lk.Rel == "compare" && q.Get("base") != c1.ID {
+					t.Fatalf("stage %s compare link base = %q, want pinned base %s", st.Key, q.Get("base"), c1.ID)
+				}
+				if q.Get("base") != "" && q.Get("base") != c1.ID {
+					t.Fatalf("stage %s link %s base = %q, want pinned base %s", st.Key, lk.Rel, q.Get("base"), c1.ID)
+				}
+			} else if liveRels[lk.Rel] {
+				seenLive[lk.Rel] = true
+				if lk.Mode != client.DatasetJourneyLinkModeLive || lk.Commit != "" {
+					t.Fatalf("stage %s live link %s not explicitly live: %+v", st.Key, lk.Rel, lk)
+				}
+				if !strings.Contains(strings.ToLower(lk.Label), "live") {
+					t.Fatalf("stage %s live link label not explicit: %+v", st.Key, lk)
+				}
+				repo, ref, tab, _ := journeyDatasetLinkTarget(t, lk.Href)
+				wantRepo, wantRef, wantTab := "data", "master", "browse"
+				if lk.Rel == "branch-history" {
+					wantTab = "history"
+				}
+				if repo != wantRepo || ref != wantRef || tab != wantTab {
+					t.Fatalf("stage %s live link %s = %s@%s/%s, want %s@%s/%s", st.Key, lk.Rel, repo, ref, tab, wantRepo, wantRef, wantTab)
+				}
+			} else if lk.Rel != "job" && lk.Rel != "pipeline" && lk.Rel != "manifest" && lk.Rel != "replay" {
+				t.Fatalf("stage %s unexpected link rel %q: %+v", st.Key, lk.Rel, lk)
+			}
+		}
+		for _, ev := range st.Evidence {
+			if !strings.HasPrefix(ev.Target, "/api/v1/datasets/") {
+				continue
+			}
+			u, err := url.Parse(ev.Target)
+			if err != nil {
+				t.Fatalf("stage %s evidence %s target: %v", st.Key, ev.Kind, err)
+			}
+			q := u.Query()
+			if q.Get("ref") != c2.ID {
+				t.Fatalf("stage %s evidence %s ref = %q, want pinned subject commit %s", st.Key, ev.Kind, q.Get("ref"), c2.ID)
+			}
+			if b := q.Get("base"); b != "" && b != c1.ID {
+				t.Fatalf("stage %s evidence %s base = %q, want pinned base %s", st.Key, ev.Kind, b, c1.ID)
+			}
+			if ev.ID != c2.ID && ev.Kind != "promotion-record" && ev.Kind != "promotion-plan" {
+				// Revision-specific evidence ids name the resolved commit.
+				if ev.Kind != "dataset-overview" && ev.Kind != "dataset-files" && ev.Kind != "dataset-history" && ev.Kind != "compare" && ev.Kind != "lineage" && ev.Kind != "quality" {
+					continue
+				}
+				t.Fatalf("stage %s evidence %s id = %q, want resolved commit %s", st.Key, ev.Kind, ev.ID, c2.ID)
+			}
+			var scratch json.RawMessage
+			if code := datasetTestGet(t, h, ev.Target, &scratch); code != http.StatusOK {
+				t.Fatalf("stage %s evidence %s target %s status = %d", st.Key, ev.Kind, ev.Target, code)
+			}
+		}
+	}
+	for rel := range snapshotRels {
+		if !seenSnapshot[rel] {
+			t.Fatalf("missing snapshot link rel %q", rel)
+		}
+	}
+	for rel := range liveRels {
+		if !seenLive[rel] {
+			t.Fatalf("missing live link rel %q", rel)
+		}
+	}
+
+	// Following the pinned browse/compare/quality links resolves the original
+	// two-file commit, while the explicit live link resolves the newer head.
+	var overview client.DatasetOverview
+	browse := journeyLinkByRel(t, byKey[client.DatasetJourneyStageDataset], "browse")
+	_, ref, _, _ := journeyDatasetLinkTarget(t, browse.Href)
+	if code := datasetTestGet(t, h, "/api/v1/datasets/overview?repo=data&ref="+url.QueryEscape(ref), &overview); code != http.StatusOK {
+		t.Fatalf("pinned browse overview status = %d", code)
+	}
+	if overview.Revision.Commit != c2.ID || overview.Files.Count != 2 {
+		t.Fatalf("pinned browse resolved %+v files=%d, want %s/2", overview.Revision, overview.Files.Count, c2.ID)
+	}
+	preview := journeyLinkByRel(t, byKey[client.DatasetJourneyStageDataset], "preview")
+	_, previewRef, previewTab, _ := journeyDatasetLinkTarget(t, preview.Href)
+	if previewTab != "preview" {
+		t.Fatalf("preview link tab = %q, want preview", previewTab)
+	}
+	var previewOverview client.DatasetOverview
+	if code := datasetTestGet(t, h, "/api/v1/datasets/overview?repo=data&ref="+url.QueryEscape(previewRef), &previewOverview); code != http.StatusOK {
+		t.Fatalf("pinned preview overview status = %d", code)
+	}
+	if previewOverview.Revision.Commit != c2.ID || previewOverview.Files.Count != 2 {
+		t.Fatalf("pinned preview resolved %+v files=%d, want %s/2", previewOverview.Revision, previewOverview.Files.Count, c2.ID)
+	}
+	comp := journeyLinkByRel(t, byKey[client.DatasetJourneyStageComparison], "compare")
+	_, compRef, _, compQ := journeyDatasetLinkTarget(t, comp.Href)
+	var compare client.RevisionComparison
+	if code := datasetTestGet(t, h, "/api/v1/datasets/compare?repo=data&ref="+url.QueryEscape(compRef)+"&base="+url.QueryEscape(compQ.Get("base")), &compare); code != http.StatusOK {
+		t.Fatalf("pinned compare status = %d", code)
+	}
+	if compare.Head.Commit != c2.ID || compare.Base == nil || compare.Base.Commit != c1.ID {
+		t.Fatalf("pinned compare resolved head=%+v base=%+v, want %s..%s", compare.Head, compare.Base, c1.ID, c2.ID)
+	}
+	quality := journeyLinkByRel(t, byKey[client.DatasetJourneyStageQuality], "quality")
+	_, qRef, _, _ := journeyDatasetLinkTarget(t, quality.Href)
+	var qdoc client.DatasetQuality
+	if code := datasetTestGet(t, h, "/api/v1/datasets/quality?repo=data&ref="+url.QueryEscape(qRef), &qdoc); code != http.StatusOK {
+		t.Fatalf("pinned quality status = %d", code)
+	}
+	if qdoc.Outcome != "passed" {
+		t.Fatalf("pinned quality outcome = %q, want passed", qdoc.Outcome)
+	}
+	live := journeyLinkByRel(t, byKey[client.DatasetJourneyStageDataset], "latest-browse")
+	_, liveRef, _, _ := journeyDatasetLinkTarget(t, live.Href)
+	var liveOverview client.DatasetOverview
+	if code := datasetTestGet(t, h, "/api/v1/datasets/overview?repo=data&ref="+url.QueryEscape(liveRef), &liveOverview); code != http.StatusOK {
+		t.Fatalf("live browse overview status = %d", code)
+	}
+	if liveOverview.Revision.Commit != advanced.ID || liveOverview.Files.Count != 3 {
+		t.Fatalf("live browse resolved %+v files=%d, want newer head %s/3", liveOverview.Revision, liveOverview.Files.Count, advanced.ID)
+	}
+}
+
+// TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance proves both
+// the resolved subject and an explicitly requested comparison base stay
+// pinned after each branch ref moves to a newer commit.
+func TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance(t *testing.T) {
+	d, _, c1, c2 := datasetPagesFixture(t)
+	mux := http.NewServeMux()
+	d.registerDatasetRoutes(mux)
+	d.registerDatasetPageRoutes(mux)
+	d.registerDatasetPreviewRoutes(mux)
+	d.registerDatasetProfileRoutes(mux)
+	h := http.Handler(mux)
+	if _, err := d.store.RetargetBranch("data", "basebranch", c1.ID); err != nil {
+		t.Fatalf("create basebranch: %v", err)
+	}
+	var advancedSubject, advancedBase client.Commit
+	d.setJourneyStageHook(func(stage string) {
+		if stage != "resolved" {
+			return
+		}
+		advancedSubject = datasetTestCommit(t, d, "data", "master", map[string]string{
+			"a.txt": "one", "b.txt": "two", "c.txt": "three",
+		}, nil, []string{c2.ID})
+		advancedBase = datasetTestCommit(t, d, "data", "basebranch", map[string]string{
+			"base-only.txt": "base-moved",
+		}, nil, []string{c1.ID})
+	})
+	t.Cleanup(func() { d.setJourneyStageHook(nil) })
+
+	var out client.DatasetJourney
+	code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base=basebranch", &out)
+	if code != http.StatusOK {
+		t.Fatalf("journey status = %d", code)
+	}
+	if advancedSubject.ID == "" || advancedBase.ID == "" {
+		t.Fatalf("hook did not advance both branches: subject=%+v base=%+v", advancedSubject, advancedBase)
+	}
+	if out.Subject.Commit != c2.ID || out.Base == nil || out.Base.Commit != c1.ID {
+		t.Fatalf("subject/base = %+v / %+v, want pinned %s / %s", out.Subject, out.Base, c2.ID, c1.ID)
+	}
+	nav := out.Navigation
+	if nav == nil || nav.SubjectCommit != c2.ID || nav.CurrentHead != advancedSubject.ID ||
+		nav.ComparisonBaseRef != "basebranch" || nav.ComparisonBaseCommit != c1.ID {
+		t.Fatalf("navigation identity = %+v", nav)
+	}
+	byKey := journeyStagesByKey(out)
+	for _, key := range []string{client.DatasetJourneyStageRevision, client.DatasetJourneyStageInputs, client.DatasetJourneyStageComparison} {
+		lk := journeyLinkByRel(t, byKey[key], "compare")
+		_, ref, _, q := journeyDatasetLinkTarget(t, lk.Href)
+		if lk.Mode != client.DatasetJourneyLinkModeSnapshot || lk.Commit != c2.ID || ref != c2.ID || q.Get("base") != c1.ID {
+			t.Fatalf("stage %s compare link not pinned to %s base %s: %+v", key, c2.ID, c1.ID, lk)
+		}
+	}
+	for _, key := range []string{client.DatasetJourneyStageInputs, client.DatasetJourneyStageQuality, client.DatasetJourneyStageRevision} {
+		for _, ev := range byKey[key].Evidence {
+			if !strings.HasPrefix(ev.Target, "/api/v1/datasets/") {
+				continue
+			}
+			u, err := url.Parse(ev.Target)
+			if err != nil {
+				t.Fatalf("evidence target parse: %v", err)
+			}
+			if u.Query().Get("ref") != c2.ID {
+				t.Fatalf("stage %s evidence %s ref not pinned: %s", key, ev.Kind, ev.Target)
+			}
+			if strings.HasSuffix(u.Path, "/compare") && u.Query().Get("base") != c1.ID {
+				t.Fatalf("stage %s compare evidence base not pinned: %s", key, ev.Target)
+			}
+		}
+	}
+	// Following the pinned compare link still compares the original base c1
+	// even though basebranch now points at advancedBase.
+	lk := journeyLinkByRel(t, byKey[client.DatasetJourneyStageComparison], "compare")
+	_, ref, _, q := journeyDatasetLinkTarget(t, lk.Href)
+	var compare client.RevisionComparison
+	if code := datasetTestGet(t, h, "/api/v1/datasets/compare?repo=data&ref="+url.QueryEscape(ref)+"&base="+url.QueryEscape(q.Get("base")), &compare); code != http.StatusOK {
+		t.Fatalf("pinned compare status = %d", code)
+	}
+	if compare.Head.Commit != c2.ID || compare.Base == nil || compare.Base.Commit != c1.ID {
+		t.Fatalf("compare resolved head=%+v base=%+v, want %s..%s", compare.Head, compare.Base, c1.ID, c2.ID)
+	}
+	var liveOverview client.DatasetOverview
+	if code := datasetTestGet(t, h, "/api/v1/datasets/overview?repo=data&ref=master", &liveOverview); code != http.StatusOK {
+		t.Fatalf("live master overview status = %d", code)
+	}
+	if liveOverview.Revision.Commit != advancedSubject.ID {
+		t.Fatalf("master live head = %s, want advanced %s", liveOverview.Revision.Commit, advancedSubject.ID)
+	}
+	var liveBase client.DatasetOverview
+	if code := datasetTestGet(t, h, "/api/v1/datasets/overview?repo=data&ref=basebranch", &liveBase); code != http.StatusOK {
+		t.Fatalf("live basebranch overview status = %d", code)
+	}
+	if liveBase.Revision.Commit != advancedBase.ID {
+		t.Fatalf("basebranch live head = %s, want advanced %s", liveBase.Revision.Commit, advancedBase.ID)
 	}
 }

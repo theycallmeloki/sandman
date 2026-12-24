@@ -135,6 +135,42 @@ func journeyLink(rel, label, href string) client.DatasetJourneyLink {
 	return client.DatasetJourneyLink{Rel: rel, Label: label, Href: href}
 }
 
+// journeySnapshotLabel marks a revision-specific navigation action as pinned
+// to the immutable resolved commit so it is visibly distinct from live-branch
+// navigation.
+func journeySnapshotLabel(label, commit string) string {
+	return label + " (commit " + journeyShortID(commit) + ")"
+}
+
+// journeyLiveLabel marks an explicitly live mutable-branch navigation action.
+func journeyLiveLabel(label, repo, ref string) string {
+	if repo == "" {
+		return label + " (live)"
+	}
+	return label + " (live " + repo + "@" + ref + ")"
+}
+
+// journeySnapshotLink builds a commit-pinned console link.
+func journeySnapshotLink(rel, label, repo, commit, tab string, query url.Values) client.DatasetJourneyLink {
+	return client.DatasetJourneyLink{
+		Rel:    rel,
+		Label:  journeySnapshotLabel(label, commit),
+		Href:   journeyDatasetHash(repo, commit, tab, query),
+		Mode:   client.DatasetJourneyLinkModeSnapshot,
+		Commit: commit,
+	}
+}
+
+// journeyLiveLink builds an explicitly labelled live-branch console link.
+func journeyLiveLink(rel, label, repo, ref, tab string, query url.Values) client.DatasetJourneyLink {
+	return client.DatasetJourneyLink{
+		Rel:   rel,
+		Label: journeyLiveLabel(label, repo, ref),
+		Href:  journeyDatasetHash(repo, ref, tab, query),
+		Mode:  client.DatasetJourneyLinkModeLive,
+	}
+}
+
 func newJourneyStage(key string, order int, label string) client.DatasetJourneyStage {
 	return client.DatasetJourneyStage{
 		Key:      key,
@@ -301,6 +337,7 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 	)
 
 	state.observeJourneyHeads(&out)
+	out.Navigation = journeyNavigationIdentity(ctx, state, &out)
 	finalizeJourneyRollup(&out)
 	return out, nil
 }
@@ -319,4 +356,49 @@ func failedProducerContains(list []journeyProducer, jobID string) bool {
 		}
 	}
 	return false
+}
+
+// journeyNavigationIdentity projects the immutable resolved snapshot and the
+// separate live head observations into the explicit navigation identity
+// model. Snapshot links use SubjectCommit/ComparisonBaseCommit; live links and
+// observations use CurrentHead/PromotionDestinationHead.
+func journeyNavigationIdentity(ctx journeyResolvedContext, state *journeyState, out *client.DatasetJourney) *client.DatasetJourneyNavigation {
+	if state == nil {
+		return nil
+	}
+	resolved := state.resolved
+	nav := &client.DatasetJourneyNavigation{
+		RequestedRepo:        ctx.Requested.Repo,
+		RequestedRef:         ctx.Requested.Ref,
+		RequestedBase:        ctx.Requested.Base,
+		RequestedDestination: ctx.Requested.Destination,
+		SubjectRef:           resolved.Ref.Ref,
+		SubjectCommit:        resolved.Ref.Commit,
+	}
+	if resolved.Ref.Kind == "branch" {
+		nav.CurrentBranch = datasetEffectiveBranch(resolved.Ref.Branch)
+	}
+	if out != nil && out.Observed != nil && out.Observed.SubjectHead != nil {
+		head := out.Observed.SubjectHead
+		nav.CurrentHeadAvailable = head.Available
+		if head.Available {
+			nav.CurrentHead = head.Commit
+		}
+	}
+	if ctx.Base != nil {
+		nav.ComparisonBaseRef = ctx.Base.Ref.Ref
+		nav.ComparisonBaseCommit = ctx.Base.Ref.Commit
+	}
+	if state.destPlan != nil {
+		nav.PromotionDestination = state.destRaw
+		nav.PromotionDestinationCommit = state.destPlan.ExpectedDestinationHead
+	}
+	if out != nil && out.Observed != nil && out.Observed.DestinationHead != nil {
+		head := out.Observed.DestinationHead
+		nav.PromotionDestinationHeadAvailable = head.Available
+		if head.Available {
+			nav.PromotionDestinationHead = head.Commit
+		}
+	}
+	return nav
 }

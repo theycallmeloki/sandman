@@ -131,6 +131,8 @@ export default {
   computed: {
     routeKey() { return this.repo + "\0" + this.revision + "\0" + this.tab + "\0" + this.qs; },
     revisionKey() { return this.repo + "\0" + this.revision; },
+    resolvedCommit() { return this.overview && this.overview.revision ? this.overview.revision.commit : ""; },
+    snapshotRef() { return this.resolvedCommit || this.revision; },
     previewColumns() {
       if (!this.file || !this.file.preview || this.file.preview.kind !== "table") return [];
       const cols = this.file.preview.columns || [];
@@ -207,7 +209,7 @@ export default {
       if (this.tab === "history") this.loadHistory(s);
     },
     navigateTo(tab, query) {
-      const h = datasetHref(this.repo, this.revision, tab, query || {});
+      const h = datasetHref(this.repo, this.snapshotRef, tab, query || {});
       if (window.location.hash === h) {
         this.onRouteChange();
         return;
@@ -215,11 +217,11 @@ export default {
       window.location.hash = h;
     },
     hrefFor(repo, ref, tab) { return datasetHref(repo, ref, tab || this.tab); },
-    fileHref(path, rev) { return datasetFileHref(this.repo, this.revision, path, rev); },
+    fileHref(path, rev) { return datasetFileHref(this.repo, this.snapshotRef, path, rev || this.resolvedCommit); },
     fmtBytes(n) { return formatBytes(n); },
     shortHashH(h) { return shortHash(h); },
     traceHref() {
-      const rev = this.previewRev || this.revision;
+      const rev = this.previewRev || this.snapshotRef;
       return "/api/v1/datasets/trace?repo=" + encodeURIComponent(this.repo) +
         "&ref=" + encodeURIComponent(rev) + "&path=" + encodeURIComponent(this.previewPath);
     },
@@ -227,7 +229,7 @@ export default {
     async loadFiles(s) {
       const p = new URLSearchParams();
       p.set("repo", this.repo);
-      p.set("ref", this.revision);
+      p.set("ref", this.snapshotRef);
       if (this.prefix) p.set("prefix", this.prefix);
       p.set("sort", this.sort);
       p.set("limit", String(this.browseLimit));
@@ -266,7 +268,7 @@ export default {
         this.file = null; this.fileErr = "";
         return;
       }
-      const rev = this.previewRev || this.revision;
+      const rev = this.previewRev || this.snapshotRef;
       const p = new URLSearchParams();
       p.set("repo", this.repo);
       p.set("ref", rev);
@@ -305,7 +307,7 @@ export default {
     async loadLineage(s) {
       try {
         const data = await api("/datasets/lineage?repo=" + encodeURIComponent(this.repo) +
-          "&ref=" + encodeURIComponent(this.revision) + "&filesLimit=50");
+          "&ref=" + encodeURIComponent(this.snapshotRef) + "&filesLimit=50");
         if (s !== this.seq) return;
         this.lineage = data;
         this.lineageErr = "";
@@ -319,7 +321,7 @@ export default {
     async loadHistory(s) {
       const p = new URLSearchParams();
       p.set("repo", this.repo);
-      p.set("ref", this.revision);
+      p.set("ref", this.snapshotRef);
       p.set("limit", "50");
       if (this.historyOffset > 0) p.set("offset", String(this.historyOffset));
       try {
@@ -355,7 +357,7 @@ export default {
     async loadConsumers(s) {
       try {
         const data = await api("/datasets/consumers?repo=" + encodeURIComponent(this.repo) +
-          "&ref=" + encodeURIComponent(this.revision));
+          "&ref=" + encodeURIComponent(this.snapshotRef));
         if (s !== this.seq) return;
         this.consumers = data;
         this.consumersErr = "";
@@ -371,10 +373,10 @@ export default {
     consumerJobs(row) { return row && row.jobs ? row.jobs : []; },
   },
   template: `
-    <DatasetShell :repo="repo" :revision="revision" :tab="tab" :overview="overview" :overview-err="overviewErr">
+    <DatasetShell :repo="repo" :revision="revision" :subject-commit="resolvedCommit" :tab="tab" :overview="overview" :overview-err="overviewErr">
       <!-- Investigation -->
       <div v-if="tab === 'investigation'">
-        <DatasetInvestigation :key="revisionKey" :repo="repo" :revision="revision" />
+        <DatasetInvestigation :key="revisionKey" :repo="repo" :revision="revision" :subject-commit="resolvedCommit" />
       </div>
       <!-- Browse -->
       <div v-if="tab === 'browse'">
@@ -470,7 +472,7 @@ export default {
 
       <!-- Compare -->
       <div v-if="tab === 'compare'">
-        <DatasetComparison :key="revisionKey" :repo="repo" :revision="revision" :qs="qs" :overview="overview" />
+        <DatasetComparison :key="revisionKey" :repo="repo" :revision="revision" :subject-commit="resolvedCommit" :qs="qs" :overview="overview" />
       </div>
 
       <!-- Lineage -->
@@ -508,7 +510,7 @@ export default {
 
       <!-- Quality -->
       <div v-if="tab === 'quality'">
-        <DatasetQuality :key="revisionKey" :repo="repo" :revision="revision" />
+        <DatasetQuality :key="revisionKey" :repo="repo" :revision="revision" :subject-commit="resolvedCommit" />
       </div>
 
       <!-- History -->
@@ -586,7 +588,7 @@ export default {
 
       <!-- Promote / Rollback -->
       <div v-if="tab === 'promote' || tab === 'rollback'">
-        <DatasetPromotion :key="revisionKey" :repo="repo" :revision="revision" :tab="tab" :overview="overview" @refresh="onPromotionRefresh" />
+        <DatasetPromotion :key="revisionKey" :repo="repo" :revision="revision" :subject-commit="resolvedCommit" :tab="tab" :overview="overview" @refresh="onPromotionRefresh" />
       </div>
     </DatasetShell>
   `,

@@ -99,7 +99,7 @@
     },
     {
       "id": "dataset-investigation",
-      "question": "Can I investigate a dataset revision against one pinned snapshot and see dataset, job, quality, comparison, promotion, and recovery evidence across API and CLI?",
+      "question": "Can I investigate a dataset revision against one pinned snapshot, follow commit-pinned navigation links for the original revision after branch movement, and separately reach explicit live-branch navigation across API, CLI, and dashboard?",
       "docs": [
         "docs/guides/dataset-analysis.md",
         "docs/reference/dataset-analysis-contracts.md",
@@ -111,7 +111,8 @@
         "dataset-investigation-client",
         "dataset-investigation-cli",
         "dataset-investigation-scenario",
-        "dataset-investigation-snapshot-immutability"
+        "dataset-investigation-snapshot-immutability",
+        "dataset-investigation-navigation-identity"
       ]
     },
     {
@@ -661,6 +662,16 @@
       "command": [
         "scripts/small-team-recovery-exercise.sh"
       ]
+    },
+    {
+      "id": "dataset-investigation-navigation-identity",
+      "kind": "go-test",
+      "description": "Dataset investigation navigation identity pins every revision-specific link and evidence URL to the resolved subject/base commits after subject and base branch movement, while explicit live-branch links follow the newer requested branch head.",
+      "packages": [
+        "."
+      ],
+      "run": "^(TestDatasetJourneyNavigationLinksResolveOriginalCommitAfterBranchAdvance|TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance)$",
+      "timeout": "5m"
     }
   ]
 }

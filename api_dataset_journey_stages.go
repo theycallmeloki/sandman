@@ -49,6 +49,49 @@ type journeyState struct {
 	destHeadTracker    *journeyHeadTracker
 }
 
+// pinnedBaseCommit returns the immutable comparison base commit for
+// revision-specific query parameters and evidence URLs. An absent resolved
+// base yields an empty parameter (never a mutable requested ref).
+func (s *journeyState) pinnedBaseCommit() string {
+	if s.ctx.Base != nil {
+		return s.ctx.Base.Ref.Commit
+	}
+	return ""
+}
+
+// compareQuery builds the commit-pinned comparison query for the resolved
+// subject and resolved base.
+func (s *journeyState) compareQuery() url.Values {
+	q := url.Values{"repo": {s.resolved.Ref.Repo}, "ref": {s.resolved.Ref.Commit}}
+	if base := s.pinnedBaseCommit(); base != "" {
+		q.Set("base", base)
+	}
+	q.Set("jobsLimit", strconv.Itoa(s.limits.JobsLimit))
+	q.Set("maxFiles", strconv.Itoa(s.limits.MaxFiles))
+	q.Set("maxRows", strconv.Itoa(s.limits.MaxRows))
+	q.Set("maxBytes", strconv.Itoa(s.limits.MaxBytes))
+	return q
+}
+
+// snapshotDatasetLink creates a revision-specific link pinned to the resolved
+// subject commit.
+func (s *journeyState) snapshotDatasetLink(rel, label, tab string, query url.Values) client.DatasetJourneyLink {
+	return journeySnapshotLink(rel, label, s.resolved.Ref.Repo, s.resolved.Ref.Commit, tab, query)
+}
+
+// liveBranchLink creates an explicitly labelled live link to the requested
+// mutable branch ref; it is only emitted for branch subjects.
+func (s *journeyState) liveBranchLink(rel, label, tab string) (client.DatasetJourneyLink, bool) {
+	if s.resolved.Ref.Kind != "branch" {
+		return client.DatasetJourneyLink{}, false
+	}
+	ref := s.resolved.Ref.Ref
+	if ref == "" {
+		ref = s.requested.Ref
+	}
+	return journeyLiveLink(rel, label, s.resolved.Ref.Repo, ref, tab, nil), true
+}
+
 // buildJourneyState resolves the request context once and loads each
 // investigation fact once: provenance, quality evidence, overview,
 // revision comparison, producer job records, focus validation, and the
@@ -219,11 +262,15 @@ func (s *journeyState) datasetStage() client.DatasetJourneyStage {
 	st.Summary = fmt.Sprintf("%s@%s has %d files at commit %s", resolved.Ref.Repo, resolved.Ref.Ref, overview.Files.Count, journeyShortID(resolved.Ref.Commit))
 	st.Counts["files"] = int64(overview.Files.Count)
 	st.Counts["bytes"] = int64(overview.Files.TotalBytes)
+	overviewQuery := url.Values{
+		"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit},
+		"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "evaluationsLimit": {strconv.Itoa(s.limits.EvaluationsLimit)},
+	}
+	if base := s.pinnedBaseCommit(); base != "" {
+		overviewQuery.Set("base", base)
+	}
 	st.Evidence = append(st.Evidence,
-		journeyEvidence("dataset-overview", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/overview", url.Values{
-			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
-			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "evaluationsLimit": {strconv.Itoa(s.limits.EvaluationsLimit)},
-		})),
+		journeyEvidence("dataset-overview", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/overview", overviewQuery)),
 		journeyEvidence("dataset-files", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/files", url.Values{
 			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "sort": {"path"},
 		})),
@@ -232,10 +279,16 @@ func (s *journeyState) datasetStage() client.DatasetJourneyStage {
 		})),
 	)
 	st.Links = append(st.Links,
-		journeyLink("browse", "Browse files", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "browse", nil)),
-		journeyLink("preview", "Preview file", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "preview", nil)),
-		journeyLink("history", "History", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "history", nil)),
+		s.snapshotDatasetLink("browse", "Browse files", "browse", nil),
+		s.snapshotDatasetLink("preview", "Preview file", "preview", nil),
+		s.snapshotDatasetLink("history", "History", "history", nil),
 	)
+	if lk, ok := s.liveBranchLink("latest-browse", "Browse latest branch head", "browse"); ok {
+		st.Links = append(st.Links, lk)
+	}
+	if lk, ok := s.liveBranchLink("branch-history", "Branch history", "history"); ok {
+		st.Links = append(st.Links, lk)
+	}
 	if overview.Files.Truncated {
 		st.Truncated = true
 		journeyAddGap(&st, "view_truncated", resolved.Ref.Commit, "resolved file view was truncated")
@@ -263,20 +316,23 @@ func (s *journeyState) revisionStage() client.DatasetJourneyStage {
 	st.Counts["changedFiles"] = int64(overview.ChangedFiles.Summary.TotalChanges)
 	if overview.ChangedFiles.HasBase {
 		st.Counts["hasBase"] = 1
-		st.Evidence = append(st.Evidence, journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", url.Values{
-			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
-			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "maxFiles": {strconv.Itoa(s.limits.MaxFiles)},
-			"maxRows": {strconv.Itoa(s.limits.MaxRows)}, "maxBytes": {strconv.Itoa(s.limits.MaxBytes)},
-		})))
+		st.Evidence = append(st.Evidence, journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", s.compareQuery())))
 	}
 	st.Evidence = append(st.Evidence,
 		journeyEvidence("dataset-overview", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/overview", url.Values{"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}})),
 		journeyEvidence("explain-commit", resolved.Ref.Commit, "/api/v1/explain/commit/"+url.PathEscape(resolved.Ref.Commit)),
 	)
+	compareQuery := url.Values{}
+	if base := s.pinnedBaseCommit(); base != "" {
+		compareQuery.Set("base", base)
+	}
 	st.Links = append(st.Links,
-		journeyLink("history", "Revision history", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "history", nil)),
-		journeyLink("compare", "Compare revisions", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "compare", url.Values{"base": {s.requested.Base}})),
+		s.snapshotDatasetLink("history", "Revision history", "history", nil),
+		s.snapshotDatasetLink("compare", "Compare revisions", "compare", compareQuery),
 	)
+	if lk, ok := s.liveBranchLink("branch-history", "Branch history", "history"); ok {
+		st.Links = append(st.Links, lk)
+	}
 	for _, g := range overview.Gaps {
 		if g.Code == "changed_files_unavailable" || g.Code == "view_unreadable" || g.Code == "parent_not_found" {
 			journeyAddGap(&st, g.Code, g.Subject, g.Message)
@@ -419,18 +475,18 @@ func (s *journeyState) inputsStage() client.DatasetJourneyStage {
 		journeyAddGap(&st, "missing_input_commit", c, fmt.Sprintf("input commit %s is referenced but not present in the store", c))
 	}
 	st.Evidence = append(st.Evidence,
-		journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", url.Values{
-			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
-			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "maxFiles": {strconv.Itoa(s.limits.MaxFiles)},
-			"maxRows": {strconv.Itoa(s.limits.MaxRows)}, "maxBytes": {strconv.Itoa(s.limits.MaxBytes)},
-		})),
+		journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", s.compareQuery())),
 		journeyEvidence("lineage", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/lineage", url.Values{
 			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit},
 		})),
 	)
+	inputCompareQuery := url.Values{}
+	if base := s.pinnedBaseCommit(); base != "" {
+		inputCompareQuery.Set("base", base)
+	}
 	st.Links = append(st.Links,
-		journeyLink("lineage", "Input lineage", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "lineage", nil)),
-		journeyLink("compare", "Compare inputs", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "compare", url.Values{"base": {s.requested.Base}})),
+		s.snapshotDatasetLink("lineage", "Input lineage", "lineage", nil),
+		s.snapshotDatasetLink("compare", "Compare inputs", "compare", inputCompareQuery),
 	)
 	for _, pr := range s.producers {
 		if pr.job != nil && pr.job.Pipeline != "" && pr.job.JobID != "" {
@@ -544,7 +600,7 @@ func (s *journeyState) qualityStage() client.DatasetJourneyStage {
 			"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit},
 			"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "evaluationsLimit": {strconv.Itoa(s.limits.EvaluationsLimit)},
 		})))
-		st.Links = append(st.Links, journeyLink("quality", "Quality", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "quality", nil)))
+		st.Links = append(st.Links, s.snapshotDatasetLink("quality", "Quality", "quality", nil))
 		switch q.Outcome {
 		case "passed":
 			// explicit pass evidence only
@@ -582,12 +638,12 @@ func (s *journeyState) comparisonStage() client.DatasetJourneyStage {
 	}
 	st.Truncated = compare.Truncated
 	st.Gaps = append(st.Gaps, compare.Gaps...)
-	st.Evidence = append(st.Evidence, journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", url.Values{
-		"repo": {resolved.Ref.Repo}, "ref": {resolved.Ref.Commit}, "base": {s.requested.Base},
-		"jobsLimit": {strconv.Itoa(s.limits.JobsLimit)}, "maxFiles": {strconv.Itoa(s.limits.MaxFiles)},
-		"maxRows": {strconv.Itoa(s.limits.MaxRows)}, "maxBytes": {strconv.Itoa(s.limits.MaxBytes)},
-	})))
-	st.Links = append(st.Links, journeyLink("compare", "Compare revisions", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "compare", url.Values{"base": {s.requested.Base}})))
+	st.Evidence = append(st.Evidence, journeyEvidence("compare", resolved.Ref.Commit, journeyTarget("/api/v1/datasets/compare", s.compareQuery())))
+	comparisonQuery := url.Values{}
+	if base := s.pinnedBaseCommit(); base != "" {
+		comparisonQuery.Set("base", base)
+	}
+	st.Links = append(st.Links, s.snapshotDatasetLink("compare", "Compare revisions", "compare", comparisonQuery))
 	declared := client.DatasetJourneyStatusOK
 	if compare.Base == nil && compare.BaseSource == "none" {
 		st.Summary = "no base revision resolved; comparison answers are not applicable"
@@ -608,7 +664,6 @@ func (s *journeyState) comparisonStage() client.DatasetJourneyStage {
 
 // promotionStage builds stage 8: destination promotion eligibility and links.
 func (s *journeyState) promotionStage() client.DatasetJourneyStage {
-	resolved := s.resolved
 	overview := s.overview
 	headAssess := s.compare.Assessment.Head
 	st := newJourneyStage(client.DatasetJourneyStagePromotion, 8, "Promotion eligibility")
@@ -675,14 +730,20 @@ func (s *journeyState) promotionStage() client.DatasetJourneyStage {
 			st.Links = append(st.Links, journeyLink("job", "Producer "+pr.job.JobID, journeyJobHash(pr.job.Pipeline, pr.job.JobID, nil)))
 		}
 	}
-	st.Links = append(st.Links, journeyLink("promote", "Promote revision", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "promote", url.Values{"destination": {s.destRaw}})))
-	st.Links = append(st.Links, journeyLink("rollback", "Rollback", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "rollback", nil)))
+	promoteQuery := url.Values{}
+	if s.destRaw != "" {
+		promoteQuery.Set("destination", s.destRaw)
+	}
+	st.Links = append(st.Links, s.snapshotDatasetLink("promote", "Promote revision", "promote", promoteQuery))
+	st.Links = append(st.Links, s.snapshotDatasetLink("rollback", "Rollback", "rollback", nil))
+	if s.destPlan != nil {
+		st.Links = append(st.Links, journeyLiveLink("destination-live", "Observe destination head", s.destPlan.Repo, s.destPlan.Branch, "browse", nil))
+	}
 	return journeyFinalizeStage(&st, declared)
 }
 
 // recoveryStage builds stage 9: failed-producer recovery and rollback evidence.
 func (s *journeyState) recoveryStage() client.DatasetJourneyStage {
-	resolved := s.resolved
 	overview := s.overview
 	st := newJourneyStage(client.DatasetJourneyStageRecoveryRollback, 9, "Recovery and rollback")
 	declared := client.DatasetJourneyStatusOK
@@ -785,7 +846,7 @@ func (s *journeyState) recoveryStage() client.DatasetJourneyStage {
 	if s.destPlan != nil {
 		st.Evidence = append(st.Evidence, journeyEvidence("promotion-plan", s.destPlan.PlanHash, "/api/v1/promotions/plan"))
 	}
-	st.Links = append(st.Links, journeyLink("rollback", "Rollback", journeyDatasetHash(resolved.Ref.Repo, resolved.Ref.Ref, "rollback", nil)))
+	st.Links = append(st.Links, s.snapshotDatasetLink("rollback", "Rollback", "rollback", nil))
 	return journeyFinalizeStage(&st, declared)
 }
 

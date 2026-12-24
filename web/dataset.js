@@ -253,6 +253,91 @@ export function journeySnapshotSummary(journey) {
   };
 }
 
+// Navigation link modes mirror the wire contract: snapshot links are pinned
+// to immutable resolved commits; live links intentionally follow a mutable
+// branch ref and must be labelled as live.
+export const JOURNEY_LINK_MODE_SNAPSHOT = "snapshot";
+export const JOURNEY_LINK_MODE_LIVE = "live";
+
+export function journeyLinkMode(link) {
+  return link && link.mode === JOURNEY_LINK_MODE_LIVE ? JOURNEY_LINK_MODE_LIVE : JOURNEY_LINK_MODE_SNAPSHOT;
+}
+
+export function journeyLinkIsLive(link) {
+  return journeyLinkMode(link) === JOURNEY_LINK_MODE_LIVE;
+}
+
+// journeyNavigation exposes the explicit navigation identity model: requested
+// ref, resolved subject commit, separately observed current branch head,
+// resolved comparison base commit, and promotion destination with its plan
+// snapshot commit and separately observed current head. Snapshot actions pin
+// to the resolved commits; only explicit live actions use mutable refs.
+export function journeyNavigation(journey) {
+  if (!journey || typeof journey !== "object") return null;
+  const nav = journey.navigation && typeof journey.navigation === "object" ? journey.navigation : {};
+  const req = journey.requested && typeof journey.requested === "object" ? journey.requested : {};
+  const subj = journey.subject && typeof journey.subject === "object" ? journey.subject : {};
+  const base = journey.base && typeof journey.base === "object" ? journey.base : null;
+  const dest = journey.destination && typeof journey.destination === "object" ? journey.destination : null;
+  const obs = journey.observed && typeof journey.observed === "object" ? journey.observed : {};
+  const subjectHead = obs.subjectHead || null;
+  const destObservation = obs.destinationHead || null;
+  const subjectRepo = String(nav.requestedRepo || req.repo || subj.repo || "");
+  const subjectRef = String(nav.subjectRef || subj.ref || req.ref || "");
+  const subjectCommit = String(nav.subjectCommit || subj.commit || "");
+  const currentBranch = String(nav.currentBranch || (subj.kind === "branch" ? subj.branch || subj.ref || "" : ""));
+  const currentHead = String(nav.currentHead || (subjectHead && subjectHead.commit) || "");
+  const currentHeadAvailable = nav.currentHeadAvailable !== undefined
+    ? nav.currentHeadAvailable === true
+    : !!currentHead;
+  const baseRef = String(nav.comparisonBaseRef || (base && base.ref) || "");
+  const baseCommit = String(nav.comparisonBaseCommit || (base && base.commit) || "");
+  const destRef = String(nav.promotionDestination || (dest && dest.ref) || "");
+  const destCommit = String(nav.promotionDestinationCommit || (dest && dest.commit) || "");
+  const destHead = String(nav.promotionDestinationHead || (destObservation && destObservation.commit) || "");
+  const destHeadAvailable = nav.promotionDestinationHeadAvailable !== undefined
+    ? nav.promotionDestinationHeadAvailable === true
+    : !!destHead;
+  return {
+    snapshotMode: JOURNEY_LINK_MODE_SNAPSHOT,
+    liveMode: JOURNEY_LINK_MODE_LIVE,
+    requestedRepo: subjectRepo,
+    requestedRef: String(nav.requestedRef || req.ref || subj.ref || ""),
+    requestedBase: String(nav.requestedBase || req.base || ""),
+    requestedDestination: String(nav.requestedDestination || req.destination || ""),
+    subjectRepo,
+    subjectRef,
+    subjectCommit,
+    source: subjectRepo + "@" + subjectCommit,
+    currentBranch,
+    currentHead,
+    currentHeadAvailable,
+    comparisonBaseRef: baseRef,
+    comparisonBaseCommit: baseCommit,
+    promotionDestination: destRef,
+    promotionDestinationCommit: destCommit,
+    promotionDestinationHead: destHead,
+    promotionDestinationHeadAvailable: destHeadAvailable,
+  };
+}
+
+// journeySnapshotDatasetHref builds a commit-pinned dataset hash route for a
+// snapshot navigation action. It never falls back to a mutable branch ref when
+// a resolved subject commit is available.
+export function journeySnapshotDatasetHref(journey, tab = "browse", query = {}) {
+  const nav = journeyNavigation(journey);
+  if (!nav || !nav.subjectRepo || !nav.subjectCommit) return "";
+  return datasetHref(nav.subjectRepo, nav.subjectCommit, tab, query);
+}
+
+// journeyLiveDatasetHref builds an explicitly live branch hash route for the
+// requested mutable branch ref. Callers must label this action as live.
+export function journeyLiveDatasetHref(journey, tab = "browse", query = {}) {
+  const nav = journeyNavigation(journey);
+  if (!nav || !nav.subjectRepo || !nav.currentBranch) return "";
+  return datasetHref(nav.subjectRepo, nav.requestedRef || nav.currentBranch, tab, query);
+}
+
 export function formatBytes(n) {
   const v = Number(n) || 0;
   if (v < 1024) return v + " B";

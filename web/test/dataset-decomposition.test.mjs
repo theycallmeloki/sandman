@@ -66,6 +66,15 @@ test("decomposed templates preserve dataset forms, routes, and tabs", () => {
   assert.match(sources["web/views/DatasetComparison.js"], /parseDatasetQuery\(/, "compare query state must be preserved");
   assert.match(sources["web/views/DatasetComparison.js"], /comparisonRequestPaths\(/);
   assert.match(sources["web/views/DatasetInvestigation.js"], /journeyQueryPath\(/, "investigation must use the daemon journey query");
+  const investigation = read("web/views/Investigation.js");
+  assert.match(investigation, /subj\.commit \|\| subj\.ref/, "investigation browse must prefer resolved commit over mutable ref");
+  assert.match(investigation, /latest branch head \(live\)/, "investigation must label live branch navigation");
+  assert.match(sources["web/views/DatasetShell.js"], /subjectCommit/, "shell must accept the resolved subject commit");
+  assert.match(sources["web/views/DatasetComparison.js"], /subjectCommit/, "comparison must propagate the resolved subject commit");
+  assert.match(sources["web/views/DatasetQuality.js"], /subjectCommit/, "quality must propagate the resolved subject commit");
+  assert.match(sources["web/views/DatasetPromotion.js"], /subjectCommit/, "promotion must propagate the resolved subject commit");
+  assert.match(sources["web/views/Dataset.js"], /subject-commit="resolvedCommit"/, "dataset view must pass resolved commit to shell/components");
+  assert.match(read("web/views/JourneyReport.js"), /journeyLinkMode\(/, "journey report must label snapshot vs live links");
   assert.match(sources["web/views/DatasetPromotion.js"], /promotionPlanPayload\(/);
   assert.match(sources["web/views/DatasetPromotion.js"], /promotionApplyPayload\(/);
   assert.match(sources["web/views/DatasetPromotion.js"], /openPromoteConfirm\(\)/, "promotion confirmation gate must be preserved");

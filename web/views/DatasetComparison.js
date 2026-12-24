@@ -103,6 +103,7 @@ export default {
   props: {
     repo: { type: String, required: true },
     revision: { type: String, required: true },
+    subjectCommit: { type: String, default: "" },
     qs: { type: String, default: "" },
     overview: { type: Object, default: null },
   },
@@ -131,6 +132,7 @@ export default {
   }),
   computed: {
     routeKey() { return this.repo + "\0" + this.revision + "\0" + this.qs; },
+    snapshotRef() { return this.subjectCommit || this.revision; },
     review() { return this.compareReview; },
     reviewUnified() { return !!(this.compareReview && this.compareReview.unified); },
     compareSummary() {
@@ -189,7 +191,7 @@ export default {
     reviewTone(status) { return reviewTone(status); },
     reviewCardTone(status) { return reviewCardTone(status); },
     changeTone(change) { return changeTone(change); },
-    fileHref(path, rev) { return datasetFileHref(this.repo, this.revision, path, rev); },
+    fileHref(path, rev) { return datasetFileHref(this.repo, this.snapshotRef, path, rev || this.subjectCommit); },
     fmtCost(amount, currency) {
       const n = Number(amount);
       if (!Number.isFinite(n)) return "—";
@@ -222,9 +224,9 @@ export default {
       this.compareOffset = Math.max(0, parseInt(q.coffset || "0", 10) || 0);
       await this.loadCompare(s);
     },
-    compareDefaultTo() { return this.overview && this.overview.revision ? this.overview.revision.commit : this.revision; },
+    compareDefaultTo() { return this.overview && this.overview.revision ? this.overview.revision.commit : this.snapshotRef; },
     navigateTo(query) {
-      const h = datasetHref(this.repo, this.revision, "compare", query || {});
+      const h = datasetHref(this.repo, this.snapshotRef, "compare", query || {});
       if (window.location.hash === h) {
         this.onRouteChange();
         return;

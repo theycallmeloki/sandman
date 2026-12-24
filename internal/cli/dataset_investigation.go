@@ -113,6 +113,15 @@ func printDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	_, _ = io.WriteString(w, redactText(b.String()))
 }
 
+func firstNonEmptyCLI(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func cliDestinationLabel(d *client.DatasetJourneyDestination) string {
 	if d == nil {
 		return ""
@@ -129,6 +138,19 @@ func cliDestinationLabel(d *client.DatasetJourneyDestination) string {
 
 func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	fmt.Fprintf(w, "investigate: %s\n", cliRevisionLabel(r.Subject))
+	if r.Navigation != nil {
+		nav := r.Navigation
+		current := nav.CurrentHead
+		if !nav.CurrentHeadAvailable {
+			current = "unavailable"
+		}
+		fmt.Fprintf(w, "navigation: requested=%s@%s subject=%s currentHead=%s comparisonBase=%s promotionDestination=%s destinationCommit=%s destinationHead=%s\n",
+			nav.RequestedRepo, nav.RequestedRef, nav.SubjectCommit, current,
+			firstNonEmptyCLI(nav.ComparisonBaseCommit, "none"),
+			firstNonEmptyCLI(nav.PromotionDestination, "none"),
+			firstNonEmptyCLI(nav.PromotionDestinationCommit, "none"),
+			firstNonEmptyCLI(nav.PromotionDestinationHead, "unavailable"))
+	}
 	focus := "stage=" + r.Focus.Stage
 	if r.Focus.JobID != "" {
 		focus += " job=" + r.Focus.JobID
@@ -181,7 +203,11 @@ func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 			fmt.Fprintf(w, "  evidence kind=%s id=%s target=%s\n", ev.Kind, ev.ID, ev.Target)
 		}
 		for _, lk := range st.Links {
-			fmt.Fprintf(w, "  link rel=%s label=%q href=%s\n", lk.Rel, lk.Label, lk.Href)
+			mode := lk.Mode
+			if mode == "" {
+				mode = client.DatasetJourneyLinkModeSnapshot
+			}
+			fmt.Fprintf(w, "  link rel=%s mode=%s label=%q href=%s\n", lk.Rel, mode, lk.Label, lk.Href)
 		}
 	}
 	if len(r.Gaps) > 0 {
