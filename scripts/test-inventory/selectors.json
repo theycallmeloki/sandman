@@ -142,7 +142,7 @@
           "packages": [".", "./internal/cli"],
           "tests": {
             ".": ["TestMakefileVersionDiscoveryMixedTags", "TestWorkflowTagFamilies", "TestCoreReleaseTag", "TestLatestReleaseIgnoresSDKRelease"],
-            "./internal/cli": ["TestReadmeBinaryInstallWorkflowCleanEnv", "TestInstallationGuideBinaryInstallCleanEnv", "TestBinaryInstallChecksumFailureLeavesDestinationUntouched", "TestLegacyTwoURLCurlInstallFailsChecksum"]
+            "./internal/cli": ["TestReadmeBinaryInstallWorkflowCleanEnv", "TestReadmeBinaryInstallWorkflowReusedDirectory", "TestInstallationGuideBinaryInstallCleanEnv", "TestBinaryInstallChecksumFailureLeavesDestinationUntouched", "TestBinaryInstallStaleDirectoryFailedDownloads", "TestLegacyTwoURLCurlInstallFailsChecksum"]
           }
         }
       ]

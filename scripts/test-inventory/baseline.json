@@ -105,9 +105,11 @@
     "install-release-discovery": {
       "tests": [
         "./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
+        "./internal/cli::TestBinaryInstallStaleDirectoryFailedDownloads",
         "./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
         "./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum",
         "./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv",
+        "./internal/cli::TestReadmeBinaryInstallWorkflowReusedDirectory",
         ".::TestCoreReleaseTag",
         ".::TestLatestReleaseIgnoresSDKRelease",
         ".::TestMakefileVersionDiscoveryMixedTags",

@@ -210,8 +210,10 @@ func TestInvestigationAndInstallReleaseGuaranteeSelection(t *testing.T) {
 		},
 		"real-binary-install": {
 			"./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv",
+			"./internal/cli::TestReadmeBinaryInstallWorkflowReusedDirectory",
 			"./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
 			"./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
+			"./internal/cli::TestBinaryInstallStaleDirectoryFailedDownloads",
 			"./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum",
 		},
 		"core-sdk-release-discovery": {

@@ -74,6 +74,14 @@ cases=(
   'makefile launchd output drift|Makefile|dev.sandman.daemon.plist|dev.sandman.control.plist|Makefile: missing expected text (daemon plist output name)'
   'updater owner drift|update.go|updateOwner = "theycallmeloki"|updateOwner = "someoneelse"|release download base URL'
   'updater asset naming drift|update.go|"sandman-" + goos + "-" + goarch|"sandman-" + goarch + "-" + goos|update.go: missing expected text (updater asset naming)'
+  'readme fresh temp dir drift|README.md|mktemp -d|mktemp|install block missing fresh temporary directory'
+  'guide fresh temp dir drift|docs/getting-started/installation.md|mktemp -d|mktemp|install block missing fresh temporary directory'
+  'readme download target drift|README.md|-o "$tmp/$asset"|-O|download does not target fresh temporary directory'
+  'readme checksum temp dir drift|README.md|(cd "$tmp" && { sha256sum -c|(sha256sum -c|checksum verification does not use fresh temporary directory'
+  'readme install source drift|README.md|install -m 0755 "$tmp/$asset"|install -m 0755 "$asset"|install does not use verified temporary download'
+  'readme temp cleanup drift|README.md|rm -rf "$tmp"|rm -rf "$tmp.keep"|install block missing temporary directory cleanup'
+  'readme curl bug prose drift|README.md|fresh temporary directory|fresh temporary directory. Each URL downloads separately|retains curl multi-URL bug explanation'
+  'guide version guidance drift|docs/getting-started/installation.md|Releases page|release list|version selection guidance'
 )
 
 failed=0
@@ -108,7 +116,23 @@ if [ "$status" -ne 2 ] || ! grep -Fq 'missing required file: README.md' "$tmp/er
   failed=1
 fi
 
+# Download failure guard removal contains pipe characters, so apply it
+# directly instead of through the '|' delimited case table.
+fixture="$tmp/case"
+fresh "$fixture"
+replace_file "$fixture/README.md" \
+  $'curl -fsSL "$base/$asset" -o "$tmp/$asset" || \\' \
+  $'curl -fsSL "$base/$asset" -o "$tmp/$asset"'
+if "$CHECKER" --root "$fixture" >"$tmp/out" 2>"$tmp/err"; then
+  echo "binary-install-docs-test: case 'readme download failure abort drift' unexpectedly passed" >&2
+  failed=1
+elif ! grep -Fq -- 'download failure abort missing' "$tmp/err"; then
+  echo "binary-install-docs-test: case 'readme download failure abort drift' diagnostic mismatch; got:" >&2
+  cat "$tmp/err" >&2
+  failed=1
+fi
+
 if [ "$failed" -ne 0 ]; then
   exit 1
 fi
-printf 'binary install docs checker: %d drift cases rejected\n' "${#cases[@]}"
+printf 'binary install docs checker: %d drift cases rejected\n' "$(( ${#cases[@]} + 1 ))"

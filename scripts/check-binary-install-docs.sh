@@ -133,6 +133,83 @@ check_readme_text() {
   esac
 }
 
+# section_shell_block FILE HEADING prints the first ```sh block under an exact
+# level-two heading.
+section_shell_block() {
+  local file="$1" heading="$2"
+  awk -v heading="$heading" '
+    $0 == heading { in_section = 1; next }
+    in_section && /^## / { exit }
+    in_section && $0 == "```sh" { in_block = 1; next }
+    in_block && $0 == "```" { exit }
+    in_block { print }
+  ' "$root/$file"
+}
+
+# The published install blocks must download into a fresh temporary directory,
+# guard each download and checksum verification with an explicit failure abort,
+# install only the verified temporary download, and clean up. The checks match
+# behavior rather than exact flags or spelling.
+check_install_block() {
+  local file="$1" heading="$2" block line
+  block="$(section_shell_block "$file" "$heading")"
+  if [ -z "$block" ]; then
+    err "$file" "missing documented install shell block under '$heading'"
+    return
+  fi
+  case "$block" in
+    *'mktemp -d'*) ;;
+    *) err "$file" "install block missing fresh temporary directory (mktemp -d)" ;;
+  esac
+  while IFS= read -r line; do
+    case "$line" in
+      curl\ *|*\ curl\ *)
+        case "$line" in
+          *'||'*|*'if ! curl'*) ;;
+          *) err "$file" "download failure abort missing on line: $line" ;;
+        esac
+        case "$line" in
+          *'$tmp'*) ;;
+          *) err "$file" "download does not target fresh temporary directory on line: $line" ;;
+        esac
+        ;;
+      *'sha256sum -c'*)
+        case "$line" in
+          *'||'*|*'if !'*) ;;
+          *) err "$file" "checksum verification failure abort missing on line: $line" ;;
+        esac
+        case "$line" in
+          *'$tmp'*) ;;
+          *) err "$file" "checksum verification does not use fresh temporary directory on line: $line" ;;
+        esac
+        ;;
+      install\ *|*\ install\ *)
+        case "$line" in
+          *'$tmp/$asset'*) ;;
+          *) err "$file" "install does not use verified temporary download on line: $line" ;;
+        esac
+        ;;
+    esac
+  done <<< "$block"
+  case "$block" in
+    *'rm -rf "$tmp"'*) ;;
+    *) err "$file" "install block missing temporary directory cleanup" ;;
+  esac
+}
+
+# Public install docs describe the current safe sequence, not the old curl
+# multi-URL failure mode.
+for f in "$readme" "$install_doc"; do
+  if grep -Eqi 'multiple URLs|writes only the first|Each URL downloads separately' "$root/$f"; then
+    err "$f" "retains curl multi-URL bug explanation"
+  fi
+done
+
+check_install_block "$readme" "## Installation"
+check_install_block "$install_doc" "## Install the binary"
+has_fixed "$install_doc" 'Releases page' "version selection guidance"
+has_fixed "$install_doc" 'sdk-v*' "version selection guidance"
+
 for asset in "${expected_assets[@]}"; do
   check_readme_text "$asset" "release asset"
 done

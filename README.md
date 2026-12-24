@@ -34,17 +34,22 @@ sample pipeline in a container, and leaves a versioned `transform` commit with
 
 Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
 Sandman service or sudo (container steps still need a running Docker daemon).
-Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256` file, verify the checksum, put it on `PATH`, and run. Each URL downloads separately (`curl -O` with multiple URLs writes only the first); the install runs only after checksum verification, so a missing or mismatched checksum aborts before replacing any existing binary:
+Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256` file into a fresh temporary directory, verify the checksum, put it on `PATH`, and run. The commands abort if either download fails or the checksum does not verify, so an existing `sandman` binary is replaced only after a verified download:
 
 ```sh
 VERSION=x.y.z  # published release, no leading v
 asset=sandman-linux-amd64  # or sandman-linux-arm64, -darwin-amd64, -darwin-arm64
 base="https://github.com/theycallmeloki/sandman/releases/download/v$VERSION"
-curl -fsSLO "$base/$asset"
-curl -fsSLO "$base/$asset.sha256"
-(sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256") || \
-  { echo "checksum verification failed; not installing $asset" >&2; exit 1; }
-mkdir -p "$HOME/.local/bin" && install -m 0755 "$asset" "$HOME/.local/bin/sandman"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/sandman-install.XXXXXX")" || exit 1
+curl -fsSL "$base/$asset" -o "$tmp/$asset" || \
+  { echo "download failed: $asset; not installing" >&2; rm -rf "$tmp"; exit 1; }
+curl -fsSL "$base/$asset.sha256" -o "$tmp/$asset.sha256" || \
+  { echo "download failed: $asset.sha256; not installing" >&2; rm -rf "$tmp"; exit 1; }
+(cd "$tmp" && { sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"; }) || \
+  { echo "checksum verification failed; not installing $asset" >&2; rm -rf "$tmp"; exit 1; }
+mkdir -p "$HOME/.local/bin" && install -m 0755 "$tmp/$asset" "$HOME/.local/bin/sandman" || \
+  { rm -rf "$tmp"; exit 1; }
+rm -rf "$tmp"
 export PATH="$HOME/.local/bin:$PATH"  # add to your shell profile
 sandman init python-etl python-etl-demo && cd python-etl-demo
 sandman validate sandman.yaml && sandman dev --once

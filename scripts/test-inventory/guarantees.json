@@ -112,13 +112,15 @@
     },
     {
       "id": "real-binary-install",
-      "description": "Documented binary download, checksum verification, install, and failure handling run verbatim from clean environments with real shell tools against local release fixtures.",
+      "description": "Documented binary download, checksum verification, install, and failure handling run verbatim under ordinary shell semantics in clean and reused directories with real shell tools against local release fixtures, including stale-directory failed downloads.",
       "selector": "install-release-discovery",
       "gate": "make test-install-release-discovery",
       "tests": [
         "./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv",
+        "./internal/cli::TestReadmeBinaryInstallWorkflowReusedDirectory",
         "./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
         "./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
+        "./internal/cli::TestBinaryInstallStaleDirectoryFailedDownloads",
         "./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum"
       ]
     },
