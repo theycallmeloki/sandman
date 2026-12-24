@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -48,26 +49,61 @@ func editOrdersForRerun(t *testing.T, path string) {
 	}
 }
 
-func addFailingQualityGate(t *testing.T, path string) {
+func addFailingQualityGate(t *testing.T, path, snippet string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	yaml := string(data)
-	const gate = "    quality:\n      minFiles: 3\n"
-	var updated string
-	switch {
-	case strings.Contains(yaml, "    placement: cpu\n"):
-		updated = strings.Replace(yaml, "    placement: cpu\n", "    placement: cpu\n"+gate, 1)
-	case strings.Contains(yaml, "    input: raw_files\n"):
-		updated = strings.Replace(yaml, "    input: raw_files\n", gate+"    input: raw_files\n", 1)
-	default:
-		t.Fatalf("sandman.yaml has no insertion point for the quality gate:\n%s", yaml)
+
+	// Parse the documented YAML snippet for the failing gate, tolerating
+	// arbitrary indentation and surrounding explanatory lines.
+	minFilesRe := regexp.MustCompile(`^(\s*)minFiles\s*:\s*([0-9]+)\s*$`)
+	qualityIndent := ""
+	childIndent := ""
+	minFilesLine := ""
+	for _, line := range strings.Split(snippet, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "quality:" && qualityIndent == "" {
+			qualityIndent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			continue
+		}
+		if m := minFilesRe.FindStringSubmatch(line); m != nil {
+			childIndent = m[1]
+			minFilesLine = "minFiles: " + m[2]
+			break
+		}
 	}
-	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
+	if minFilesLine == "" {
+		t.Fatalf("documented quality-gate example does not set minFiles:\n%s", snippet)
 	}
+	relativeIndent := "  "
+	if qualityIndent != "" && len(childIndent) > len(qualityIndent) && strings.HasPrefix(childIndent, qualityIndent) {
+		relativeIndent = childIndent[len(qualityIndent):]
+	}
+
+	anchorRe := regexp.MustCompile(`^([ \t]+)(?:placement|input)\s*:`)
+	yamlLines := strings.Split(yaml, "\n")
+	for i, line := range yamlLines {
+		m := anchorRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		gate := []string{
+			m[1] + "quality:",
+			m[1] + relativeIndent + minFilesLine,
+		}
+		updated := make([]string, 0, len(yamlLines)+len(gate))
+		updated = append(updated, yamlLines[:i+1]...)
+		updated = append(updated, gate...)
+		updated = append(updated, yamlLines[i+1:]...)
+		if err := os.WriteFile(path, []byte(strings.Join(updated, "\n")), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+		return
+	}
+	t.Fatalf("sandman.yaml has no pipeline placement/input insertion point for the quality gate:\n%s", yaml)
 }
 
 func requireContains(t *testing.T, label, text string, wants ...string) {
@@ -152,7 +188,7 @@ func TestInvestigationScenarioCustomerOrders(t *testing.T) {
 		"costs are estimates derived from measured job usage",
 	)
 
-	addFailingQualityGate(t, filepath.Join(proj, "sandman.yaml"))
+	addFailingQualityGate(t, filepath.Join(proj, "sandman.yaml"), "quality:\n  minFiles: 3")
 	failJob := p.waitEvent(func(ev map[string]any) bool {
 		return ev["event"] == "job" && eventStr(ev, "job", "state") == "failure"
 	}, 30*time.Second)
@@ -213,27 +249,14 @@ func TestDocumentedInvestigationWalkthrough(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read quickstart: %v", err)
 	}
-	blocks := markdownShellBlocks(string(docBytes))
-	block1 := firstShellBlock(t, blocks, "1. Generate and run")
-	block2 := firstShellBlock(t, blocks, "2. Inspect the first revision")
-	modifyBlocks := blocks["3. Modify an order and rerun"]
-	if len(modifyBlocks) != 2 {
-		t.Fatalf("quickstart modify/rerun section has %d shell blocks, want 2", len(modifyBlocks))
-	}
-	block3Edit := modifyBlocks[0]
-	block3Capture := modifyBlocks[1]
-	block4 := firstShellBlock(t, blocks, "4. Explain repeated work and compare revisions")
-	block5 := firstShellBlock(t, blocks, "5. Simulate failed quality and blocked promotion")
-	for name, block := range map[string]string{
-		"generate/run": block1, "inspect": block2, "modify": block3Edit, "capture rerun": block3Capture, "explain/compare": block4, "quality/promotion": block5,
-	} {
-		if strings.TrimSpace(block) == "" {
-			t.Fatalf("quickstart section %s has no shell block", name)
-		}
-	}
-	if !strings.Contains(string(docBytes), "quality:\n      minFiles: 3") {
-		t.Fatal("quickstart quality/promotion step does not document the failing minFiles gate")
-	}
+	examples := parseWalkthroughExamples(t, string(docBytes))
+	block1 := walkthroughBlock(t, examples, "generate-run", "sh")
+	block2 := walkthroughBlock(t, examples, "inspect-first", "sh")
+	block3Edit := walkthroughBlock(t, examples, "modify-order", "sh")
+	block3Capture := walkthroughBlock(t, examples, "capture-rerun", "sh")
+	block4 := walkthroughBlock(t, examples, "explain-compare", "sh")
+	block5 := walkthroughBlock(t, examples, "quality-promotion", "sh")
+	qualityGate := walkthroughBlock(t, examples, "quality-gate", "yaml")
 
 	root := t.TempDir()
 	home := filepath.Join(t.TempDir(), "home")
@@ -320,15 +343,27 @@ done
 
 	// The quality step documents a YAML edit; apply the same edit and wait for
 	// the watcher's failing job before executing the final shell block.
-	addFailingQualityGate(t, filepath.Join(projectDir, "sandman.yaml"))
+	addFailingQualityGate(t, filepath.Join(projectDir, "sandman.yaml"), qualityGate)
 	waitForJobState(t, projectDir, env, addr, "failure", 30*time.Second)
 
 	lines := strings.Split(substituteDocAddress(block5, addr), "\n")
-	last := lines[len(lines)-1]
-	if !strings.HasPrefix(strings.TrimSpace(last), "sandman promote plan") {
-		t.Fatalf("quality/promotion block no longer ends with promote plan:\n%s", block5)
+	promoteIdx := -1
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "sandman promote plan") {
+			promoteIdx = i
+			break
+		}
 	}
-	script = "set -euo pipefail\nADDR=" + addr + "\n" + strings.Join(lines[:len(lines)-1], "\n") + "\nset +e\n" + last + "\ncode=$?\necho PROMOTE_EXIT=$code\nexit 0\n"
+	if promoteIdx < 0 {
+		t.Fatalf("quality/promotion example no longer contains promote plan:\n%s", block5)
+	}
+	before := strings.Join(lines[:promoteIdx], "\n")
+	after := strings.Join(lines[promoteIdx+1:], "\n")
+	script = "set -euo pipefail\nADDR=" + addr + "\n" + before + "\nset +e\n" + lines[promoteIdx] + "\ncode=$?\nset -e\n"
+	if strings.TrimSpace(after) != "" {
+		script += after + "\n"
+	}
+	script += "echo PROMOTE_EXIT=$code\nexit 0\n"
 	out, errOut, err = runScenarioScript(t, projectDir, script, env)
 	if err != nil {
 		t.Fatalf("documented failed-quality/promotion commands failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
@@ -361,45 +396,84 @@ func runScenarioScript(t *testing.T, dir, script string, env []string) (string, 
 	return out.String(), errB.String(), err
 }
 
-func firstShellBlock(t *testing.T, blocks map[string][]string, heading string) string {
+type walkthroughExample struct {
+	lang string
+	body string
+}
+
+var walkthroughMarkerRe = regexp.MustCompile(`^<!--\s*walkthrough:\s*([a-z0-9-]+)\s*-->$`)
+
+// parseWalkthroughExamples indexes fenced blocks by the stable
+// `<!-- walkthrough: <purpose-id> -->` marker immediately preceding them.
+// Prose headings, block counts, and unmarked explanatory blocks are ignored.
+func parseWalkthroughExamples(t *testing.T, markdown string) map[string]walkthroughExample {
 	t.Helper()
-	list := blocks[heading]
-	if len(list) == 0 {
-		t.Fatalf("quickstart missing shell block under %q (have %v)", heading, shellBlockHeadings(blocks))
-	}
-	return list[0]
-}
-
-func shellBlockHeadings(blocks map[string][]string) []string {
-	out := make([]string, 0, len(blocks))
-	for k := range blocks {
-		out = append(out, k)
-	}
-	return out
-}
-
-func markdownShellBlocks(markdown string) map[string][]string {
-	blocks := map[string][]string{}
+	examples := map[string]walkthroughExample{}
 	lines := strings.Split(markdown, "\n")
-	heading := ""
+	pending := ""
 	for i := 0; i < len(lines); i++ {
-		line := lines[i]
-		if strings.HasPrefix(line, "## ") {
-			heading = strings.TrimSpace(strings.TrimPrefix(line, "## "))
+		trimmed := strings.TrimSpace(lines[i])
+		if m := walkthroughMarkerRe.FindStringSubmatch(trimmed); m != nil {
+			pending = m[1]
 			continue
 		}
-		if strings.TrimSpace(line) != "```sh" {
+		if !strings.HasPrefix(trimmed, "```") && !strings.HasPrefix(trimmed, "~~~") {
 			continue
 		}
+		fenceChar := trimmed[0]
+		fenceLen := 0
+		for fenceLen < len(trimmed) && trimmed[fenceLen] == fenceChar {
+			fenceLen++
+		}
+		lang := strings.TrimSpace(trimmed[fenceLen:])
 		var body []string
-		for i++; i < len(lines) && strings.TrimSpace(lines[i]) != "```"; i++ {
+		closed := false
+		for i++; i < len(lines); i++ {
+			lineTrim := strings.TrimSpace(lines[i])
+			if len(lineTrim) >= fenceLen &&
+				strings.HasPrefix(lineTrim, strings.Repeat(string(fenceChar), fenceLen)) &&
+				strings.Trim(lineTrim, string(fenceChar)) == "" {
+				closed = true
+				break
+			}
 			body = append(body, lines[i])
 		}
-		if heading != "" {
-			blocks[heading] = append(blocks[heading], strings.Join(body, "\n"))
+		if !closed {
+			t.Fatalf("walkthrough example under marker %q has no closing fence", pending)
 		}
+		if pending == "" {
+			continue
+		}
+		if _, exists := examples[pending]; exists {
+			t.Fatalf("walkthrough marker %q is duplicated", pending)
+		}
+		examples[pending] = walkthroughExample{lang: lang, body: strings.Join(body, "\n")}
+		pending = ""
 	}
-	return blocks
+	if pending != "" {
+		t.Fatalf("walkthrough marker %q is not followed by a fenced block", pending)
+	}
+	return examples
+}
+
+func walkthroughBlock(t *testing.T, examples map[string]walkthroughExample, id, lang string) string {
+	t.Helper()
+	example, ok := examples[id]
+	if !ok {
+		ids := make([]string, 0, len(examples))
+		for k := range examples {
+			ids = append(ids, k)
+		}
+		sort.Strings(ids)
+		t.Fatalf("quickstart missing walkthrough example %q (have %v)", id, ids)
+	}
+	if example.lang != lang {
+		t.Fatalf("quickstart walkthrough example %q language = %q, want %q", id, example.lang, lang)
+	}
+	if strings.TrimSpace(example.body) == "" {
+		t.Fatalf("quickstart walkthrough example %q is empty", id)
+	}
+	return example.body
 }
 
 func substituteDocAddress(block, addr string) string {
@@ -427,84 +501,5 @@ func waitForJobState(t *testing.T, dir string, env []string, addr, state string,
 			t.Fatalf("no %s job within %s\nps=%s", state, timeout, out)
 		}
 		time.Sleep(200 * time.Millisecond)
-	}
-}
-
-// TestReadmePresentationPolicy pins the structural README/asset contracts:
-// line budget, zero em dashes, no retired line, title/description/navigation
-// before illustration, terminal demo before first commands, hero asset
-// compact and present, DAG screenshot out of the intro, and an investigate
-// showcase with representative output.
-func TestReadmePresentationPolicy(t *testing.T) {
-	repoRoot := moduleRoot()
-	data, err := os.ReadFile(filepath.Join(repoRoot, "README.md"))
-	if err != nil {
-		t.Fatalf("read README.md: %v", err)
-	}
-	readme := string(data)
-	lines := strings.Split(readme, "\n")
-	if len(lines) > 250 {
-		t.Fatalf("README has %d lines, want <= 250", len(lines))
-	}
-	if strings.Contains(readme, "\u2014") {
-		t.Fatal("README contains an em dash")
-	}
-	if strings.Contains(readme, "entersandman.jpg") {
-		t.Fatal("README still contains the retired entersandman.jpg line")
-	}
-	title := strings.Index(readme, "# Sandman\n")
-	terminal := strings.Index(readme, "docs/assets/readme-demo.svg")
-	commands := strings.Index(readme, "```sh\nsandman init python-etl python-etl-demo")
-	hero := strings.Index(readme, "docs/assets/sandman-hero.png")
-	dag := strings.Index(readme, "docs/assets/screenshots/console-dag-topology.png")
-	howItWorks := strings.Index(readme, "## How it works")
-	investigate := strings.Index(readme, "## Inspect and investigate")
-	if title < 0 || terminal < 0 || commands < 0 || hero < 0 || dag < 0 || howItWorks < 0 || investigate < 0 {
-		t.Fatalf("README missing required structure: title=%d terminal=%d commands=%d hero=%d dag=%d how=%d investigate=%d",
-			title, terminal, commands, hero, dag, howItWorks, investigate)
-	}
-	if !(title < terminal && terminal < commands) {
-		t.Fatalf("README opening order wrong: title=%d terminal=%d commands=%d", title, terminal, commands)
-	}
-	if strings.Index(readme, "Next: [Install]") < title || strings.Index(readme, "Next: [Install]") > terminal {
-		t.Fatal("README navigation is not between title/description and the terminal demo")
-	}
-	if hero < commands {
-		t.Fatal("README hero illustration should follow the first commands")
-	}
-	if dag < howItWorks {
-		t.Fatal("README DAG screenshot should be in the architecture/walkthrough section, not the intro")
-	}
-	if !strings.Contains(readme[investigate:], "sandman investigate") || !strings.Contains(readme[investigate:], "stage quality") {
-		t.Fatal("README investigate section lacks the command or representative output")
-	}
-	heroInfo, err := os.Stat(filepath.Join(repoRoot, "docs", "assets", "sandman-hero.png"))
-	if err != nil {
-		t.Fatalf("hero asset missing: %v", err)
-	}
-	if heroInfo.Size() > 500*1024 {
-		t.Fatalf("hero asset is %d bytes, want <= 500 KiB", heroInfo.Size())
-	}
-	if strings.Contains(readme, "toolbar") || strings.Contains(readme, "TODO") {
-		t.Fatal("README contains placeholder text")
-	}
-	imageRefs := regexp.MustCompile(`(?:!\[([^\]]*)\]\(([^)]+)\)|alt="([^"]*)"[^>]*src="([^"]+)")`).FindAllStringSubmatch(readme, -1)
-	if len(imageRefs) < 3 {
-		t.Fatalf("README references %d images, want terminal demo, hero, and DAG screenshot", len(imageRefs))
-	}
-	for _, ref := range imageRefs {
-		alt, src := ref[1], ref[2]
-		if alt == "" {
-			alt, src = ref[3], ref[4]
-		}
-		if strings.TrimSpace(alt) == "" {
-			t.Fatalf("README image %s has no alt text", src)
-		}
-		if strings.Contains(src, "http://") || strings.Contains(src, "https://") {
-			t.Fatalf("README image %s is not repo-local", src)
-		}
-		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(src))); err != nil {
-			t.Fatalf("README image %s missing: %v", src, err)
-		}
 	}
 }

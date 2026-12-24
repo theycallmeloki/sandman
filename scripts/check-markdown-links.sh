@@ -9,6 +9,8 @@
 #   - relative file targets resolve to an existing path inside the repository;
 #   - heading fragments (#fragment) resolve to a GitHub heading slug in the
 #     target Markdown file, including GitHub's -1, -2, ... duplicate suffixes;
+#   - Markdown images and HTML <img> tags have non-empty alt text and local
+#     image targets resolve;
 #   - external URLs, mailto: links, and fenced/inline code examples are ignored.
 #
 # Frozen prose under docs/audits/archive/ is exempt from anchor validation (see
@@ -320,7 +322,9 @@ def extract_inline_links(text):
                 p += 1
 
         if p < n and text[p] == ")":
-            yield line_number(starts, start), dest
+            is_image = start > 0 and text[start - 1] == "!" and not escaped(text, start - 1)
+            alt = text[start + 1:close_idx]
+            yield line_number(starts, start), dest, is_image, alt
             i = p + 1
         else:
             i = close_idx + 1
@@ -441,6 +445,24 @@ def classify_destination(dest):
     return dest
 
 
+HTML_IMG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE | re.DOTALL)
+HTML_ATTR_RE = re.compile(
+    r"""([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"""
+)
+
+
+def html_img_attrs(tag):
+    attrs = {}
+    for match in HTML_ATTR_RE.finditer(tag):
+        value = match.group(2)
+        if value is None:
+            value = match.group(3)
+        if value is None:
+            value = match.group(4)
+        attrs[match.group(1).lower()] = value
+    return attrs
+
+
 def main():
     root = parse_args()
     files = discover_markdown_files(root)
@@ -464,8 +486,12 @@ def main():
         is_archive = rel.startswith(ARCHIVE_PREFIX)
         base_dir = posixpath.dirname(rel)
 
-        for lineno, raw_dest in extract_inline_links(link_text):
+        for lineno, raw_dest, is_image, alt in extract_inline_links(link_text):
             dest = classify_destination(raw_dest)
+            if is_image and not alt.strip():
+                failures.append(
+                    (rel, lineno, f"image '{dest or raw_dest}' has no alt text")
+                )
             if not dest:
                 continue
             if dest.startswith("//") or SCHEME_RE.match(dest):
@@ -545,6 +571,48 @@ def main():
                         lineno,
                         f"broken heading anchor '#{fragment}' in '{target}': "
                         f"no GitHub heading slug matches{suggestion}",
+                    )
+                )
+
+        html_starts = line_starts(link_text)
+        for match in HTML_IMG_RE.finditer(link_text):
+            attrs = html_img_attrs(match.group(0))
+            src = classify_destination(attrs.get("src", ""))
+            alt = attrs.get("alt", "")
+            lineno = line_number(html_starts, match.start())
+            if not alt.strip():
+                failures.append(
+                    (rel, lineno, f"image '{src or '<img>'}' has no alt text")
+                )
+            if not src or src.startswith("//") or SCHEME_RE.match(src):
+                continue
+            path_part = urllib.parse.unquote(src.split("#", 1)[0])
+            if path_part == "":
+                target = rel
+            elif path_part.startswith("/"):
+                target = posixpath.normpath(path_part.lstrip("/"))
+            else:
+                target = posixpath.normpath(posixpath.join(base_dir, path_part))
+            checked_links += 1
+            if target == ".." or target.startswith("../"):
+                failures.append(
+                    (
+                        rel,
+                        lineno,
+                        f"broken relative image '{src}': resolves outside the repository "
+                        f"(path '{target}')",
+                    )
+                )
+                continue
+            target_full = os.path.join(root, target.replace("/", os.sep))
+            if not os.path.exists(target_full):
+                base = base_dir if base_dir else "."
+                failures.append(
+                    (
+                        rel,
+                        lineno,
+                        f"broken relative image '{src}': '{target}' does not exist "
+                        f"(resolve paths relative to '{base}')",
                     )
                 )
 
