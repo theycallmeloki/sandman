@@ -218,7 +218,53 @@ write_file "web/eva/README.md" <<'EOF'
 EOF
 expect_rc 0
 
-# 8. The production repository passes the checker.
+# 8. Markdown and HTML images require alt text and existing local targets.
+new_case
+write_file "README.md" <<'EOF'
+# Demo
+
+![](docs/image.png)
+<img src="docs/missing.png">
+<img alt="present" src="docs/image.png">
+EOF
+write_file "docs/image.png" <<'EOF'
+image
+EOF
+expect_rc 1
+assert_has "README.md:3:"
+assert_has "image 'docs/image.png' has no alt text"
+assert_has "README.md:4:"
+assert_has "image 'docs/missing.png' has no alt text"
+assert_has "broken relative image 'docs/missing.png'"
+assert_has "'docs/missing.png' does not exist"
+assert_not_has "README.md:5:"
+
+# 9. Editorial prose, punctuation, navigation wording, and image order are not
+#    enforced when real assets and links resolve.
+new_case
+write_file "README.md" <<'EOF'
+# Demo — editorial punctuation
+
+Next: [Start here](docs/guide.md#welcome)
+
+![second image](docs/image.png)
+
+TODO: polish the toolbar prose later.
+
+![first image](docs/image.png)
+EOF
+write_file "docs/guide.md" <<'EOF'
+# Guide
+
+## Welcome
+EOF
+write_file "docs/image.png" <<'EOF'
+image
+EOF
+expect_rc 0
+assert_has "link-check: OK"
+
+# 10. The production repository passes the checker.
 new_case
 set +e
 "$RUNNER" --root "$ROOT" >"$out" 2>&1

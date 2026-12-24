@@ -3,7 +3,7 @@
 Status: Stable — active contributor procedure for repository documentation links.
 
 `scripts/check-markdown-links.sh` is the deterministic guard for internal
-Markdown relative links and heading anchors. It runs as part of
+Markdown relative links, heading anchors, and image references. It runs as part of
 `scripts/check-lifecycle-docs-policy.sh` in both static and full modes, so the
 existing Go workflow and release-qualification path execute it without a
 separate CI job. The documentation policy itself lives in
@@ -30,7 +30,8 @@ For each inline Markdown link or image it checks:
 
 External URLs (`https://`, `http://`, other URI schemes, and protocol-relative
 `//` links), `mailto:` links, fenced code blocks, inline code spans, and HTML
-comments are ignored. Images are checked like links.
+comments are ignored. Markdown images and HTML `<img>` tags must have non-empty
+alt text, and local image targets are resolved and checked like links.
 
 ## Archive handling
 
@@ -88,7 +89,8 @@ exempt.
 
 `scripts/check-markdown-links-test.sh` builds temporary repository fixtures
 and proves that valid links, images, external URLs, code examples, duplicate
-heading suffixes, GitHub punctuation/code slug rules, and archive file links
-pass, while broken file targets, broken anchors, anchors escaping the
-repository, and broken archive file targets fail with diagnostics. It also
-runs the checker against the repository itself and requires a passing result.
+heading suffixes, GitHub punctuation/code slug rules, editorial prose and image
+order, and archive file links pass, while broken file targets, broken anchors,
+anchors escaping the repository, missing image alt text, broken image targets,
+and broken archive file targets fail with diagnostics. It also runs the checker
+against the repository itself and requires a passing result.

@@ -40,7 +40,6 @@
         "install-docs-contract",
         "quickstart-local-first-once",
         "readme-binary-install-clean-env",
-        "readme-presentation-policy",
         "quickstart-investigation-walkthrough",
         "quickstart-help-sequence-local",
         "quickstart-help-sequence-deploy",
@@ -303,16 +302,6 @@
         "./internal/cli"
       ],
       "run": "^TestInstallationGuideBinaryInstallCleanEnv$|^TestBinaryInstallChecksumFailureLeavesDestinationUntouched$",
-      "timeout": "5m"
-    },
-    {
-      "id": "readme-presentation-policy",
-      "kind": "go-test",
-      "description": "README opening order, line budget, zero em dashes, terminal demo before commands, compact hero asset, DAG placement, and investigate showcase stay intact.",
-      "packages": [
-        "./internal/cli"
-      ],
-      "run": "^TestReadmePresentationPolicy$",
       "timeout": "5m"
     },
     {

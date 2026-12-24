@@ -32,6 +32,7 @@ and leave it running (Ctrl-C stops cleanly); for the run-once form, use
 `sandman dev --once` as shown in the
 [README](../../README.md#run-your-first-pipeline):
 
+<!-- walkthrough: generate-run -->
 ```sh
 sandman init python-etl python-etl-demo
 cd python-etl-demo
@@ -64,6 +65,7 @@ stay under `.sandman/dev/` (gitignored).
 
 In terminal 2, from the same project directory:
 
+<!-- walkthrough: inspect-first -->
 ```sh
 ADDR=127.0.0.1:14242
 sandman ls transform@master --addr "$ADDR"
@@ -88,6 +90,7 @@ Expected outcomes:
 
 With `sandman dev` still running, mark an order paid and append one more:
 
+<!-- walkthrough: modify-order -->
 ```sh
 perl -pi -e 's/1002,globex,89\.00,pending/1002,globex,89.00,paid/' data/orders.csv
 echo "1006,initech,10.00,paid" >> data/orders.csv
@@ -97,6 +100,7 @@ The dev watcher publishes a new immutable commit to `raw@master` and starts a
 new `transform` job for the unchanged pipeline version. Wait for the next
 `job ... transform success output=<commit-2>` line in terminal 1, then:
 
+<!-- walkthrough: capture-rerun -->
 ```sh
 sandman get transform@master:summary.json --addr "$ADDR"
 JOB2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].id')
@@ -108,6 +112,7 @@ Expected summary: `inputFiles: 1`, `rowsRead: 6`, `rowsWritten: 5`,
 
 ## 4. Explain repeated work and compare revisions
 
+<!-- walkthrough: explain-compare -->
 ```sh
 sandman explain job "$JOB2" --addr "$ADDR"
 sandman compare "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
@@ -134,6 +139,7 @@ Expected outcomes:
 Add a quality gate that the two-file output cannot satisfy. In `sandman.yaml`,
 under the `transform` pipeline (for example next to `placement: cpu`), add:
 
+<!-- walkthrough: quality-gate -->
 ```yaml
     quality:
       minFiles: 3
@@ -150,6 +156,7 @@ job <job-id> transform failure output=<commit-3> reason=quality gate failed: out
 
 Capture the failed job and its abandoned output commit, then inspect them:
 
+<!-- walkthrough: quality-promotion -->
 ```sh
 JOB3=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="failure")] | sort_by(.finished) | .[-1].id')
 FAILED=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="failure")] | sort_by(.finished) | .[-1].outputCommit')
