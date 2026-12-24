@@ -192,22 +192,7 @@ func manifestSideEffectPolicy(rec *jobRec) client.SideEffectPolicy {
 // sanitizeCacheNamespace makes a cache namespace a safe single path
 // component, matching the replay branch sanitization rules.
 func sanitizeCacheNamespace(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('-')
-		}
-	}
-	// Trim leading dots so a "."/".." pipeline/namespace can never escape
-	// the replay-dedup root through filepath.Join.
-	out := strings.TrimLeft(b.String(), ".")
-	if out == "" {
-		return "historical"
-	}
-	return out
+	return execution.SanitizeCacheNamespace(s)
 }
 
 // historicalDedupNamespace returns the isolated cache namespace for a
@@ -296,14 +281,24 @@ func (d *daemon) loadDedupNamespace(pipeline, namespace string) map[string]datum
 // (evicted/deleted out of band) turns the entry into a cache miss so the
 // datum is reprocessed instead of merging missing or stale references.
 func (d *daemon) historicalCacheEntryAvailable(st datumState) bool {
+	hashes := make([]string, 0, len(st.Files))
+	for _, f := range st.Files {
+		hashes = append(hashes, f.Hash)
+	}
+	return d.historicalBlobHashesAvailable(hashes)
+}
+
+// historicalBlobHashesAvailable verifies that every output blob content hash
+// still exists in the content store.
+func (d *daemon) historicalBlobHashesAvailable(hashes []string) bool {
 	if d == nil || d.store == nil {
 		return false
 	}
-	for _, f := range st.Files {
-		if strings.TrimSpace(f.Hash) == "" {
+	for _, hash := range hashes {
+		if strings.TrimSpace(hash) == "" {
 			return false
 		}
-		if _, err := os.Stat(d.store.ObjectPath(f.Hash)); err != nil {
+		if _, err := os.Stat(d.store.ObjectPath(hash)); err != nil {
 			return false
 		}
 	}

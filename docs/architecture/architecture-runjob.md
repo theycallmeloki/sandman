@@ -114,8 +114,12 @@ package functions; the orchestrator holds no second copy of job state.
 ## Package boundaries
 
 - `internal/execution` owns immutable execution-request validation and
-  materialization; it receives narrow store interfaces and holds no daemon
-  state.
+  materialization plus the pure incremental execution/cache explanation rules
+  (decision-first recorded/inferred selection, predecessor history eligibility
+  and ordering, cache namespace scope, reason selection, gaps and counts); it
+  receives narrow store interfaces and holds no daemon state. The root
+  `api_incremental.go` adapter supplies durable record/blob access, the
+  bounded history scan callback and navigation links.
 - `internal/jobs` owns terminal settlement policy, recorder idempotence,
   output publication ordering, and post-publication stats/egress/dedup hooks.
 - `internal/publication` owns the shipment/delivery record and claim
@@ -187,9 +191,13 @@ isolation while asserting durable job/pipeline outcomes:
 - dedup-plan-driven dispatch todo set and skipped/processed counts.
 
 `internal/execution/request_test.go` covers frozen binding validation and
-materialization, and `internal/jobs/jobs_test.go` covers terminal settlement
-ordering, idempotence, and upload/egress failure policy. Extracted boundary
-adapters are pinned by `job_paths_parity_test.go`,
+materialization, `internal/execution/incremental_test.go` covers incremental
+decision selection, history eligibility/ordering/namespace, reason selection,
+counts and early-decision paths, and `internal/jobs/jobs_test.go` covers
+terminal settlement ordering, idempotence, and upload/egress failure policy.
+Incremental scan avoidance and the latency/records-read benchmark live in
+`api_incremental_test.go` and `api_incremental_bench_test.go`. Extracted
+boundary adapters are pinned by `job_paths_parity_test.go`,
 `job_pairing_parity_test.go`, `job_recovery_parity_test.go`,
 `job_admin_parity_test.go`, `internal/jobs/timeout_test.go`,
 `internal/execution/input_match_test.go`, and

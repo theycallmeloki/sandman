@@ -106,6 +106,10 @@ is bounded/opt-in and does not upgrade qualification levels
   the primary reason itself is inferred from that history). Missing,
   pruned, truncated, untimed or ambiguous history yields `provenance:
   "unknown"` — never `new_datum` from absence.
+  **Domain ownership.** These decision-first precedence, history
+  eligibility/ordering, cache namespace, reason selection, gap and count
+  rules live in `internal/execution/incremental.go`; the root API adapter
+  supplies durable record/blob access, the bounded scan and navigation links.
   **Scan avoidance and legacy gaps.** When every dispatched datum carries
   complete recorded decision evidence, the bounded job-history scan is not
   consulted: `historyScanNotNeeded: true`, `historyScanUsed: false`,

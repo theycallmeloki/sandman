@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/execution"
 )
 
 // executionConfigIdentity is the canonical "relevant execution
@@ -164,21 +165,5 @@ func historicalDedupSkip(dedup map[string]datumState, reprocess bool, dt datum, 
 // identityMismatchReasons builds human-readable evidence for a cache
 // identity mismatch (used in report/error messages).
 func identityMismatchReasons(got, want client.ExecutionIdentity) []string {
-	var out []string
-	if got.PipelineVersion != want.PipelineVersion {
-		out = append(out, "pipelineVersion")
-	}
-	if got.SpecCommit != want.SpecCommit {
-		out = append(out, "specCommit")
-	}
-	if got.TransformHash != want.TransformHash {
-		out = append(out, "transformHash")
-	}
-	if got.ImageDigest != want.ImageDigest {
-		out = append(out, "imageDigest")
-	}
-	if got.ExecutionConfigHash != want.ExecutionConfigHash {
-		out = append(out, "execConfigHash")
-	}
-	return out
+	return execution.IncrementalIdentityMismatchReasons(got, want)
 }
