@@ -32,6 +32,7 @@ indexes every active guide, reference, architecture record, ADR, and policy.
 
 ## Investigate
 
+- [Dataset analysis: investigate, diff, lineage, and impact](guides/dataset-analysis.md) — read-only investigation journey, diffs, lineage, and downstream impact.
 - [Observing runs](guides/observing.md) — status, logs, metrics, and health.
 - [Failure recovery](guides/failure-recovery.md) — diagnose and recover failed jobs and revisions.
 - [Revision comparison and promotion](guides/revision-comparison-and-promotion.md) — compare, assess, and promote revisions.
@@ -60,24 +61,7 @@ indexes every active guide, reference, architecture record, ADR, and policy.
 - [Regression coverage map](contributing/regression-coverage-map.md) — invariants mapped to tests and gates.
 - [Public/private boundary](contributing/public-private-boundary.md) — what belongs in the repository.
 
-## Historical records
+## Maintain
 
-Point-in-time audit, verification, recheck, acceptance, planning,
-benchmark-investigation, and manual-test records are frozen and
-non-authoritative in the [engineering archive](audits/archive/README.md). They
-are not part of the current reading path; see the
-[archive index](audits/archive/README.md#archive-index) for retained evidence
-and provenance.
-
-## Maintenance
-
-- Add a page to the matching category above and label its maturity per
-  [documentation-conventions.md](documentation-conventions.md); the generated
-  catalogue indexes all pages.
-- Keep generated files (`state-ownership.md`, `qualification-matrix.md`,
-  `reference/capability-support-matrix.md`, `reference/documentation-catalogue.md`)
-  synchronized from their sources.
-- Keep new investigations out of the active reading path; follow
-  [documentation-conventions.md](documentation-conventions.md#current-documentation-and-historical-records).
-- Run `scripts/check-lifecycle-docs-policy.sh --static-only` after doc or link
-  changes; see [link-checking.md](contributing/link-checking.md) for fixes.
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — development, release, and documentation contribution workflow.
+- [Engineering archive](audits/archive/README.md) — optional frozen point-in-time audit, verification, recheck, acceptance, planning, benchmark-investigation, and manual-test records; see the [archive index](audits/archive/README.md#archive-index) for retained evidence and provenance.
