@@ -36,22 +36,28 @@ matching checksum file:
 
 Each `.sha256` file contains the SHA-256 digest of the bare asset filename, so
 `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS) verifies it in the
-download directory. Replace `x.y.z` with the published release version (no
-leading `v`) and set `asset` to the row for your platform. Download the asset
-and checksum with separate `curl` invocations (`curl -O` with multiple URLs
-writes only the first to disk); the install step is guarded by checksum
-verification, so a missing, mismatched, or corrupt download aborts before
-replacing an existing `sandman` binary:
+download directory. Choose `VERSION` from the published `vX.Y.Z` tags on the
+repository's Releases page (ignore `sdk-v*` SDK releases; `sandman update --check`
+reports the latest core release for an installed binary), without the leading
+`v`, and set `asset` to the row for your platform. The commands download the
+asset and checksum into a fresh temporary directory, abort if either download
+fails, verify the new pair, and replace an existing `sandman` binary only after
+verification succeeds:
 
 ```sh
-VERSION=x.y.z
+VERSION=x.y.z  # published release, no leading v
 asset=sandman-linux-amd64  # or sandman-linux-arm64, sandman-darwin-amd64, sandman-darwin-arm64
 base="https://github.com/theycallmeloki/sandman/releases/download/v$VERSION"
-curl -fsSLO "$base/$asset"
-curl -fsSLO "$base/$asset.sha256"
-(sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256") || \
-  { echo "checksum verification failed; not installing $asset" >&2; exit 1; }
-mkdir -p "$HOME/.local/bin" && install -m 0755 "$asset" "$HOME/.local/bin/sandman"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/sandman-install.XXXXXX")" || exit 1
+curl -fsSL "$base/$asset" -o "$tmp/$asset" || \
+  { echo "download failed: $asset; not installing" >&2; rm -rf "$tmp"; exit 1; }
+curl -fsSL "$base/$asset.sha256" -o "$tmp/$asset.sha256" || \
+  { echo "download failed: $asset.sha256; not installing" >&2; rm -rf "$tmp"; exit 1; }
+(cd "$tmp" && { sha256sum -c "$asset.sha256" || shasum -a 256 -c "$asset.sha256"; }) || \
+  { echo "checksum verification failed; not installing $asset" >&2; rm -rf "$tmp"; exit 1; }
+mkdir -p "$HOME/.local/bin" && install -m 0755 "$tmp/$asset" "$HOME/.local/bin/sandman" || \
+  { rm -rf "$tmp"; exit 1; }
+rm -rf "$tmp"
 export PATH="$HOME/.local/bin:$PATH"
 sandman version
 ```

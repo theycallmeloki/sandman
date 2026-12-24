@@ -1,16 +1,18 @@
 package cli
 
-// Clean-environment execution of the documented README binary installation
-// and first-run workflow.
+// Clean and reused-directory execution of the documented README binary
+// installation and first-run workflow.
 //
 // The test extracts the README Installation shell block, substitutes the
 // documented release-version, platform-asset, and release-base placeholders
 // with values served by a local release fixture server, and runs the block
-// verbatim with real curl, checksum, and shell tools in a fresh temporary
-// HOME/working directory. The fixture emulates the release download path and
-// returns HTTP 404 for missing assets; no network is used. The existing docker
-// CLI shim keeps init/validate/dev --once offline. It then verifies the
-// installed binary, generated project, and dev output.
+// verbatim with real curl, checksum, and shell tools under ordinary reader
+// shell semantics (no injected set -e) in fresh temporary HOME/working
+// directories, clean or seeded with older matching asset/checksum files and a
+// previous binary. The fixture emulates the release download path and returns
+// HTTP 404 for missing assets; no network is used. The existing docker CLI
+// shim keeps init/validate/dev --once offline. It then verifies the installed
+// binary, generated project, and dev output.
 
 import (
 	"bytes"
@@ -142,8 +144,10 @@ func markdownShellBlock(t *testing.T, markdown, heading string) string {
 }
 
 // documentedInstallScript substitutes the release placeholders in a documented
-// install block and leaves the remaining commands verbatim. The release base
-// points at the local fixture server, which preserves the documented path.
+// install block and leaves the remaining commands verbatim under ordinary
+// reader shell semantics: no set -e is injected, so the published commands
+// must abort explicitly on every failure path. The release base points at the
+// local fixture server, which preserves the documented path.
 func documentedInstallScript(t *testing.T, block, version, asset, baseURL string) string {
 	t.Helper()
 	var lines []string
@@ -167,7 +171,90 @@ func documentedInstallScript(t *testing.T, block, version, asset, baseURL string
 	if !sawVersion || !sawAsset || !sawBase {
 		t.Fatalf("documented install block missing VERSION/asset/base declarations:\n%s", block)
 	}
-	return "set -e\n" + strings.Join(lines, "\n") + "\n"
+	return strings.Join(lines, "\n") + "\n"
+}
+
+type documentedInstallBlock struct {
+	name  string
+	block string
+}
+
+func documentedInstallBlocks(t *testing.T) []documentedInstallBlock {
+	t.Helper()
+	repoRoot := moduleRoot()
+	blocks := []documentedInstallBlock{
+		{name: "README", block: "## Installation"},
+		{name: "installation guide", block: "## Install the binary"},
+	}
+	paths := []string{"README.md", "docs/getting-started/installation.md"}
+	for i := range blocks {
+		data, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(paths[i])))
+		if err != nil {
+			t.Fatalf("read %s: %v", paths[i], err)
+		}
+		blocks[i].block = markdownShellBlock(t, string(data), blocks[i].block)
+	}
+	return blocks
+}
+
+// writeStaleRelease seeds a reused working directory with an older matching
+// asset and checksum pair whose checksum verifies. A fresh temp directory is
+// required for the documented install to ignore these files.
+func writeStaleRelease(t *testing.T, dir, asset string) ([]byte, []byte) {
+	t.Helper()
+	binary := []byte("older release fixture binary\n")
+	sum := sha256.Sum256(binary)
+	checksum := []byte(hex.EncodeToString(sum[:]) + "  " + asset + "\n")
+	if err := os.WriteFile(filepath.Join(dir, asset), binary, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, asset+".sha256"), checksum, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return binary, checksum
+}
+
+// writeDestination seeds an existing installed binary and returns its path.
+func writeDestination(t *testing.T, home string, content []byte, mode os.FileMode) string {
+	t.Helper()
+	dir := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "sandman")
+	if err := os.WriteFile(dest, content, mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dest, mode); err != nil {
+		t.Fatal(err)
+	}
+	return dest
+}
+
+func assertFileBytes(t *testing.T, path string, want []byte) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s bytes = %q, want %q", path, got, want)
+	}
+}
+
+// assertNoInstallTempDirs checks that the documented install removed its
+// private mktemp directory on both success and failure paths.
+func assertNoInstallTempDirs(t *testing.T, tmpDir string) {
+	t.Helper()
+	entries, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatalf("read TMPDIR %s: %v", tmpDir, err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "sandman-install.") {
+			t.Fatalf("documented install left temporary directory %s", entry.Name())
+		}
+	}
 }
 
 func hostReleaseAsset(t *testing.T) string {
@@ -244,6 +331,15 @@ func runBashScript(t *testing.T, root, script string, env []string) (string, str
 }
 
 func TestReadmeBinaryInstallWorkflowCleanEnv(t *testing.T) {
+	runReadmeBinaryInstallWorkflow(t, false)
+}
+
+func TestReadmeBinaryInstallWorkflowReusedDirectory(t *testing.T) {
+	runReadmeBinaryInstallWorkflow(t, true)
+}
+
+func runReadmeBinaryInstallWorkflow(t *testing.T, reused bool) {
+	t.Helper()
 	requireBinaryInstallTools(t)
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is required for the docker shim")
@@ -279,6 +375,11 @@ func TestReadmeBinaryInstallWorkflowCleanEnv(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	var staleAsset, staleChecksum []byte
+	if reused {
+		staleAsset, staleChecksum = writeStaleRelease(t, root, asset)
+		writeDestination(t, home, []byte("older installed sandman binary\n"), 0o750)
 	}
 	tmpDir := t.TempDir()
 	hostState := filepath.Join(t.TempDir(), "host-state")
@@ -328,6 +429,11 @@ func TestReadmeBinaryInstallWorkflowCleanEnv(t *testing.T) {
 	if !bytes.Equal(installedBytes, binBytes) {
 		t.Fatalf("installed binary bytes do not match the verified release fixture")
 	}
+	if reused {
+		assertFileBytes(t, filepath.Join(root, asset), staleAsset)
+		assertFileBytes(t, filepath.Join(root, asset+".sha256"), staleChecksum)
+	}
+	assertNoInstallTempDirs(t, tmpDir)
 	versionCmd := exec.Command(installed, "version")
 	versionCmd.Dir = root
 	versionCmd.Env = env
