@@ -212,9 +212,8 @@ Qualification publishes two outputs:
    the current emitter writes `sandman-binary-compatibility-results` version
    `2` with selection fields and `caseGroup` only. Raw result documents are
    qualification evidence only when the strict result check accepts them;
-   historical version `1` bead-only cases are read through the deterministic
-   bead -> caseGroup mapping. Schema version `2` documents require `caseGroup`
-   and reject any `bead` field; unknown versions fail closed.
+   historical version `1` result readability is owned by the
+   [compatibility support policy](../contributing/compatibility-support-policy.md#historical-result-schema-version-1).
 2. **Verified-combinations report** with format
    `sandman-verified-combinations`, version `1`: status, `generatedAt`,
    release tag, resolved support window, policy reference, platform,

@@ -135,11 +135,11 @@ case_begin "<id>" "<caseGroup>" "<dimension>" "<from>" "<to>" "<expectedOutcome>
 
 Ordinary execution validates that `caseGroup` against the seven behavior names
 and performs no tracker lookup or reconciliation. The version 2 result schema
-emits `caseGroup` only and no `bead` field. Historical version 1 `bead` ->
-`caseGroup` conversion is isolated to the read-only report validator
-(`scripts/compat-verified-combinations.sh`) so old result documents remain
-readable. Scenario filtering and pair-dependent capability/version predicates
-remain separate future work.
+emits `caseGroup` only; historical version 1 result readability and conversion
+are owned by the
+[compatibility support policy](compatibility-support-policy.md#historical-result-schema-version-1).
+Scenario filtering and pair-dependent capability/version predicates remain
+separate future work.
 
 Hermetic tests cover the seams at two depths without network, Docker, released
 binaries, or a Go toolchain:
@@ -310,8 +310,8 @@ manual/scheduled diagnosis.
 | --- | --- |
 | `generate` | Build `sandman-verified-combinations` version `1` from per-scenario result JSON (`--results-dir` or repeated `--result SCENARIO=FILE`), a selection plan (`--selection`) or explicit `--window`, required platform/active-job image, and run reference. Reports missing scenarios explicitly with status `missing`; failed/invalid results get status `fail`; explicit-manual selection is rejected for moving qualification. |
 | `validate` | Fail unless the report is well-formed, overall `status: pass`, contains every required moving scenario with resolved tags matching the recorded support window, and (with `--require-baseline`) a passing fixed baseline. |
-| `check-result` | Strict per-scenario result validation used by each matrix job (status pass, moving/fixed selection mode, support window present for moving scenarios, platform/image match, `activeJobsAvailable: true`, zero mismatches, non-zero matched cases, and schema-version-aware `caseGroup` validation: version 2 rejects any `bead`, historical version 1 maps bead-only cases). |
-| `check-schema` | Validate a result document's format, schema version, and per-case `caseGroup` rules only; used by the released-binary matrix workflow. Schema version `1` accepts historical bead-only cases through the mapping, while version `2` requires `caseGroup` and rejects any `bead` field. |
+| `check-result` | Strict per-scenario result validation used by each matrix job (status pass, moving/fixed selection mode, support window present for moving scenarios, platform/image match, `activeJobsAvailable: true`, zero mismatches, non-zero matched cases, and schema-version-aware `caseGroup` validation per `check-schema`, including [historical version 1 readability](compatibility-support-policy.md#historical-result-schema-version-1)). |
+| `check-schema` | Validate a result document's format, schema version, and per-case `caseGroup` rules only; used by the released-binary matrix workflow. Version `2` requires `caseGroup`; historical version `1` readability follows the [compatibility support policy](compatibility-support-policy.md#historical-result-schema-version-1). |
 | `summary` | Render the compact Markdown summary written to `GITHUB_STEP_SUMMARY`. |
 
 Report fields: `format`, `version`, `status`, `generatedAt`, `releaseTag`
@@ -409,14 +409,13 @@ Result JSON format `sandman-binary-compatibility-results` version `2`:
   [compatibility-support-policy.md](compatibility-support-policy.md)) declared
   directly by its scenario module; no tracker identifier is declared or
   reconciled during ordinary execution. New documents emit `caseGroup` only
-  and no `bead` field. Readers accept historical version `1` documents that
-  only have `bead` through the isolated mapping in the report validator, and
-  reject a `caseGroup` that disagrees with `bead` or is outside the
-  seven-name vocabulary. Schema version `2` documents require `caseGroup` and
-  reject any `bead` field. The released-binary matrix workflow requires schema
-  version `2`, validates the result schema (`check-schema`) after its strict
-  active-job/status checks, and release/nightly qualification validates each
-  scenario with `check-result`.
+  in schema version `2`; historical version `1` readability and refusal rules
+  are owned by the
+  [compatibility support policy](compatibility-support-policy.md#historical-result-schema-version-1).
+  The released-binary matrix workflow requires schema version `2`, validates
+  the result schema (`check-schema`) after its strict active-job/status
+  checks, and release/nightly qualification validates each scenario with
+  `check-result`.
 - `status`: `pass` when lifecycle verification succeeded and every case matched
   its expected outcome; otherwise `fail` (harness exits non-zero).
 - `lifecycle.assets[]`: per-release role, tag, asset, URLs, `cacheHit`,
@@ -468,7 +467,7 @@ the last observed run against the pinned `v0.3.30`/`v0.3.31` assets on
 the pinned asset sha256 values, `activeJobImage`,
 `activeJobsAvailable: true`, the summary (43 cases: 33 pass, 8 expected-fail,
 2 unsupported, 0 mismatches), per-case outcomes with `caseGroup` in schema
-version `2` and no `bead` field, and single-host timing metrics (observations,
+version `2`, and single-host timing metrics (observations,
 not thresholds). Two unsupported cases are inherent to
 this pair: `prev-cli-override-flags-unavailable` and
 `cur-cli-absent-capabilities-endpoint-prev-daemon`. Active-job cases are
