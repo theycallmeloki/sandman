@@ -27,6 +27,12 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "revision not found"})
 			return
 		}
+		var snapMatch *bool
+		requestedSnapshot := r.URL.Query().Get("snapshot")
+		if requestedSnapshot != "" {
+			m := requestedSnapshot == "abc123"
+			snapMatch = &m
+		}
 		_ = json.NewEncoder(w).Encode(client.DatasetJourney{
 			SchemaVersion: client.DatasetJourneySchemaVersion,
 			Subject:       client.DatasetRevisionRef{Repo: r.URL.Query().Get("repo"), Ref: r.URL.Query().Get("ref"), Kind: "branch", Commit: "c222222222222222", Branch: "master"},
@@ -41,6 +47,35 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 				PromotionDestinationHead: "c333333333333333", PromotionDestinationHeadAvailable: true,
 			},
 			Focus: client.DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "pipe"},
+			Summary: &client.DatasetJourneySummary{
+				Headline:     "Blocked: quality reports or contract evaluations failed",
+				Outcome:      client.DatasetJourneyStatusBlocked,
+				WhatHappened: "2 file(s) in resolved view; quality outcome failed",
+				Why: []client.DatasetJourneySummaryWhy{{
+					Stage: "quality", Code: "quality_failed", Blocking: true, Message: "quality reports or contract evaluations failed",
+				}},
+				DataChanged: client.DatasetJourneySummaryDataChanged{
+					Available: true, BaseCommit: "c111111111111111", ChangedFiles: 2, Files: 2, Bytes: 12, Message: "2 changed file(s) vs c111…1111",
+				},
+				Trust: client.DatasetJourneySummaryTrust{
+					Complete: false, Truncated: true, Gaps: 1, QualityStatus: "blocked", QualityOutcome: "failed", Message: "evidence truncated; quality blocked; 1 gap(s)",
+				},
+				NextSteps: []client.DatasetJourneySummaryNextStep{{
+					Rel: "inspect-quality", Label: "Inspect failed quality check", Href: "#/datasets/data/c222222222222222/quality", Mode: client.DatasetJourneyLinkModeSnapshot, Stage: "quality", Kind: "link",
+				}},
+			},
+			Reproducible: &client.DatasetJourneyReproducible{
+				Repo: "data", SubjectCommit: "c222222222222222", ComparisonBaseCommit: "c111111111111111",
+				JobID: "job-1", Pipeline: "pipe", Destination: "data@prod", DestinationCommit: "c333333333333333", FindingsSnapshot: "abc123",
+				Route:      "#/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+				CLICommand: "sandman investigate data@c222222222222222 --base c111111111111111 --destination data@prod --destination-commit c333333333333333 --job job-1 --pipeline pipe",
+				LiveDestination: &client.DatasetJourneyHeadObservation{
+					Repo: "data", Branch: "prod", Commit: "c333333333333333", SnapshotCommit: "c333333333333333",
+					Available: true,
+				},
+				RequestedSnapshot: requestedSnapshot,
+				SnapshotMatch:     snapMatch,
+			},
 			Stages: []client.DatasetJourneyStage{{
 				Key: "dataset", Order: 1, Label: "Dataset", Status: client.DatasetJourneyStatusAttention,
 				Summary: "2 file(s) in resolved view",
@@ -74,16 +109,18 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	t.Cleanup(func() { SetAddr(oldAddr) })
 
 	out, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(),
-		"data@master", "--json", "--base", "v1", "--destination", "data@prod", "--job", "job-1", "--pipeline", "pipe",
+		"data@master", "--json", "--base", "v1", "--destination", "data@prod", "--destination-commit", "c333333333333333", "--job", "job-1", "--pipeline", "pipe",
+		"--snapshot", "abc123",
 		"--jobs-limit", "10", "--evaluations-limit", "5", "--max-files", "20", "--max-rows", "100", "--max-bytes", "2048")
 	if err != nil || errOut != "" {
 		t.Fatalf("investigate --json: %v stderr=%s", err, errOut)
 	}
 	raw := decodeJSONObject(t, "investigate", out)
 	assertSchemaVersion(t, "investigate", raw, client.DatasetJourneySchemaVersion)
-	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "destination", "navigation", "focus", "stages", "gaps", "truncated", "complete")
+	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "destination", "navigation", "focus", "summary", "reproducible", "stages", "gaps", "truncated", "complete")
 	for k, want := range map[string]string{
-		"repo": "data", "ref": "master", "base": "v1", "destination": "data@prod", "job": "job-1", "pipeline": "pipe",
+		"repo": "data", "ref": "master", "base": "v1", "destination": "data@prod", "destinationCommit": "c333333333333333", "job": "job-1", "pipeline": "pipe",
+		"snapshot":  "abc123",
 		"jobsLimit": "10", "evaluationsLimit": "5", "maxFiles": "20", "maxRows": "100", "maxBytes": "2048",
 	} {
 		if lastQuery[k] != want {
@@ -97,6 +134,23 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	}
 	for _, want := range []string{
 		"investigate: data@master [branch c222222222222222",
+		"summary:",
+		"headline: Blocked: quality reports or contract evaluations failed",
+		"outcome: blocked",
+		"what_happened: 2 file(s) in resolved view; quality outcome failed",
+		"why:",
+		"- [quality] quality_failed blocking=true: quality reports or contract evaluations failed",
+		"data_changed: available=true changedFiles=2 files=2 bytes=12 base=c111111111111111 message=\"2 changed file(s) vs c111…1111\"",
+		"trust_quality: complete=false truncated=true gaps=1 qualityStatus=blocked qualityOutcome=failed",
+		"next_steps:",
+		"- [inspect-quality] Inspect failed quality check -> #/datasets/data/c222222222222222/quality (stage=quality kind=link mode=snapshot)",
+		"reproducible:",
+		"route: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+		"command: sandman investigate data@c222222222222222 --base c111111111111111 --destination data@prod --destination-commit c333333333333333 --job job-1 --pipeline pipe",
+		"destination_commit: c333333333333333",
+		"findings_snapshot: abc123",
+		"snapshot_match: not_requested",
+		"live_destination: data@prod head=c333333333333333 snapshot=c333333333333333 status=unchanged available=true moved=false changedDuringRequest=false",
 		"navigation: requested=data@master subject=c222222222222222 currentHead=c444444444444444 comparisonBase=c111111111111111 promotionDestination=data@prod destinationCommit=c333333333333333 destinationHead=c333333333333333",
 		"base: data@v1 [tag c111111111111111",
 		"destination: data@prod commit=c333333333333333",
@@ -114,6 +168,19 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		if !strings.Contains(human, want) {
 			t.Fatalf("investigate human output missing %q:\n%s", want, human)
 		}
+	}
+	summaryAt := strings.Index(human, "summary:")
+	stageAt := strings.Index(human, "stage dataset ")
+	if summaryAt < 0 || stageAt < 0 || summaryAt > stageAt {
+		t.Fatalf("summary must render before detailed stages:\n%s", human)
+	}
+
+	verified, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--snapshot", "abc123")
+	if err != nil || errOut != "" {
+		t.Fatalf("investigate snapshot verify: %v stderr=%s", err, errOut)
+	}
+	if !strings.Contains(verified, "snapshot_match: true") {
+		t.Fatalf("snapshot verification output missing match:\n%s", verified)
 	}
 }
 

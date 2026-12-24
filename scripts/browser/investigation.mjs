@@ -202,6 +202,18 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
           const evidence = Array.from(document.querySelectorAll('main a[target="_blank"]')).filter((a) => /^\\/api\\/v1\\//.test(a.getAttribute("href") || ""));
           const modes = Array.from(document.querySelectorAll(".journey-link-mode")).map((el) => (el.textContent || "").trim());
           const text = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
+          const summaryEl = document.querySelector('[data-investigation-summary]');
+          const stagesEl = document.querySelector('.journey-stages');
+          const pulseEl = document.querySelector('.pulse');
+          const summaryBefore = Boolean(summaryEl && stagesEl && pulseEl &&
+            (summaryEl.compareDocumentPosition(pulseEl) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+            (summaryEl.compareDocumentPosition(stagesEl) & Node.DOCUMENT_POSITION_FOLLOWING));
+          const summaryText = summaryEl ? summaryEl.innerText.replace(/\\s+/g, " ").trim() : "";
+          const shareInput = document.querySelector('input[aria-label="reproducible investigation link"]');
+          const copyBtn = document.querySelector('button[aria-label="Copy investigation link"]');
+          const nextCompare = document.querySelector('[data-next-step="compare-changes"]');
+          const qualityCard = document.querySelector('.journey-stages [data-stage="quality"]');
+          const qualityText = qualityCard ? qualityCard.innerText.replace(/\\s+/g, " ").trim() : "";
           const ready = location.hash === ${JSON.stringify(investigateHref)} &&
             cards.length === 9 &&
             cards.some((c) => c.dataset.stage === "dataset") &&
@@ -209,8 +221,17 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
             modes.includes("snapshot") &&
             modes.includes("live") &&
             evidence.length > 0 &&
-            text.includes(${JSON.stringify(f.datasetRepo + "@" + f.datasetRef)});
-          return { ready, stages: cards.map((c) => c.dataset.stage), hrefs, evidence: evidence.length, modes: modes.slice(0, 12), text: text.slice(0, 500) };
+            text.includes(${JSON.stringify(f.datasetRepo + "@" + f.datasetRef)}) &&
+            summaryBefore &&
+            summaryText.includes("what happened") &&
+            summaryText.includes("trust / quality") &&
+            Boolean(shareInput && copyBtn && nextCompare);
+          return {
+            ready, stages: cards.map((c) => c.dataset.stage), hrefs, evidence: evidence.length,
+            modes: modes.slice(0, 12), text: text.slice(0, 500), summaryBefore, summaryText: summaryText.slice(0, 1200),
+            shareLink: shareInput ? shareInput.value : "", nextStep: nextCompare ? nextCompare.getAttribute("href") : "",
+            qualityText,
+          };
         })()`,
       );
       return { ready: Boolean(value && value.ready), value };
@@ -254,6 +275,160 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
   if (!evidenceCheck || evidenceCheck.count === 0 || evidenceCheck.mutable !== 0 || evidenceCheck.pinned === 0) {
     throw new Error(`investigation evidence URLs not commit-pinned: ${JSON.stringify(evidenceCheck)}`);
   }
+  if (!investigation.summaryBefore) {
+    throw new Error(`investigation summary card did not render before stats/stages: ${investigation.summaryText}`);
+  }
+  assertIncludes(investigation.summaryText, "what happened", "investigation summary what happened");
+  assertIncludes(investigation.summaryText, "trust / quality", "investigation summary trust/quality");
+  assertIncludes(investigation.summaryText.toLowerCase(), "quality", "investigation summary quality fact");
+  assertIncludes(investigation.summaryText, f.datasetRepo + "@" + f.datasetRef, "investigation summary subject");
+
+  // Next-step navigation from the summary opens the intended evidence.
+  const expectedNextCompare = `#/datasets/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}/compare?base=${enc(fixture.baseDatasetCommit)}`;
+  if (investigation.nextStep !== expectedNextCompare) {
+    throw new Error(`summary compare next step = ${JSON.stringify(investigation.nextStep)}, want ${expectedNextCompare}`);
+  }
+  const nextStepNav = await cdp.send("Page.navigate", { url: baseURL + "/" + investigation.nextStep }, sessionId);
+  if (nextStepNav.errorText) throw new Error(`summary next-step navigation failed: ${nextStepNav.errorText}`);
+  const nextStepView = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const text = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
+          const ready = location.hash === ${JSON.stringify(investigation.nextStep)} &&
+            text.toLowerCase().includes("revision review") &&
+            text.includes(${JSON.stringify(browserShortHash(fixture.datasetHead))}) &&
+            text.includes(${JSON.stringify(browserShortHash(fixture.baseDatasetCommit))});
+          return { ready, hash: location.hash, text: text.slice(0, 3000) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "summary next-step comparison evidence",
+  );
+  assertIncludes(nextStepView.text.toLowerCase(), "revision review", "summary next-step opened compare review");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "summary next-step comparison view"));
+
+  // Return to the investigation view to copy and open the reproducible link.
+  const backNav = await cdp.send("Page.navigate", { url: baseURL + "/" + investigateHref }, sessionId);
+  if (backNav.errorText) throw new Error(`investigation return navigation failed: ${backNav.errorText}`);
+  const investigationReady = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const cards = Array.from(document.querySelectorAll(".journey-stages [data-stage]"));
+          const input = document.querySelector('input[aria-label="reproducible investigation link"]');
+          const summary = document.querySelector('[data-investigation-summary]');
+          const ready = location.hash === ${JSON.stringify(investigateHref)} &&
+            cards.length === 9 && Boolean(input && input.value && summary);
+          return { ready, shareLink: input ? input.value : "" };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "investigation view ready for shared link",
+  );
+  const shareLink = investigationReady.shareLink || investigation.shareLink;
+  const expectedSharePrefix = `${baseURL}/#/investigate/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}?`;
+  if (!shareLink.startsWith(expectedSharePrefix)) {
+    throw new Error(`reproducible investigation link not pinned to subject commit: ${shareLink}`);
+  }
+  for (const needle of [
+    `base=${enc(fixture.baseDatasetCommit)}`,
+    `destination=${enc(f.datasetRepo + "@" + f.datasetRef)}`,
+    `destinationCommit=${enc(fixture.datasetHead)}`,
+  ]) {
+    if (!shareLink.includes(needle)) {
+      throw new Error(`reproducible investigation link missing ${needle}: ${shareLink}`);
+    }
+  }
+  if (!/[?&]snapshot=[0-9a-f]{64}(?:&|$)/.test(shareLink)) {
+    throw new Error(`reproducible investigation link missing findings snapshot: ${shareLink}`);
+  }
+  try {
+    await cdp.send("Browser.grantPermissions", {
+      origin: baseURL,
+      permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+    });
+  } catch {
+    // The copy action also falls back to selection/copy when clipboard
+    // permission is unavailable.
+  }
+  await clickSelector(cdp, sessionId, 'button[aria-label="Copy investigation link"]', "copy investigation link action");
+  const copyState = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const text = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
+          const ready = text.includes("copied investigation link");
+          return { ready, text: text.slice(0, 6000) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "copy investigation link confirmation",
+  );
+  assertIncludes(copyState.text, "copied investigation link", "copy investigation link status");
+
+  // Opening the copied link restores the same pinned commit/base/focus,
+  // summary, quality findings, and findings snapshot; live destination is
+  // shown explicitly and remains separate from the snapshot.
+  const sharedRoute = shareLink.slice(baseURL.length).replace(/^\//, "");
+  const openShared = async (label, reset = false) => {
+    if (reset) {
+      const away = await cdp.send("Page.navigate", { url: baseURL + "/#/investigate" }, sessionId);
+      if (away.errorText) throw new Error(`${label} reset navigation failed: ${away.errorText}`);
+    }
+    const nav = await cdp.send("Page.navigate", { url: shareLink }, sessionId);
+    if (nav.errorText) throw new Error(`${label} navigation failed: ${nav.errorText}`);
+    return waitFor(
+      async () => {
+        const value = await evaluate(
+          cdp,
+          sessionId,
+          `(() => {
+            const text = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
+            const summary = document.querySelector('[data-investigation-summary]');
+            const input = document.querySelector('input[aria-label="reproducible investigation link"]');
+            const quality = document.querySelector('.journey-stages [data-stage="quality"]');
+            const live = document.querySelector('[data-live-destination]');
+            const qualityText = quality ? quality.innerText.replace(/\\s+/g, " ").trim() : "";
+            const ready = location.hash === ${JSON.stringify(sharedRoute)} &&
+              Boolean(summary) &&
+              text.includes("findings snapshot matches") &&
+              Boolean(input && input.value === ${JSON.stringify(shareLink)}) &&
+              Boolean(live);
+            return {
+              ready, hash: location.hash, text: text.slice(0, 6000), qualityText,
+              liveStatus: live ? (live.getAttribute("data-live-destination") || "") : "",
+            };
+          })()`,
+        );
+        return { ready: Boolean(value && value.ready), value };
+      },
+      deadline,
+      label,
+    );
+  };
+  const shared = await openShared("shared investigation link view");
+  assertIncludes(shared.text, fixture.datasetHead, "shared link restored subject commit");
+  assertIncludes(shared.text, "findings snapshot matches", "shared link findings snapshot match");
+  if (shared.qualityText !== investigation.qualityText) {
+    throw new Error(`shared link changed quality findings:\nbefore=${investigation.qualityText}\nafter=${shared.qualityText}`);
+  }
+  if (shared.liveStatus !== "unchanged") {
+    throw new Error(`shared link initial live destination status = ${JSON.stringify(shared.liveStatus)}, want unchanged`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "shared investigation link view"));
 
   // Advance the requested branch through the real API after the investigation
   // was rendered; the already-rendered pinned links must still open the
@@ -270,6 +445,20 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
   if (!advancedHead || advancedHead === fixture.datasetHead) {
     throw new Error(`branch advance did not move ${f.datasetRepo}@${f.datasetRef}: ${JSON.stringify(headed)}`);
   }
+
+  // Re-opening the shared link after the branch/destination advanced keeps
+  // the original findings snapshot matching while explicitly reporting the
+  // live destination head change separate from the snapshot.
+  const sharedMoved = await openShared("shared investigation link after destination advance", true);
+  assertIncludes(sharedMoved.text, fixture.datasetHead, "shared link keeps pinned subject commit after advance");
+  assertIncludes(sharedMoved.text, "findings snapshot matches", "shared link snapshot match after advance");
+  if (sharedMoved.qualityText !== investigation.qualityText) {
+    throw new Error(`shared link quality findings changed after advance:\nbefore=${investigation.qualityText}\nafter=${sharedMoved.qualityText}`);
+  }
+  if (sharedMoved.liveStatus !== "changed") {
+    throw new Error(`shared link live destination status after advance = ${JSON.stringify(sharedMoved.liveStatus)}, want changed`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "shared investigation link after destination advance"));
 
   const followPinned = async (href, label, needle) => {
     const nav = await cdp.send("Page.navigate", { url: baseURL + "/" + href }, sessionId);

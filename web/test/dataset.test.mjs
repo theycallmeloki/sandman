@@ -23,6 +23,9 @@ import {
   journeyHeadWarnings,
   journeySnapshotSummary,
   journeyNavigation,
+  journeyReproducible,
+  investigationShareLink,
+  journeyLiveDestination,
   journeyLinkMode,
   journeyLinkIsLive,
   journeySnapshotDatasetHref,
@@ -75,10 +78,10 @@ test("investigation route round-trips repo, encoded ref, and focus query", () =>
   assert.ok(DATASET_TABS.some((t) => t.value === "investigation"), "dataset page includes an Investigation tab");
 });
 
-test("journey query path carries optional focus and only positive bounds", () => {
+test("journey query path carries optional focus, snapshot, and only positive bounds", () => {
   assert.equal(
-    journeyQueryPath({ repo: "data", ref: "master", base: "v1", destination: "data@prod", job: "j1", pipeline: "p", jobsLimit: 10, maxRows: 0, maxBytes: 2048 }),
-    "/datasets/journey?repo=data&ref=master&base=v1&destination=data%40prod&job=j1&pipeline=p&jobsLimit=10&maxBytes=2048",
+    journeyQueryPath({ repo: "data", ref: "master", base: "v1", destination: "data@prod", job: "j1", pipeline: "p", snapshot: "abc123", jobsLimit: 10, maxRows: 0, maxBytes: 2048 }),
+    "/datasets/journey?repo=data&ref=master&base=v1&destination=data%40prod&job=j1&pipeline=p&snapshot=abc123&jobsLimit=10&maxBytes=2048",
   );
   assert.equal(journeyQueryPath({ repo: "data", ref: "master", jobsLimit: -1, maxFiles: "not-a-number" }), "/datasets/journey?repo=data&ref=master");
 });
@@ -307,6 +310,64 @@ test("journey navigation identity separates snapshot commits from live branch he
   assert.equal(journeySnapshotDatasetHref(null, "browse"), "");
   assert.equal(journeyLiveDatasetHref({ subject: { repo: "data", ref: "1111111111111111", kind: "commit", commit: "1111111111111111" } }, "browse"), "");
   assert.equal(journeyNavigation(null), null);
+});
+
+test("reproducible investigation identity exposes pinned route, snapshot, and separate live destination", () => {
+  const journey = {
+    reproducible: {
+      repo: "data",
+      subjectCommit: "2222222222222222",
+      comparisonBaseCommit: "1111111111111111",
+      jobId: "job-1",
+      pipeline: "pipe",
+      destination: "data@prod",
+      findingsSnapshot: "abc123",
+      route: "#/investigate/data/2222222222222222?base=1111111111111111&destination=data%40prod&job=job-1&pipeline=pipe&snapshot=abc123",
+      cliCommand: "sandman investigate data@2222222222222222 --base 1111111111111111 --destination data@prod --job job-1 --pipeline pipe",
+      requestedSnapshot: "abc123",
+      snapshotMatch: false,
+      liveDestination: {
+        repo: "data", branch: "prod", commit: "5555555555555555", snapshotCommit: "4444444444444444",
+        available: true, moved: true, changedDuringRequest: false,
+      },
+    },
+  };
+  const rep = journeyReproducible(journey);
+  assert.equal(rep.subjectCommit, "2222222222222222");
+  assert.equal(rep.comparisonBaseCommit, "1111111111111111");
+  assert.equal(rep.jobId, "job-1");
+  assert.equal(rep.findingsSnapshot, "abc123");
+  assert.equal(rep.route, journey.reproducible.route);
+  assert.equal(rep.snapshotMatch, false);
+  assert.equal(rep.liveDestination.status, "changed");
+  assert.equal(
+    investigationShareLink(journey, "http://127.0.0.1:8080/"),
+    "http://127.0.0.1:8080/#/investigate/data/2222222222222222?base=1111111111111111&destination=data%40prod&job=job-1&pipeline=pipe&snapshot=abc123",
+  );
+  assert.equal(investigationShareLink(journey, "http://127.0.0.1:8080/dashboard?x=1#/old"), "http://127.0.0.1:8080/dashboard/#/investigate/data/2222222222222222?base=1111111111111111&destination=data%40prod&job=job-1&pipeline=pipe&snapshot=abc123");
+  assert.equal(investigationShareLink(journey, ""), journey.reproducible.route);
+  const live = journeyLiveDestination(journey);
+  assert.equal(live.status, "changed");
+  assert.equal(live.label, "data@prod");
+
+  const unchanged = {
+    reproducible: {
+      ...journey.reproducible,
+      snapshotMatch: true,
+      liveDestination: { repo: "data", branch: "prod", commit: "4444444444444444", snapshotCommit: "4444444444444444", available: true, moved: false, changedDuringRequest: false },
+    },
+  };
+  assert.equal(journeyLiveDestination(unchanged).status, "unchanged");
+  const unavailable = {
+    reproducible: {
+      ...journey.reproducible,
+      liveDestination: { repo: "data", branch: "prod", commit: "", snapshotCommit: "4444444444444444", available: false, moved: false, changedDuringRequest: false },
+    },
+  };
+  assert.equal(journeyLiveDestination(unavailable).status, "unavailable");
+  assert.equal(journeyLiveDestination({ reproducible: { ...journey.reproducible, liveDestination: undefined } }), null);
+  assert.equal(journeyReproducible(null), null);
+  assert.equal(investigationShareLink({ reproducible: { route: "" } }, "http://x/"), "");
 });
 
 test("journey link modes label snapshot links and explicit live links", () => {

@@ -89,6 +89,14 @@ type DatasetJourneyQuery struct {
 	MaxFiles         int
 	MaxRows          int
 	MaxBytes         int
+	// Snapshot is an optional previously captured findings snapshot
+	// (hex digest). When provided, the server reports whether the pinned
+	// findings still match it without rejecting the request.
+	Snapshot string
+	// DestinationCommit is the optional expected destination branch head at
+	// investigation capture time; when provided, the live destination
+	// observation reports movement relative to this pinned commit.
+	DestinationCommit string
 }
 
 // DatasetJourneyDestination is the resolved destination branch identity.
@@ -181,20 +189,105 @@ type DatasetJourneyStage struct {
 	Truncated bool                     `json:"truncated"`
 }
 
+// DatasetJourneySummaryWhy is one authoritative stage reason surfaced in the
+// concise investigation summary. Stage names the journey stage; Code/Message
+// are copied verbatim from the stage evidence.
+type DatasetJourneySummaryWhy struct {
+	Stage    string `json:"stage"`
+	Code     string `json:"code"`
+	Blocking bool   `json:"blocking"`
+	Message  string `json:"message"`
+}
+
+// DatasetJourneySummaryDataChanged summarizes the authoritative comparison
+// change counts and resolved base commit. Available is false when no base was
+// resolved or comparison evidence is incomplete; Message explains why.
+type DatasetJourneySummaryDataChanged struct {
+	Available    bool   `json:"available"`
+	BaseCommit   string `json:"baseCommit,omitempty"`
+	ChangedFiles int64  `json:"changedFiles"`
+	Files        int64  `json:"files"`
+	Bytes        int64  `json:"bytes"`
+	Message      string `json:"message"`
+}
+
+// DatasetJourneySummaryTrust summarizes completeness and quality evidence
+// without re-deriving either: statuses and counts come from the journey's own
+// stages and rollup.
+type DatasetJourneySummaryTrust struct {
+	Complete       bool   `json:"complete"`
+	Truncated      bool   `json:"truncated"`
+	Gaps           int    `json:"gaps"`
+	QualityStatus  string `json:"qualityStatus"`
+	QualityOutcome string `json:"qualityOutcome,omitempty"`
+	Message        string `json:"message"`
+}
+
+// DatasetJourneySummaryNextStep is one evidence-backed follow-up navigation
+// target derived from existing stage links or evidence. Rel is a stable
+// identifier; Href is either a console hash route or a read-only API target.
+type DatasetJourneySummaryNextStep struct {
+	Rel   string `json:"rel"`
+	Label string `json:"label"`
+	Href  string `json:"href"`
+	Mode  string `json:"mode,omitempty"`
+	Stage string `json:"stage"`
+	Kind  string `json:"kind"`
+}
+
+// DatasetJourneySummary is the additive concise summary rendered at the top of
+// human investigation output. Every field is derived from the assembled
+// journey stages and authoritative assessments; it never replaces or alters
+// the detailed stages or JSON contract.
+type DatasetJourneySummary struct {
+	Headline     string                           `json:"headline"`
+	Outcome      string                           `json:"outcome"`
+	WhatHappened string                           `json:"whatHappened"`
+	Why          []DatasetJourneySummaryWhy       `json:"why"`
+	DataChanged  DatasetJourneySummaryDataChanged `json:"dataChanged"`
+	Trust        DatasetJourneySummaryTrust       `json:"trust"`
+	NextSteps    []DatasetJourneySummaryNextStep  `json:"nextSteps"`
+}
+
+// DatasetJourneyReproducible identifies the pinned reproduction of an
+// investigation: immutable subject/base commits, focused job/pipeline, limit
+// bounds, findings snapshot digest, deterministic hash route and CLI command.
+// LiveDestination is a mutable branch-head observation kept explicitly apart
+// from the pinned findings snapshot; SnapshotMatch is present only when the
+// request supplied a snapshot to verify.
+type DatasetJourneyReproducible struct {
+	SubjectCommit        string                         `json:"subjectCommit"`
+	Repo                 string                         `json:"repo"`
+	ComparisonBaseCommit string                         `json:"comparisonBaseCommit,omitempty"`
+	JobID                string                         `json:"jobId,omitempty"`
+	Pipeline             string                         `json:"pipeline,omitempty"`
+	Destination          string                         `json:"destination,omitempty"`
+	DestinationCommit    string                         `json:"destinationCommit,omitempty"`
+	Limits               map[string]int                 `json:"limits,omitempty"`
+	FindingsSnapshot     string                         `json:"findingsSnapshot"`
+	Route                string                         `json:"route"`
+	CLICommand           string                         `json:"cliCommand"`
+	LiveDestination      *DatasetJourneyHeadObservation `json:"liveDestination,omitempty"`
+	RequestedSnapshot    string                         `json:"requestedSnapshot,omitempty"`
+	SnapshotMatch        *bool                          `json:"snapshotMatch,omitempty"`
+}
+
 // DatasetJourney is the top-level deterministic investigation document.
 type DatasetJourney struct {
-	SchemaVersion int                        `json:"schemaVersion"`
-	Requested     *DatasetJourneyRequest     `json:"requested,omitempty"`
-	Subject       DatasetRevisionRef         `json:"subject"`
-	Base          *DatasetRevisionRef        `json:"base"`
-	Destination   *DatasetJourneyDestination `json:"destination"`
-	Observed      *DatasetJourneyObserved    `json:"observed,omitempty"`
-	Navigation    *DatasetJourneyNavigation  `json:"navigation,omitempty"`
-	Focus         DatasetJourneyFocus        `json:"focus"`
-	Stages        []DatasetJourneyStage      `json:"stages"`
-	Gaps          []DatasetGap               `json:"gaps"`
-	Truncated     bool                       `json:"truncated"`
-	Complete      bool                       `json:"complete"`
+	SchemaVersion int                         `json:"schemaVersion"`
+	Requested     *DatasetJourneyRequest      `json:"requested,omitempty"`
+	Subject       DatasetRevisionRef          `json:"subject"`
+	Base          *DatasetRevisionRef         `json:"base"`
+	Destination   *DatasetJourneyDestination  `json:"destination"`
+	Observed      *DatasetJourneyObserved     `json:"observed,omitempty"`
+	Navigation    *DatasetJourneyNavigation   `json:"navigation,omitempty"`
+	Focus         DatasetJourneyFocus         `json:"focus"`
+	Summary       *DatasetJourneySummary      `json:"summary,omitempty"`
+	Reproducible  *DatasetJourneyReproducible `json:"reproducible,omitempty"`
+	Stages        []DatasetJourneyStage       `json:"stages"`
+	Gaps          []DatasetGap                `json:"gaps"`
+	Truncated     bool                        `json:"truncated"`
+	Complete      bool                        `json:"complete"`
 }
 
 // DatasetJourney requests GET /api/v1/datasets/journey.
@@ -228,6 +321,12 @@ func (c *Client) DatasetJourney(q DatasetJourneyQuery) (DatasetJourney, error) {
 	}
 	if q.MaxBytes > 0 {
 		v.Set("maxBytes", strconv.Itoa(q.MaxBytes))
+	}
+	if q.Snapshot != "" {
+		v.Set("snapshot", q.Snapshot)
+	}
+	if q.DestinationCommit != "" {
+		v.Set("destinationCommit", q.DestinationCommit)
 	}
 	var out DatasetJourney
 	err := c.do("GET", "/api/v1/datasets/journey?"+v.Encode(), nil, &out)
