@@ -204,8 +204,8 @@ covered by the acceptance tests wired into `scripts/acceptance/manifest.json`.
   JSON events), [deployment-contexts.md](../reference/deployment-contexts.md)
   (contexts, bindings), and [troubleshooting.md](../operations/troubleshooting.md)
   (symptom fixes); [local-workflows.md](local-workflows.md) maps them.
-- **Guided progression:** [progression-guide.md](progression-guide.md) walks
-  from this run through inspection, edits, lineage, workers, and promotion.
+- **Guided progression:** [progression-guide.md](progression-guide.md) continues
+  from this completed quickstart to workers, deployment, promotion, and rollback.
 - **Project and JSON contracts:** [project-definition.md](../guides/project-definition.md)
   defines `sandman.yaml`; [json-contracts.md](../reference/json-contracts.md)
   defines JSON output, error envelopes, and exit codes.
