@@ -41,6 +41,39 @@ const (
 	DatasetJourneyStageRecoveryRollback = "recovery_rollback"
 )
 
+// Navigation link modes. Snapshot links are pinned to immutable resolved
+// commits and remain valid after a branch advances; live links intentionally
+// follow a mutable branch ref and are always explicitly labelled.
+const (
+	DatasetJourneyLinkModeSnapshot = "snapshot"
+	DatasetJourneyLinkModeLive     = "live"
+)
+
+// DatasetJourneyNavigation is the explicit navigation identity model shared by
+// snapshot actions and explicitly labelled live-branch actions. RequestedRef is
+// the caller-facing ref exactly as requested, SubjectCommit is the immutable
+// resolved revision the investigation facts are pinned to, CurrentHead is the
+// separately observed current head of that branch, ComparisonBaseCommit pins
+// the comparison base, and PromotionDestination* names the destination ref with
+// both its plan snapshot commit and its separately observed current head.
+type DatasetJourneyNavigation struct {
+	RequestedRepo                     string `json:"requestedRepo"`
+	RequestedRef                      string `json:"requestedRef"`
+	RequestedBase                     string `json:"requestedBase,omitempty"`
+	RequestedDestination              string `json:"requestedDestination,omitempty"`
+	SubjectRef                        string `json:"subjectRef"`
+	SubjectCommit                     string `json:"subjectCommit"`
+	CurrentBranch                     string `json:"currentBranch,omitempty"`
+	CurrentHead                       string `json:"currentHead,omitempty"`
+	CurrentHeadAvailable              bool   `json:"currentHeadAvailable"`
+	ComparisonBaseRef                 string `json:"comparisonBaseRef,omitempty"`
+	ComparisonBaseCommit              string `json:"comparisonBaseCommit,omitempty"`
+	PromotionDestination              string `json:"promotionDestination,omitempty"`
+	PromotionDestinationCommit        string `json:"promotionDestinationCommit,omitempty"`
+	PromotionDestinationHead          string `json:"promotionDestinationHead,omitempty"`
+	PromotionDestinationHeadAvailable bool   `json:"promotionDestinationHeadAvailable"`
+}
+
 // DatasetJourneyQuery selects the revision, optional base and destination,
 // focus job/pipeline, and bounds for GET /api/v1/datasets/journey. A zero
 // bound omits the parameter so the server default applies.
@@ -120,11 +153,15 @@ type DatasetJourneyEvidence struct {
 	Target string `json:"target"`
 }
 
-// DatasetJourneyLink is one console hash route navigation target.
+// DatasetJourneyLink is one console hash route navigation target. Mode is
+// "snapshot" for commit-pinned links (Commit is the immutable target commit)
+// and "live" for explicitly labelled mutable-branch navigation.
 type DatasetJourneyLink struct {
-	Rel   string `json:"rel"`
-	Label string `json:"label"`
-	Href  string `json:"href"`
+	Rel    string `json:"rel"`
+	Label  string `json:"label"`
+	Href   string `json:"href"`
+	Mode   string `json:"mode,omitempty"`
+	Commit string `json:"commit,omitempty"`
 }
 
 // DatasetJourneyStage is one of the fixed nine journey stages. Counts is
@@ -152,6 +189,7 @@ type DatasetJourney struct {
 	Base          *DatasetRevisionRef        `json:"base"`
 	Destination   *DatasetJourneyDestination `json:"destination"`
 	Observed      *DatasetJourneyObserved    `json:"observed,omitempty"`
+	Navigation    *DatasetJourneyNavigation  `json:"navigation,omitempty"`
 	Focus         DatasetJourneyFocus        `json:"focus"`
 	Stages        []DatasetJourneyStage      `json:"stages"`
 	Gaps          []DatasetGap               `json:"gaps"`

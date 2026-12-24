@@ -1,7 +1,7 @@
 // Dataset investigation browser scenario: flow, pipeline/job detail, browse, preview, investigation.
 
 import { BROWSER_FIXTURE, seedDashboardFixture } from "./fixtures.mjs";
-import { assertIncludes, browserShortID, clickSelector, evaluate, waitFor } from "./harness.mjs";
+import { assertIncludes, browserShortHash, browserShortID, clickSelector, evaluate, seedFile, seedJSON, waitFor } from "./harness.mjs";
 import { assertViewAccessibility } from "./accessibility.mjs";
 import { assertCompareTab } from "./comparison.mjs";
 
@@ -170,7 +170,7 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
           const logText = logEl ? logEl.innerText.trim() : "";
           const lower = text.toLowerCase();
           const logLower = logText.toLowerCase();
-          const ready = location.hash.startsWith(${JSON.stringify(`#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/preview?`)}) &&
+          const ready = location.hash.startsWith(${JSON.stringify(`#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(fixture.datasetHead)}/preview?`)}) &&
             lower.includes("file preview") &&
             lower.includes(${JSON.stringify(f.outputFile.toLowerCase())}) &&
             logLower.includes(${JSON.stringify(f.outputHead.trim().toLowerCase())});
@@ -200,14 +200,17 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
           const cards = Array.from(document.querySelectorAll(".journey-stages [data-stage]"));
           const hrefs = Array.from(document.querySelectorAll("main a[href]")).map((a) => a.getAttribute("href") || "");
           const evidence = Array.from(document.querySelectorAll('main a[target="_blank"]')).filter((a) => /^\\/api\\/v1\\//.test(a.getAttribute("href") || ""));
+          const modes = Array.from(document.querySelectorAll(".journey-link-mode")).map((el) => (el.textContent || "").trim());
           const text = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
           const ready = location.hash === ${JSON.stringify(investigateHref)} &&
             cards.length === 9 &&
             cards.some((c) => c.dataset.stage === "dataset") &&
             hrefs.includes(${JSON.stringify(datasetBrowseHref)}) &&
+            modes.includes("snapshot") &&
+            modes.includes("live") &&
             evidence.length > 0 &&
             text.includes(${JSON.stringify(f.datasetRepo + "@" + f.datasetRef)});
-          return { ready, stages: cards.map((c) => c.dataset.stage), hrefs: hrefs.slice(0, 20), evidence: evidence.length, text: text.slice(0, 500) };
+          return { ready, stages: cards.map((c) => c.dataset.stage), hrefs, evidence: evidence.length, modes: modes.slice(0, 12), text: text.slice(0, 500) };
         })()`,
       );
       return { ready: Boolean(value && value.ready), value };
@@ -216,6 +219,159 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
     "dataset investigation journey view",
   );
   a11y.push(await assertViewAccessibility(cdp, sessionId, "dataset Investigation view"));
-  return { fixture, flow, pipelineDetail, jobDetail, browse, preview, compare, investigation, a11y };
+
+  // Snapshot navigation identity: every revision-specific link is pinned to
+  // the resolved commit, while live-branch links explicitly target staging.
+  const enc = encodeURIComponent;
+  const pinnedBrowseHref = `#/datasets/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}/browse`;
+  const pinnedCompareHref = `#/datasets/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}/compare?base=${enc(fixture.baseDatasetCommit)}`;
+  const pinnedPromoteHref = `#/datasets/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}/promote?destination=${enc(f.datasetRepo + "@" + f.datasetRef)}`;
+  if (!investigation.hrefs.includes(pinnedBrowseHref)) {
+    throw new Error(`investigation missing commit-pinned browse link ${pinnedBrowseHref}: ${JSON.stringify(investigation.hrefs)}`);
+  }
+  if (!investigation.hrefs.includes(pinnedCompareHref)) {
+    throw new Error(`investigation missing commit-pinned compare link ${pinnedCompareHref}: ${JSON.stringify(investigation.hrefs)}`);
+  }
+  if (!investigation.hrefs.includes(pinnedPromoteHref)) {
+    throw new Error(`investigation missing commit-pinned promote link ${pinnedPromoteHref}: ${JSON.stringify(investigation.hrefs)}`);
+  }
+  if (!investigation.hrefs.includes(datasetBrowseHref)) {
+    throw new Error(`investigation missing explicit live branch browse link ${datasetBrowseHref}: ${JSON.stringify(investigation.hrefs)}`);
+  }
+  const evidenceCheck = await evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const hrefs = Array.from(document.querySelectorAll('main a[target="_blank"]')).map((a) => a.getAttribute("href") || "");
+      const datasetEvidence = hrefs.filter((h) => h.startsWith("/api/v1/datasets/"));
+      return {
+        count: datasetEvidence.length,
+        pinned: datasetEvidence.filter((h) => h.includes(${JSON.stringify("ref=" + enc(fixture.datasetHead))})).length,
+        mutable: datasetEvidence.filter((h) => h.includes(${JSON.stringify("ref=" + enc(f.datasetRef))})).length,
+      };
+    })()`,
+  );
+  if (!evidenceCheck || evidenceCheck.count === 0 || evidenceCheck.mutable !== 0 || evidenceCheck.pinned === 0) {
+    throw new Error(`investigation evidence URLs not commit-pinned: ${JSON.stringify(evidenceCheck)}`);
+  }
+
+  // Advance the requested branch through the real API after the investigation
+  // was rendered; the already-rendered pinned links must still open the
+  // original revision while the explicit live link opens the newer head.
+  const advance = await seedJSON(port, "POST", `/api/v1/repos/${enc(f.datasetRepo)}/commits`, {
+    branch: f.datasetRef,
+    description: "browser branch advance",
+  });
+  if (!advance || !advance.id) throw new Error("branch advance commit was not created");
+  await seedFile(port, advance.id, "extra.txt", "advanced after investigation\n");
+  await seedJSON(port, "POST", `/api/v1/commits/${enc(advance.id)}/finish`, {});
+  const headed = await seedJSON(port, "GET", `/api/v1/repos/${enc(f.datasetRepo)}/branches/${enc(f.datasetRef)}`, undefined, 2000);
+  const advancedHead = headed && headed.head;
+  if (!advancedHead || advancedHead === fixture.datasetHead) {
+    throw new Error(`branch advance did not move ${f.datasetRepo}@${f.datasetRef}: ${JSON.stringify(headed)}`);
+  }
+
+  const followPinned = async (href, label, needle) => {
+    const nav = await cdp.send("Page.navigate", { url: baseURL + "/" + href }, sessionId);
+    if (nav.errorText) throw new Error(`${label} navigation failed: ${nav.errorText}`);
+    return waitFor(
+      async () => {
+        const value = await evaluate(
+          cdp,
+          sessionId,
+          `(() => {
+            const main = document.querySelector("main");
+            const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+            const ready = location.hash === ${JSON.stringify(href)} && text.toLowerCase().includes(${JSON.stringify(String(needle).toLowerCase())});
+            return { ready, hash: location.hash, text: text.slice(0, 4000) };
+          })()`,
+        );
+        return { ready: Boolean(value && value.ready), value };
+      },
+      deadline,
+      label,
+    );
+  };
+
+  const pinnedBrowse = await followPinned(pinnedBrowseHref, "pinned browse view", f.outputFile);
+  assertIncludes(pinnedBrowse.text, fixture.datasetHead, "pinned browse original commit");
+  assertIncludes(pinnedBrowse.text, f.outputFile, "pinned browse original file");
+  if (pinnedBrowse.text.includes("extra.txt")) {
+    throw new Error(`pinned browse opened the advanced head instead of ${fixture.datasetHead}: ${pinnedBrowse.text}`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "pinned browse view after branch advance"));
+
+  const pinnedCompare = await followPinned(pinnedCompareHref, "pinned compare view", "revision review");
+  assertIncludes(pinnedCompare.text.toLowerCase(), "revision review", "pinned compare review");
+  assertIncludes(pinnedCompare.text, browserShortHash(fixture.datasetHead), "pinned compare original head commit");
+  assertIncludes(pinnedCompare.text, browserShortHash(fixture.baseDatasetCommit), "pinned compare original base commit");
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "pinned compare view after branch advance"));
+
+  const pinnedPromote = await followPinned(pinnedPromoteHref, "pinned promotion review", "Promote revision");
+  assertIncludes(pinnedPromote.text.toLowerCase(), "promote revision", "pinned promote view");
+  assertIncludes(pinnedPromote.text, fixture.datasetHead, "pinned promote original source commit");
+  assertIncludes(pinnedPromote.text.toLowerCase(), "source (pinned)", "pinned promote source label");
+  assertIncludes(pinnedPromote.text.toLowerCase(), "destination (live observation)", "promote live destination label");
+  if (pinnedPromote.text.includes("advanced after investigation")) {
+    throw new Error(`pinned promotion review mixed in the advanced destination content: ${pinnedPromote.text}`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "pinned promotion view after branch advance"));
+
+  // Explicitly request the latest branch: the journey now resolves the newer
+  // head while still pinning its own snapshot and exposing a live link.
+  const latestPinnedBrowseHref = `#/datasets/${enc(f.datasetRepo)}/${enc(advancedHead)}/browse`;
+  const latestNav = await cdp.send("Page.navigate", { url: baseURL + "/" + investigateHref }, sessionId);
+  if (latestNav.errorText) throw new Error(`latest branch investigation navigation failed: ${latestNav.errorText}`);
+  const latest = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = main ? main.innerText.replace(/\\s+/g, " ").trim() : "";
+          const links = Array.from(document.querySelectorAll("main a[href]")).map((a) => a.getAttribute("href") || "");
+          const ready = location.hash === ${JSON.stringify(investigateHref)} &&
+            text.includes(${JSON.stringify(advancedHead)}) &&
+            links.includes(${JSON.stringify(latestPinnedBrowseHref)}) &&
+            links.includes(${JSON.stringify(datasetBrowseHref)});
+          return { ready, hash: location.hash, links: links.slice(0, 24), text: text.slice(0, 900) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "latest branch investigation view",
+  );
+  assertIncludes(latest.text, advancedHead, "latest branch investigation newer head");
+  if (!latest.text.toLowerCase().includes("latest branch head (live)")) {
+    throw new Error(`latest branch investigation missing explicit live label: ${latest.text}`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "latest branch investigation view"));
+
+  // Restore the shared fixture branch so later smoke scenarios see the
+  // deterministic two-job history they assert against.
+  await seedJSON(port, "POST", `/api/v1/repos/${enc(f.datasetRepo)}/branches/${enc(f.datasetRef)}`, { head: fixture.datasetHead });
+  const restored = await seedJSON(port, "GET", `/api/v1/repos/${enc(f.datasetRepo)}/branches/${enc(f.datasetRef)}`, undefined, 2000);
+  if (!restored || restored.head !== fixture.datasetHead) {
+    throw new Error(`failed to restore ${f.datasetRepo}@${f.datasetRef} after branch-advance scenario: ${JSON.stringify(restored)}`);
+  }
+
+  return {
+    fixture,
+    flow,
+    pipelineDetail,
+    jobDetail,
+    browse,
+    preview,
+    compare,
+    investigation,
+    advancedHead,
+    pinnedBrowse,
+    pinnedCompare,
+    pinnedPromote,
+    latest,
+    a11y,
+  };
 }
 

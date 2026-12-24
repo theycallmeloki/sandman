@@ -5,7 +5,7 @@
 // gaps, read-only evidence targets, and console navigation links; top-level
 // gaps and truncation stay visible instead of being collapsed into "ok".
 import { EvaAlert, EvaCard, EvaStatus } from "../eva/index.js";
-import { journeyHeadWarnings, journeyStatusState, sortedCountEntries } from "../dataset.js";
+import { journeyHeadWarnings, journeyLinkMode, journeyStatusState, sortedCountEntries } from "../dataset.js";
 
 export default {
   name: "JourneyReport",
@@ -26,6 +26,8 @@ export default {
   },
   methods: {
     statusState(status) { return journeyStatusState(status); },
+    linkMode(link) { return journeyLinkMode(link); },
+    isLiveLink(link) { return journeyLinkMode(link) === "live"; },
     countEntries(counts) { return sortedCountEntries(counts); },
     isApiTarget(target) { return typeof target === "string" && target.startsWith("/"); },
   },
@@ -90,7 +92,8 @@ export default {
           <div v-if="(st.links || []).length" class="journey-links">
             <p class="journey-label">navigate</p>
             <div class="ds-actions">
-              <a v-for="(lk, i) in st.links" :key="'l-' + i" class="pill link" :href="lk.href">
+              <a v-for="(lk, i) in st.links" :key="'l-' + i" class="pill link" :class="isLiveLink(lk) ? 'journey-link-live' : 'journey-link-snapshot'" :href="lk.href">
+                <span class="journey-link-mode">{{ linkMode(lk) }}</span>
                 {{ lk.label || lk.rel }}
               </a>
             </div>

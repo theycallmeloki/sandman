@@ -38,6 +38,7 @@ export default {
   props: {
     repo: { type: String, required: true },
     revision: { type: String, required: true },
+    subjectCommit: { type: String, default: "" },
   },
   data: () => ({
     seq: 0,
@@ -51,7 +52,8 @@ export default {
     evalColumns: EVAL_COLUMNS,
   }),
   computed: {
-    routeKey() { return this.repo + "\0" + this.revision; },
+    routeKey() { return this.repo + "\0" + this.revision + "\0" + this.subjectCommit; },
+    snapshotRef() { return this.subjectCommit || this.revision; },
   },
   watch: {
     routeKey() { this.onRouteChange(); },
@@ -69,7 +71,7 @@ export default {
       this.jobReportErr = "";
       try {
         const data = await api("/datasets/quality?repo=" + encodeURIComponent(this.repo) +
-          "&ref=" + encodeURIComponent(this.revision));
+          "&ref=" + encodeURIComponent(this.snapshotRef));
         if (s !== this.seq) return;
         this.quality = data;
         this.qualityErr = "";
@@ -102,6 +104,8 @@ export default {
         <template v-if="quality">
           <EvaCard dense>
             <div class="keyvals">
+              <span class="k">requested</span><span>{{ repo }}@{{ revision }}</span>
+              <span class="k">resolved commit</span><span class="ds-mono">{{ subjectCommit || revision }}</span>
               <span class="k">outcome</span><span><EvaStatus :state="qualityTone(quality.outcome)" :label="quality.outcome" /></span>
               <span class="k">complete</span><span>{{ quality.complete }}<span v-if="quality.truncated"> · truncated</span></span>
               <span class="k">producer jobs</span><span>{{ (quality.producerJobs || []).length }}<span v-if="quality.jobsTruncated"> (truncated)</span></span>

@@ -12,6 +12,7 @@ export default {
   props: {
     repo: { type: String, required: true },
     revision: { type: String, required: true },
+    subjectCommit: { type: String, default: "" },
   },
   data: () => ({
     seq: 0,
@@ -19,7 +20,11 @@ export default {
     journeyErr: "",
   }),
   computed: {
-    routeKey() { return this.repo + "\0" + this.revision; },
+    routeKey() { return this.repo + "\0" + this.revision + "\0" + this.subjectCommit; },
+    journeySubjectCommit() {
+      const subj = this.journey && this.journey.subject ? this.journey.subject : null;
+      return (subj && (subj.commit || subj.ref)) || this.subjectCommit || this.revision;
+    },
   },
   watch: {
     routeKey() { this.onRouteChange(); },
@@ -27,7 +32,7 @@ export default {
   mounted() { this.onRouteChange(); },
   beforeUnmount() { this.seq++; },
   methods: {
-    investigationHref() { return investigateHref(this.repo, this.revision); },
+    investigationHref() { return investigateHref(this.repo, this.journeySubjectCommit); },
     async onRouteChange() {
       const s = ++this.seq;
       try {

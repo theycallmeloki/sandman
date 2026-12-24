@@ -53,13 +53,14 @@ page APIs below add bounded, composable views over the same durable evidence.
   `status` with precedence `blocked` → `unknown` → `not_applicable` →
   `attention` → `ok`, `counts`, `reasons[]` (`code`, `blocking`,
   `message`), `gaps[]`, `evidence[]` (`kind`, `id`, `target`), `links[]`
-  (`rel`, `label`, `href`), and `truncated`. The top-level document carries
+  (`rel`, `label`, `href`, optional `mode` and `commit`), and `truncated`.
+  The top-level document carries
   `schemaVersion: 1` (`client.DatasetJourneySchemaVersion`), `requested`
   display metadata (`repo`, `ref`, optional `base`/`destination` exactly as
   requested), resolved `subject`, optional `base`/`destination`, `observed`
-  mutable branch-head observations, `focus`, all nine `stages`, normalized
-  `gaps[]`, `truncated`, and `complete` (true only when there are no gaps and
-  no truncation across stages). The entrypoint resolves the requested subject
+  mutable branch-head observations, `navigation` identity, `focus`, all nine
+  `stages`, normalized `gaps[]`, `truncated`, and `complete` (true only when
+  there are no gaps and no truncation across stages). The entrypoint resolves the requested subject
   and comparison base exactly once and pins those immutable commit records;
   every stage (dataset overview/files, producer/inputs, pipeline, comparison,
   quality, promotion, recovery) derives from the same resolved snapshot and
@@ -78,10 +79,35 @@ page APIs below add bounded, composable views over the same durable evidence.
   `branch_moved` reason for console compatibility. Missing or unreadable
   required evidence stays `unknown` with an explicit gap (never fabricated
   `ok`); manual/unmanaged commits expose `not_applicable` for job/quality/
-  recovery as applicable. Evidence targets are existing read-only API paths
-  with deterministic query encoding; console links are dataset/job/pipeline
-  hash routes and retain the requested ref as display metadata. Repeated
-  requests over unchanged state are byte-identical.
+  recovery as applicable.
+- **Immutable navigation identity.** The journey separates snapshot navigation
+  from live-branch navigation. `navigation` carries `requestedRepo`,
+  `requestedRef`, optional `requestedBase`/`requestedDestination`,
+  `subjectRef`, `subjectCommit`, `currentBranch`, `currentHead`,
+  `currentHeadAvailable`, `comparisonBaseRef`, `comparisonBaseCommit`,
+  `promotionDestination`, `promotionDestinationCommit`,
+  `promotionDestinationHead`, and `promotionDestinationHeadAvailable`. Snapshot
+  actions use immutable commits: revision-specific console links (`browse`,
+  `preview`, `history`, `compare`, `lineage`, `quality`, `promote`, `rollback`)
+  have `mode: "snapshot"`, `commit: <resolved subject commit>`, an href pinned
+  to that commit (`#/datasets/<repo>/<commit>/<tab>`), labels that name the
+  commit, and comparison links/evidence pin `base=<resolved base commit>`
+  rather than the requested mutable base ref. Revision-specific evidence URLs
+  (`/datasets/overview`, `/files`, `/history`, `/compare`, `/lineage`,
+  `/quality`) likewise carry `ref=<resolved subject commit>` and, where a
+  comparison base applies, `base=<resolved base commit>`; promotion plan
+  source is the immutable subject commit while the destination branch head is
+  an explicitly observed live value. Live actions use mutable refs only when
+  explicitly labelled: `latest-browse` and `branch-history` links carry
+  `mode: "live"` and labels such as `Browse latest branch head (live
+  <repo>@<branch>)`; the promotion stage emits a `destination-live` link
+  labelled `Observe destination head (live <repo>@<branch>)`. The Console
+  renders snapshot links and live links with distinct `snapshot`/`live` mode
+  labels, prefers the resolved subject commit for snapshot actions in
+  `Investigation.js` and the Dataset shell/components, and exposes explicit
+  live-branch links for latest-head/history navigation. The CLI
+  `sandman investigate` prints the `navigation` identity line and `mode=` on
+  every link. Repeated requests over unchanged state are byte-identical.
   Validation errors return `400`, unknown repositories/revisions `404`, and
   the route inherits the daemon's configured authentication middleware
   (`401 unauthorized` / `403 forbidden`). The CLI exposes the same document as
@@ -795,7 +821,7 @@ patterns (`web/app.js`):
 | `/datasets/file` | `maxBytes` 262144/1048576; `maxRows` 200/1000 | 400 invalid path/limits; 404 path; `previewAvailable:false` reason; `truncated`/`truncation`. |
 | `/datasets/changed-files` | `limit` 200/1000; offset; base same-repo | 400 invalid base/limits; 404 missing; `hasBase`, `baseSource`, pagination, summary full. |
 | `/datasets/compare` | `jobsLimit` 100/1000; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional same-repo `base`/`destination` | 400 invalid ref/base/bounds/assumptions; 404 missing repo/revision or unresolvable destination; deterministic document with explicit statuses, gaps, truncation, and evidence targets. |
-| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision/base; fixed nine stages with closed statuses, reasons, gaps, evidence, links; subject/base resolved once with separate `requested` and `observed` head metadata; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
+| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision/base; fixed nine stages with closed statuses, reasons, gaps, evidence, links; subject/base resolved once with separate `requested`, `navigation` identity, and `observed` head metadata; snapshot links/evidence pinned to resolved subject/base commits (`mode: "snapshot"`, `commit`, pinned `ref`/`base`) while explicitly labelled `mode: "live"` links follow mutable branch refs (`latest-browse`, `branch-history`, `destination-live`); promotion source pinned to subject commit with live destination observation; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
 | `/datasets/quality` | `jobsLimit` 50/200; `evaluationsLimit` 20/100 | 404 missing repo/ref; unavailable/missing/truncated gaps; never pass on missing required evidence. |
 | `/datasets/consumers` | `jobsLimit` 100/1000 | 404 missing; warnings sorted; jobs bounded with count/truncated. |
 | `/datasets/history` | `limit` 50/200; cap 10000 ancestors | 404 missing; `truncated`/`gaps`; `total` may be explicit null when not counted within bounds. |

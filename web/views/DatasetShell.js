@@ -12,6 +12,7 @@ export default {
   props: {
     repo: { type: String, required: true },
     revision: { type: String, required: true },
+    subjectCommit: { type: String, default: "" },
     tab: { type: String, default: "browse" },
     overview: { type: Object, default: null },
     overviewErr: { type: String, default: "" },
@@ -25,6 +26,12 @@ export default {
     copyTimer: null,
   }),
   computed: {
+    snapshotRef() { return this.subjectCommit || this.revision; },
+    currentBranch() {
+      const ov = this.overview;
+      if (!ov || !ov.revision) return "";
+      return ov.revision.branch || (ov.revision.kind === "branch" ? ov.revision.ref : "") || "";
+    },
     tabItems() {
       const ov = this.overview;
       return this.tabs.map((t) => {
@@ -57,10 +64,17 @@ export default {
     },
     goTab(tab) {
       if (tab === this.tab) return;
+      // Preserve the routed revision path on in-page tab switches so focus
+      // and route identity stay stable; tab data queries still use the
+      // resolved subject commit.
       window.location.hash = datasetHref(this.repo, this.revision, tab);
     },
     hrefFor(repo, ref, tab) { return datasetHref(repo, ref, tab || this.tab); },
-    investigationHref() { return investigateHref(this.repo, this.revision); },
+    investigationHref() { return investigateHref(this.repo, this.snapshotRef); },
+    liveBranchHref() {
+      if (!this.currentBranch) return "";
+      return datasetHref(this.repo, this.currentBranch, this.tab);
+    },
     copyText(text, key) {
       const mark = () => {
         this.copied = key || text;
@@ -92,7 +106,7 @@ export default {
         <a class="pill link" :href="investigationHref()">investigate journey</a>
         <template v-if="overview">
           <a v-if="overview.commit.parentId" class="pill link" :href="hrefFor(overview.revision.repo, overview.commit.parentId, tab)">prev revision</a>
-          <a v-if="overview.revision.kind !== 'branch' && overview.revision.branch" class="pill link" :href="hrefFor(overview.revision.repo, overview.revision.branch, tab)">branch head</a>
+          <a v-if="liveBranchHref()" class="pill link" :href="liveBranchHref()">latest branch head (live)</a>
         </template>
       </form>
 

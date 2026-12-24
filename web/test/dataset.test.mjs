@@ -22,6 +22,13 @@ import {
   journeyObservedHeads,
   journeyHeadWarnings,
   journeySnapshotSummary,
+  journeyNavigation,
+  journeyLinkMode,
+  journeyLinkIsLive,
+  journeySnapshotDatasetHref,
+  journeyLiveDatasetHref,
+  JOURNEY_LINK_MODE_SNAPSHOT,
+  JOURNEY_LINK_MODE_LIVE,
   sortedCountEntries,
   DATASET_TABS,
 } from "../dataset.js";
@@ -260,4 +267,54 @@ test("dashboard POST helper is restricted to promotion endpoints and surfaces re
     assert.equal(err.code, "unauthorized");
     return true;
   });
+});
+
+
+test("journey navigation identity separates snapshot commits from live branch heads", () => {
+  const journey = {
+    requested: { repo: "data", ref: "release", base: "v1", destination: "data@prod" },
+    subject: { repo: "data", ref: "release", kind: "branch", commit: "2222222222222222", branch: "release" },
+    base: { repo: "data", ref: "v1", kind: "tag", commit: "1111111111111111" },
+    destination: { repo: "data", ref: "data@prod", commit: "4444444444444444" },
+    observed: {
+      subjectHead: { repo: "data", branch: "release", commit: "3333333333333333", snapshotCommit: "2222222222222222", available: true, moved: true },
+      destinationHead: { repo: "data", branch: "prod", commit: "5555555555555555", snapshotCommit: "4444444444444444", available: true, moved: true },
+    },
+    navigation: {
+      requestedRepo: "data", requestedRef: "release", subjectCommit: "2222222222222222",
+      currentBranch: "release", currentHead: "3333333333333333", currentHeadAvailable: true,
+      comparisonBaseRef: "v1", comparisonBaseCommit: "1111111111111111",
+      promotionDestination: "data@prod", promotionDestinationCommit: "4444444444444444",
+      promotionDestinationHead: "5555555555555555", promotionDestinationHeadAvailable: true,
+    },
+  };
+  const nav = journeyNavigation(journey);
+  assert.equal(nav.snapshotMode, JOURNEY_LINK_MODE_SNAPSHOT);
+  assert.equal(nav.liveMode, JOURNEY_LINK_MODE_LIVE);
+  assert.equal(nav.requestedRef, "release");
+  assert.equal(nav.subjectCommit, "2222222222222222");
+  assert.equal(nav.source, "data@2222222222222222");
+  assert.equal(nav.currentHead, "3333333333333333");
+  assert.equal(nav.currentHeadAvailable, true);
+  assert.equal(nav.comparisonBaseRef, "v1");
+  assert.equal(nav.comparisonBaseCommit, "1111111111111111");
+  assert.equal(nav.promotionDestination, "data@prod");
+  assert.equal(nav.promotionDestinationCommit, "4444444444444444");
+  assert.equal(nav.promotionDestinationHead, "5555555555555555");
+  assert.equal(journeySnapshotDatasetHref(journey, "browse"), "#/datasets/data/2222222222222222/browse");
+  assert.equal(journeySnapshotDatasetHref(journey, "compare", { base: "1111111111111111" }), "#/datasets/data/2222222222222222/compare?base=1111111111111111");
+  assert.equal(journeyLiveDatasetHref(journey, "browse"), "#/datasets/data/release/browse");
+  assert.equal(journeySnapshotDatasetHref(null, "browse"), "");
+  assert.equal(journeyLiveDatasetHref({ subject: { repo: "data", ref: "1111111111111111", kind: "commit", commit: "1111111111111111" } }, "browse"), "");
+  assert.equal(journeyNavigation(null), null);
+});
+
+test("journey link modes label snapshot links and explicit live links", () => {
+  assert.equal(JOURNEY_LINK_MODE_SNAPSHOT, "snapshot");
+  assert.equal(JOURNEY_LINK_MODE_LIVE, "live");
+  assert.equal(journeyLinkMode({ rel: "browse", mode: "snapshot", commit: "abc" }), "snapshot");
+  assert.equal(journeyLinkMode({ rel: "latest-browse", mode: "live" }), "live");
+  assert.equal(journeyLinkMode({ rel: "browse" }), "snapshot");
+  assert.equal(journeyLinkIsLive({ rel: "latest-browse", mode: "live" }), true);
+  assert.equal(journeyLinkIsLive({ rel: "browse", mode: "snapshot" }), false);
 });

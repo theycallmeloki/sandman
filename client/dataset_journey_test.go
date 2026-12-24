@@ -41,12 +41,25 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 					Available: true, Moved: true, ChangedDuringRequest: true,
 				},
 			},
+			Navigation: &DatasetJourneyNavigation{
+				RequestedRepo: "data", RequestedRef: "master", RequestedBase: "1111111111111111", RequestedDestination: "data@master",
+				SubjectRef: "master", SubjectCommit: "2222222222222222", CurrentBranch: "master",
+				CurrentHead: "3333333333333333", CurrentHeadAvailable: true,
+				ComparisonBaseRef: "master", ComparisonBaseCommit: "1111111111111111",
+				PromotionDestination: "data@master", PromotionDestinationCommit: "2222222222222222",
+				PromotionDestinationHead: "3333333333333333", PromotionDestinationHeadAvailable: true,
+			},
 			Focus: DatasetJourneyFocus{Stage: "dataset"},
 			Stages: []DatasetJourneyStage{{
 				Key: "dataset", Order: 1, Label: "Dataset", Status: DatasetJourneyStatusOK,
 				Summary: "ok", Counts: map[string]int64{"files": 1},
 				Reasons: []DatasetJourneyReason{{Code: "branch_moved", Blocking: false, Message: "moved"}},
-				Gaps:    []DatasetGap{}, Links: []DatasetJourneyLink{}, Evidence: []DatasetJourneyEvidence{},
+				Gaps:    []DatasetGap{},
+				Links: []DatasetJourneyLink{
+					{Rel: "browse", Label: "Browse files (commit 2222222222222222)", Href: "#/datasets/data/2222222222222222/browse", Mode: DatasetJourneyLinkModeSnapshot, Commit: "2222222222222222"},
+					{Rel: "latest-browse", Label: "Browse latest branch head (live data@master)", Href: "#/datasets/data/master/browse", Mode: DatasetJourneyLinkModeLive},
+				},
+				Evidence: []DatasetJourneyEvidence{},
 			}},
 			Gaps: []DatasetGap{}, Truncated: false, Complete: true,
 		})
@@ -90,6 +103,23 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 	}
 	if doc.Subject.Commit != "2222222222222222" {
 		t.Fatalf("immutable subject changed: %+v", doc.Subject)
+	}
+	if doc.Navigation == nil || doc.Navigation.SubjectCommit != "2222222222222222" ||
+		doc.Navigation.RequestedRef != "master" || doc.Navigation.CurrentHead != "3333333333333333" ||
+		doc.Navigation.ComparisonBaseCommit != "1111111111111111" ||
+		doc.Navigation.PromotionDestination != "data@master" ||
+		doc.Navigation.PromotionDestinationHead != "3333333333333333" {
+		t.Fatalf("navigation identity decode = %+v", doc.Navigation)
+	}
+	if len(doc.Stages[0].Links) != 2 ||
+		doc.Stages[0].Links[0].Mode != DatasetJourneyLinkModeSnapshot ||
+		doc.Stages[0].Links[0].Commit != "2222222222222222" ||
+		doc.Stages[0].Links[1].Mode != DatasetJourneyLinkModeLive ||
+		doc.Stages[0].Links[1].Commit != "" {
+		t.Fatalf("link mode/commit decode = %+v", doc.Stages[0].Links)
+	}
+	if DatasetJourneyLinkModeSnapshot != "snapshot" || DatasetJourneyLinkModeLive != "live" {
+		t.Fatal("navigation link mode vocabulary changed")
 	}
 	if _, err := c.DatasetJourney(DatasetJourneyQuery{Repo: "data", Ref: "missing"}); err == nil {
 		t.Fatal("missing revision should error")

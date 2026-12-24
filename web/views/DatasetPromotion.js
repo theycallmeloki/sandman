@@ -170,6 +170,7 @@ export default {
   props: {
     repo: { type: String, required: true },
     revision: { type: String, required: true },
+    subjectCommit: { type: String, default: "" },
     tab: { type: String, default: "promote" },
     overview: { type: Object, default: null },
   },
@@ -214,6 +215,12 @@ export default {
     rollbackCanWrite: true,
   }),
   computed: {
+    pinnedSource() {
+      const ov = this.overview;
+      const repo = ov && ov.revision ? ov.revision.repo : this.repo;
+      const commit = this.subjectCommit || (ov && ov.revision ? ov.revision.commit : "") || this.revision;
+      return repo + "@" + commit;
+    },
     promoteOverride() {
       if (!this.promoteOverrideOn) return null;
       return {
@@ -288,7 +295,7 @@ export default {
       }
       return {
         action: "promote",
-        source: this.overview.revision.repo + "@" + this.overview.revision.commit,
+        source: this.pinnedSource,
         destination: dest,
         validationPolicy: this.promotePolicy,
         allowEmpty: this.promoteAllowEmpty,
@@ -463,8 +470,8 @@ export default {
         <EvaSection title="Promote revision">
           <EvaCard dense>
             <div class="keyvals">
-              <span class="k">source</span><span>{{ overview.revision.repo }}@{{ overview.revision.ref }} · <span class="ds-mono">{{ overview.revision.commit }}</span></span>
-              <span class="k">destination</span><span>{{ overview.promotion.destination }}</span>
+              <span class="k">source (pinned)</span><span>{{ overview.revision.repo }}@{{ overview.revision.ref }} · <span class="ds-mono">{{ overview.revision.commit }}</span></span>
+              <span class="k">destination (live observation)</span><span>{{ overview.promotion.destination }}</span>
               <span class="k">current promotion</span><span>{{ overview.promotion.latestRecordId || "none" }}<span v-if="overview.promotion.activePromotionId"> · active {{ overview.promotion.activePromotionId }}</span></span>
             </div>
           </EvaCard>

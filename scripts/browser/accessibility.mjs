@@ -337,7 +337,8 @@ export async function exerciseKeyboardNavigationAndAccessibility(cdp, sessionId,
         `(() => {
           const focus = ${FOCUS_PROBE};
           const selected = document.querySelector('[role="tab"][aria-selected="true"]');
-          const ready = location.hash === ${JSON.stringify(compareHref)} && focus.euValue === "compare" &&
+          const ready = location.hash.startsWith(${JSON.stringify(`#/datasets/${encodeURIComponent(f.datasetRepo)}/`)}) &&
+            location.hash.endsWith("/compare") && focus.euValue === "compare" &&
             focus.selected === "true" && Boolean(selected) && selected.dataset.euValue === "compare";
           return { ready, hash: location.hash, focus };
         })()`,

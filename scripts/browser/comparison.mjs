@@ -9,7 +9,7 @@ import { assertViewAccessibility } from "./accessibility.mjs";
 export async function assertCompareTab(cdp, sessionId, deadline, fixture) {
   const f = BROWSER_FIXTURE;
   const a11y = [];
-  const datasetCompareHref = `#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(f.datasetRef)}/compare`;
+  const datasetCompareHref = `#/datasets/${encodeURIComponent(f.datasetRepo)}/${encodeURIComponent(fixture.datasetHead)}/compare`;
   await clickSelector(cdp, sessionId, '[role="tab"][data-eu-value="compare"]', "dataset Compare tab");
 
   const expectedSections = [

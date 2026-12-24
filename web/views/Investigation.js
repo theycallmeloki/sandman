@@ -7,6 +7,7 @@ import { api } from "../shared.js";
 import {
   datasetHref,
   investigateHref,
+  journeyNavigation,
   journeyObservedHeads,
   journeyQueryPath,
   journeySnapshotSummary,
@@ -47,6 +48,7 @@ export default {
     stages() { return this.journey && Array.isArray(this.journey.stages) ? this.journey.stages : []; },
     gaps() { return this.journey && Array.isArray(this.journey.gaps) ? this.journey.gaps : []; },
     snapshot() { return journeySnapshotSummary(this.journey); },
+    navigation() { return journeyNavigation(this.journey); },
     observedHeads() { return journeyObservedHeads(this.journey); },
     headWarnings() { return this.snapshot ? this.snapshot.warnings : []; },
     okCount() { return this.stageCount("ok"); },
@@ -152,7 +154,14 @@ export default {
     datasetBrowseHref() {
       const subj = this.journey && this.journey.subject ? this.journey.subject : null;
       if (!subj) return "#/investigate";
-      return datasetHref(subj.repo, subj.ref || subj.commit, "browse");
+      // Snapshot action: prefer the resolved immutable commit over the
+      // mutable requested branch ref.
+      return datasetHref(subj.repo, subj.commit || subj.ref, "browse");
+    },
+    liveBranchHref() {
+      const nav = this.navigation;
+      if (!nav || !nav.currentBranch || !nav.subjectRepo) return "";
+      return datasetHref(nav.subjectRepo, nav.requestedRef || nav.currentBranch, "browse");
     },
     cliCommand() {
       if (!this.hasSubject) return "";
@@ -173,7 +182,8 @@ export default {
 
       <EvaSection eyebrow="dataset investigation" title="Investigation">
         <template #actions>
-          <a v-if="journey" class="pill link" :href="datasetBrowseHref()">open dataset page</a>
+          <a v-if="journey" class="pill link" :href="datasetBrowseHref()">open dataset page (commit {{ shortCommit(journey.subject.commit) }})</a>
+          <a v-if="liveBranchHref()" class="pill link" :href="liveBranchHref()">latest branch head (live)</a>
         </template>
         <form class="ds-toolbar" aria-label="dataset investigation" @submit.prevent="submitInvestigation">
           <input class="ds-input" v-model="formRepo" placeholder="repo" aria-label="repository">
@@ -219,6 +229,10 @@ export default {
               <span class="k">requested</span><span v-if="snapshot">{{ snapshot.requested.repo }}@{{ snapshot.requested.ref }}<template v-if="snapshot.requested.base"> · base {{ snapshot.requested.base }}</template><template v-if="snapshot.requested.destination"> · dest {{ snapshot.requested.destination }}</template></span>
               <span class="k">subject</span><span>{{ journey.subject.repo }}@{{ journey.subject.ref }} <EvaStatus :state="journey.subject.kind === 'branch' ? 'success' : 'queued'" :label="journey.subject.kind" /></span>
               <span class="k">snapshot commit</span><span class="ds-mono">{{ journey.subject.commit }}</span>
+              <template v-if="navigation">
+                <span class="k">comparison base</span><span v-if="navigation.comparisonBaseCommit">{{ navigation.comparisonBaseRef }} <span class="ds-mono">{{ shortCommit(navigation.comparisonBaseCommit) }}</span></span><span v-else class="muted">none</span>
+                <span class="k">promotion destination</span><span v-if="navigation.promotionDestination">{{ navigation.promotionDestination }} <span class="ds-mono">{{ shortCommit(navigation.promotionDestinationCommit) }}</span><template v-if="navigation.promotionDestinationHeadAvailable"> <span class="muted">(current head <span class="ds-mono">{{ shortCommit(navigation.promotionDestinationHead) }}</span>)</span></template></span><span v-else class="muted">none</span>
+              </template>
               <span class="k">branch / tag</span><span>{{ journey.subject.branch || "—" }}<span v-if="journey.subject.tag"> · tag {{ journey.subject.tag }}</span></span>
               <span class="k">base</span><span v-if="journey.base">{{ journey.base.repo }}@{{ journey.base.ref }} <span class="ds-mono">{{ shortCommit(journey.base.commit) }}</span></span><span v-else class="muted">none</span>
               <span class="k">destination</span><span v-if="journey.destination">{{ destinationLabel(journey.destination) }} <span class="ds-mono">{{ shortCommit(journey.destination.commit) }}</span></span><span v-else class="muted">none</span>
