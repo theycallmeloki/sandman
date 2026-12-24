@@ -40,10 +40,12 @@ sandman validate sandman.yaml
 sandman dev
 ```
 
-`init` creates seven project files (including `sandman.yaml` and
-`data/orders.csv`), `validate` checks them offline, and `dev` starts an isolated
-loopback control plane and local `cpu` worker, publishes `raw@master:orders.csv`,
-applies the project, and runs `transform`. Expect the banner and job lines:
+`init` creates the seven project files (including `sandman.yaml` and
+`data/orders.csv`) plus the four optional monthly fixtures under
+`data/orders/`, `validate` checks them offline, and `dev` starts an isolated
+loopback control plane and local `cpu` worker, publishes the sample files
+(including `raw@master:orders.csv`), applies the project, and runs `transform`.
+Expect the banner and job lines:
 
 ```text
 project: python-etl-demo (/home/you/python-etl-demo)
@@ -183,6 +185,68 @@ Expected outcomes:
   does not rewrite history or apply the blocked plan; recover by fixing the
   quality expectation or input, rerunning, and reviewing a fresh plan.
 
+## Optional: partial reuse across monthly orders
+
+The template also ships optional monthly fixtures under `data/orders/`
+(`january.csv`, `february.csv`, `march.csv`, `april.csv`). The default
+`/*.csv` glob ignores them, so the walkthrough above is unchanged. To process
+them as four independent datums in a fresh project, point the input glob at
+`/orders/*.csv`:
+
+<!-- walkthrough: partial-reuse-setup -->
+```sh
+sandman init python-etl python-etl-partial
+cd python-etl-partial
+perl -pi -e 's#glob: "/\*\.csv"#glob: "/orders/*.csv"#' sandman.yaml
+sandman validate sandman.yaml
+```
+
+Start `sandman dev` in terminal 1. The first job runs four datums and writes
+`clean/orders/<month>.csv` plus `summary/orders/<month>.json` for each month;
+for example `summary/orders/january.json` reports `inputFiles: 1`,
+`rowsRead: 2`, `rowsWritten: 2`, and `totalAmount: 155.5`. In terminal 2,
+capture the first revision, edit only March, and inspect the next run:
+
+<!-- walkthrough: partial-reuse-before -->
+```sh
+ADDR=127.0.0.1:14242
+COMMIT1=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
+```
+
+<!-- walkthrough: partial-reuse-edit -->
+```sh
+perl -pi -e 's/4002,globex,30\.00,pending/4002,globex,35.00,pending/' data/orders/march.csv
+```
+
+Wait for the next `job ... transform success` line, then:
+
+<!-- walkthrough: partial-reuse-observe -->
+```sh
+JOB2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].id')
+COMMIT2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
+sandman get transform@master:summary/orders/march.json --addr "$ADDR"
+sandman explain job "$JOB2" --addr "$ADDR"
+sandman compare "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
+sandman diff "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
+sandman trace transform@master:clean/orders/march.csv --addr "$ADDR"
+```
+
+Expected outcomes:
+
+- `summary/orders/march.json` has `inputFiles: 1`, `rowsRead: 2`,
+  `rowsWritten: 2`, and `totalAmount: 245`; January, February, and April
+  summaries are unchanged.
+- `explain job` reports `counts: total=4 processed=1 recovered=0 failed=0
+  skipped=3 remaining=0` and `by reason:` includes
+  `cache_miss_input_changed=1`; January, February, and April are `skipped`
+  with `live_dedup_hit`, while March is `processed` with
+  `cache_miss_input_changed` and `provenance=observed`.
+- `compare` reports `changes: status=changed` with `modified=2` and
+  `unchanged=6`, and `inputs: status=changed`. `diff` lists only
+  `clean/orders/march.csv` and `summary/orders/march.json`.
+- `trace transform@master:clean/orders/march.csv` names datum and input
+  `orders/march.csv`, plus the job that produced the March outputs.
+
 ## Verify offline
 
 `make test-local-first-smoke` runs the documented `init` -> `validate` ->
@@ -192,6 +256,8 @@ covered by the acceptance tests wired into `scripts/acceptance/manifest.json`.
 
 ## Next steps
 
+- **Optional partial reuse:** [templates.md](../reference/templates.md#templates)
+  describes the monthly fixture layout and the per-datum output paths.
 - **All documentation:** [documentation-catalogue.md](../reference/documentation-catalogue.md)
   is the generated index of every active guide, reference, operation,
   architecture, connector, example, ADR, and contributor page.

@@ -55,7 +55,8 @@
       ],
       "checks": [
         "dev-once-rerun-and-clean",
-        "dev-watch-edit-rerun"
+        "dev-watch-edit-rerun",
+        "partial-reuse-monthly-orders"
       ]
     },
     {
@@ -362,6 +363,16 @@
         "./internal/cli"
       ],
       "run": "^TestDevWatchReloadSignalAndIsolation$",
+      "timeout": "5m"
+    },
+    {
+      "id": "partial-reuse-monthly-orders",
+      "kind": "go-test",
+      "description": "Editing only march.csv among four monthly python-etl datums reuses three, processes one, fails zero, and isolates March in comparison, diff, and trace.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^(TestPartialReuseFourMonthlyOrders|TestDocumentedPartialReuseFollowup)$",
       "timeout": "5m"
     },
     {

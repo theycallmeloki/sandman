@@ -203,6 +203,21 @@ downstream policies, evidence checks, and failure handling are documented in
 [rollback-runbook.md](../operations/rollback-runbook.md); schemas and error codes are in
 [promotion.md](../guides/promotion.md).
 
+## Optional: partial reuse across monthly orders
+
+The `python-etl` template also includes optional monthly fixtures under
+`data/orders/`. After the quickstart is complete, the
+[optional partial-reuse walkthrough](quickstart.md#optional-partial-reuse-across-monthly-orders)
+shows the multi-datum variant in a fresh project: change the `raw_files` glob
+from `/*.csv` to `/orders/*.csv`, edit only `data/orders/march.csv`, and rerun.
+The next job reports `counts: total=4 processed=1 failed=0 skipped=3` with
+three reused datums (`live_dedup_hit`) and one processed March datum
+(`cache_miss_input_changed`); `sandman diff` isolates March's
+`clean/orders/march.csv` and `summary/orders/march.json` while January,
+February, and April stay unchanged. The default single-file `orders.csv` first
+run and its `clean.csv` / `summary.json` outputs are unaffected. See
+[templates.md](../reference/templates.md) for the optional fixture layout.
+
 ## Related references
 
 - [quickstart.md](quickstart.md): local-first first commands, inspection,

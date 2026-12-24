@@ -29,7 +29,7 @@ func TestInitJSONReportIdempotentAndConflict(t *testing.T) {
 	if rep.Template != "python-etl" || rep.Project != "demo" || rep.TemplateVersion != 1 {
 		t.Fatalf("report header = %+v", rep)
 	}
-	if len(rep.Conflicts) != 0 || len(rep.Files) != 7 {
+	if len(rep.Conflicts) != 0 || len(rep.Files) != 11 {
 		t.Fatalf("report files/conflicts = %+v / %+v", rep.Files, rep.Conflicts)
 	}
 	if !strings.Contains(out, `"conflicts": []`) {

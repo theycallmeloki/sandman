@@ -2,7 +2,9 @@ package templates
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,6 +36,14 @@ func TestAllTemplatesValidatePlanAndManifest(t *testing.T) {
 		"image-processing":    "data/sample.ppm",
 		"repository-analysis": "data/repository.json",
 	}
+	extraSamples := map[string][]string{
+		"python-etl": {
+			"data/orders/april.csv",
+			"data/orders/february.csv",
+			"data/orders/january.csv",
+			"data/orders/march.csv",
+		},
+	}
 	for _, tmpl := range Names() {
 		t.Run(tmpl, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), tmpl)
@@ -58,16 +68,23 @@ func TestAllTemplatesValidatePlanAndManifest(t *testing.T) {
 			if !isSorted(paths) {
 				t.Fatalf("report files not sorted: %v", paths)
 			}
-			wantPaths := []string{".gitignore", ".sandman/contexts.yaml", ".sandman/template.json", ".sandman/workspace.yaml", "README.md", samples[tmpl], "sandman.yaml"}
+			wantPaths := []string{".gitignore", ".sandman/contexts.yaml", ".sandman/template.json", ".sandman/workspace.yaml", "README.md", samples[tmpl]}
+			wantPaths = append(wantPaths, extraSamples[tmpl]...)
+			wantPaths = append(wantPaths, "sandman.yaml")
 			if strings.Join(paths, ",") != strings.Join(wantPaths, ",") {
 				t.Fatalf("paths = %v, want %v", paths, wantPaths)
 			}
-			if len(report.SampleData) != 1 {
+			wantSamplePaths := []string{strings.TrimPrefix(samples[tmpl], "data/")}
+			for _, extra := range extraSamples[tmpl] {
+				wantSamplePaths = append(wantSamplePaths, strings.TrimPrefix(extra, "data/"))
+			}
+			if len(report.SampleData) != len(wantSamplePaths) {
 				t.Fatalf("sampleData = %+v", report.SampleData)
 			}
-			sampleRel := strings.TrimPrefix(samples[tmpl], "data/")
-			if report.SampleData[0].Repo != "raw" || report.SampleData[0].Branch != "master" || report.SampleData[0].Path != sampleRel {
-				t.Fatalf("sampleData = %+v, want raw@master:%s", report.SampleData, sampleRel)
+			for i, wantPath := range wantSamplePaths {
+				if report.SampleData[i].Repo != "raw" || report.SampleData[i].Branch != "master" || report.SampleData[i].Path != wantPath {
+					t.Fatalf("sampleData[%d] = %+v, want raw@master:%s", i, report.SampleData[i], wantPath)
+				}
 			}
 
 			// Manifest schema, checksums, and roles.
@@ -88,8 +105,8 @@ func TestAllTemplatesValidatePlanAndManifest(t *testing.T) {
 			if _, hasSelf := m.Files[".sandman/template.json"]; hasSelf {
 				t.Fatal("manifest must not checksum itself")
 			}
-			if len(m.Files) != 6 {
-				t.Fatalf("manifest files = %d, want 6", len(m.Files))
+			if want := 6 + len(extraSamples[tmpl]); len(m.Files) != want {
+				t.Fatalf("manifest files = %d, want %d", len(m.Files), want)
 			}
 			bindings, err := project.LoadWorkspaceBindingsFile(filepath.Join(dir, ".sandman", "workspace.yaml"))
 			if err != nil {
@@ -158,6 +175,138 @@ func TestAllTemplatesValidatePlanAndManifest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPythonETLMonthlyOrdersIndependentDatums runs the generated transform
+// once per monthly fixture, materialized the way the datum engine presents a
+// single glob match (in/<input>/orders/<month>.csv), and verifies each datum
+// writes its own clean and summary paths without merging. It also pins the
+// unchanged single-file first-run outputs.
+func TestPythonETLMonthlyOrdersIndependentDatums(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is required to execute the template transform")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is required to execute the template transform")
+	}
+	dir := filepath.Join(t.TempDir(), "python-etl")
+	if _, err := Init(InitOptions{Template: "python-etl", Directory: dir, Name: "python-etl-demo"}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	p, rep := project.ParseFile(filepath.Join(dir, "sandman.yaml"))
+	if !rep.Valid {
+		t.Fatalf("validate: %+v", rep.Diagnostics)
+	}
+	if len(p.Pipelines) != 1 || len(p.Pipelines[0].Cmd) < 3 || p.Pipelines[0].Cmd[0] != "sh" {
+		t.Fatalf("unexpected transform command: %+v", p.Pipelines)
+	}
+	runTransform := func(t *testing.T, inDir, outDir string) {
+		t.Helper()
+		cmd := exec.Command(p.Pipelines[0].Cmd[0], p.Pipelines[0].Cmd[1:]...)
+		cmd.Env = append(os.Environ(), "raw_files="+inDir, "OUT="+outDir)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("transform: %v\n%s", err, out)
+		}
+	}
+
+	months := []struct {
+		name     string
+		rowsRead int
+		rowsOut  int
+		total    float64
+		firstRow string
+	}{
+		{"january", 2, 2, 155.5, "2001,acme,110.00,paid\n"},
+		{"february", 3, 2, 98.0, "3001,initech,72.25,paid\n"},
+		{"march", 2, 2, 240.0, "4001,acme,210.00,paid\n"},
+		{"april", 1, 1, 95.4, "5001,initech,95.40,paid\n"},
+	}
+	for _, month := range months {
+		t.Run(month.name, func(t *testing.T) {
+			work := t.TempDir()
+			inDir := filepath.Join(work, "in", "raw_files")
+			rel := filepath.Join("orders", month.name+".csv")
+			data, err := os.ReadFile(filepath.Join(dir, "data", rel))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(inDir, rel)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(inDir, rel), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			outDir := filepath.Join(work, "out")
+			runTransform(t, inDir, outDir)
+
+			clean, err := os.ReadFile(filepath.Join(outDir, "clean", "orders", month.name+".csv"))
+			if err != nil {
+				t.Fatalf("read per-datum clean output: %v", err)
+			}
+			if !strings.HasPrefix(string(clean), "order_id,customer,amount,status\n") || strings.Count(string(clean), "order_id,customer") != 1 {
+				t.Fatalf("clean output header/scope unexpected:\n%s", clean)
+			}
+			if !strings.Contains(string(clean), month.firstRow) {
+				t.Fatalf("clean output missing first row %q:\n%s", month.firstRow, clean)
+			}
+			summaryBytes, err := os.ReadFile(filepath.Join(outDir, "summary", "orders", month.name+".json"))
+			if err != nil {
+				t.Fatalf("read per-datum summary: %v", err)
+			}
+			var summary struct {
+				InputFiles  int     `json:"inputFiles"`
+				RowsRead    int     `json:"rowsRead"`
+				RowsWritten int     `json:"rowsWritten"`
+				TotalAmount float64 `json:"totalAmount"`
+			}
+			if err := json.Unmarshal(summaryBytes, &summary); err != nil {
+				t.Fatalf("parse summary %q: %v", summaryBytes, err)
+			}
+			if summary.InputFiles != 1 || summary.RowsRead != month.rowsRead || summary.RowsWritten != month.rowsOut || summary.TotalAmount != month.total {
+				t.Fatalf("summary = %+v, want inputFiles=1 rowsRead=%d rowsWritten=%d total=%v", summary, month.rowsRead, month.rowsOut, month.total)
+			}
+			if _, err := os.Stat(filepath.Join(outDir, "clean.csv")); !os.IsNotExist(err) {
+				t.Fatalf("nested datum unexpectedly wrote legacy clean.csv: %v", err)
+			}
+		})
+	}
+
+	t.Run("legacy-single-file", func(t *testing.T) {
+		work := t.TempDir()
+		inDir := filepath.Join(work, "in", "raw_files")
+		if err := os.MkdirAll(inDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "data", "orders.csv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(inDir, "orders.csv"), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		outDir := filepath.Join(work, "out")
+		runTransform(t, inDir, outDir)
+		summaryBytes, err := os.ReadFile(filepath.Join(outDir, "summary.json"))
+		if err != nil {
+			t.Fatalf("read legacy summary: %v", err)
+		}
+		var summary struct {
+			InputFiles  int     `json:"inputFiles"`
+			RowsRead    int     `json:"rowsRead"`
+			RowsWritten int     `json:"rowsWritten"`
+			TotalAmount float64 `json:"totalAmount"`
+		}
+		if err := json.Unmarshal(summaryBytes, &summary); err != nil {
+			t.Fatalf("parse legacy summary: %v", err)
+		}
+		if summary.InputFiles != 1 || summary.RowsRead != 5 || summary.RowsWritten != 4 || summary.TotalAmount != 272.5 {
+			t.Fatalf("legacy summary = %+v, want inputFiles=1 rowsRead=5 rowsWritten=4 total=272.5", summary)
+		}
+		if _, err := os.Stat(filepath.Join(outDir, "clean.csv")); err != nil {
+			t.Fatalf("legacy clean.csv missing: %v", err)
+		}
+	})
 }
 
 func isSorted(xs []string) bool {

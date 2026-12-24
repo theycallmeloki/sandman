@@ -1,0 +1,4 @@
+order_id,customer,amount,status
+3001,initech,72.25,paid
+3002,umbrella,150.00,cancelled
+3003,hooli,25.75,paid
