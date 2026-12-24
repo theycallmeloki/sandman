@@ -269,3 +269,102 @@ test("incremental unknown history and provenance render without overclaiming", (
   assert.deepEqual(model.gaps.map((g) => g.code), ["history_scan_truncated"]);
   assert.deepEqual(model.counts.byReason, [{ code: "insufficient_history", count: 1 }]);
 });
+
+test("incremental model separates observed decision from inferred related history and exposes scan status", () => {
+  const model = incrementalModel({
+    incremental: {
+      schemaVersion: 1,
+      available: true,
+      historyScanUsed: true,
+      historyScanNotNeeded: false,
+      historyScanRecordsRead: 2,
+      counts: { total: 3, processed: 3, byReason: [{ code: "cache_miss_input_changed", count: 3 }] },
+      datums: [
+        {
+          datumId: "a.txt",
+          outcome: "processed",
+          reasonCode: "new_datum",
+          source: "cache",
+          provenance: "observed",
+          previousJobId: "",
+          previousOutcome: "",
+          previousOutputCommit: "",
+          mismatchFields: [],
+          evidence: [],
+          observedDecision: {
+            recorded: true,
+            reason: "new_datum",
+            source: "cache",
+            priorJobId: "",
+            previousOutcome: "",
+            previousOutputCommit: "",
+            mismatchFields: [],
+          },
+        },
+        {
+          datumId: "b.txt",
+          outcome: "processed",
+          reasonCode: "cache_miss_input_changed",
+          source: "cache",
+          provenance: "observed",
+          previousJobId: "",
+          previousOutcome: "success",
+          previousOutputCommit: "out-old",
+          mismatchFields: [],
+          evidence: [],
+          observedDecision: {
+            recorded: true,
+            reason: "cache_miss_input_changed",
+            source: "cache",
+            previousOutcome: "success",
+            previousOutputCommit: "out-old",
+            mismatchFields: [],
+          },
+          relatedHistory: {
+            provenance: "observed",
+            jobId: "job-old",
+            outcome: "success",
+            outputCommit: "out-old",
+          },
+        },
+        {
+          datumId: "c.txt",
+          outcome: "processed",
+          reasonCode: "cache_miss_input_changed",
+          source: "cache",
+          provenance: "inferred",
+          previousJobId: "job-old",
+          previousOutcome: "success",
+          previousOutputCommit: "out-old",
+          mismatchFields: [],
+          evidence: [],
+          relatedHistory: { provenance: "inferred", jobId: "job-old", outcome: "success", outputCommit: "out-old" },
+        },
+      ],
+      gaps: [],
+      complete: false,
+    },
+  });
+  assert.equal(model.historyScanUsed, true);
+  assert.equal(model.historyScanNotNeeded, false);
+  assert.equal(model.historyScanRecordsRead, 2);
+  assert.equal(model.datums[0].observedDecision.recorded, true);
+  assert.equal(model.datums[0].observedDecision.reason, "new_datum");
+  assert.equal(model.datums[0].relatedHistory, null);
+  assert.equal(model.datums[1].relatedHistory.provenance, "inferred");
+  assert.equal(model.datums[1].relatedHistory.jobId, "job-old");
+  assert.equal(model.datums[1].previousJobId, "");
+  assert.equal(model.datums[2].observedDecision, null);
+  assert.equal(model.datums[2].relatedHistory.provenance, "inferred");
+
+  const jobSrc = readFileSync(path.join(ROOT, "web/views/Job.js"), "utf8");
+  assert.match(jobSrc, /historyScanNotNeeded/);
+  assert.match(jobSrc, /historyScanRecordsRead/);
+  assert.match(jobSrc, /relatedHistory=inferred/);
+  assert.match(jobSrc, /decision=/);
+  const datumSrc = readFileSync(path.join(ROOT, "web/views/Datum.js"), "utf8");
+  assert.match(datumSrc, /observed decision/);
+  assert.match(datumSrc, /related history/);
+  assert.match(datumSrc, /observedDecision/);
+  assert.match(datumSrc, /relatedHistory/);
+});

@@ -271,3 +271,47 @@ func TestIncrementalCLIUnknownHistoryAndProvenance(t *testing.T) {
 		t.Fatalf("datum inspect incremental missing provenance: %q", got)
 	}
 }
+
+func TestIncrementalCLIRendersObservedDecisionAndInferredHistorySeparately(t *testing.T) {
+	block := incrementalCLIBlock()
+	block.Datums = block.Datums[:3]
+	block.Gaps = nil
+	block.DatumsTruncated = false
+	block.Complete = true
+	block.HistoryScanUsed = true
+	block.HistoryScanNotNeeded = false
+	block.HistoryScanRecordsRead = 2
+	block.Datums[0].ObservedDecision = &client.IncrementalObservedDecision{
+		Recorded: true, Reason: client.IncrementalReasonNewDatum, Source: "cache",
+		MismatchFields: []string{},
+	}
+	block.Datums[1].ObservedDecision = &client.IncrementalObservedDecision{
+		Recorded: true, Reason: client.IncrementalReasonCacheMissInputChanged, Source: "cache",
+		PriorJobID: "job-prev", PreviousOutcome: "success", PreviousOutputCommit: "out-prev",
+		MismatchFields: []string{"transformHash"},
+	}
+	block.Datums[2].PreviousJobID = ""
+	block.Datums[2].Provenance = client.IncrementalProvenanceInferred
+	block.Datums[2].RelatedHistory = &client.IncrementalRelatedHistory{
+		Provenance: client.IncrementalProvenanceInferred, JobID: "job-prev",
+		Outcome: "success", OutputCommit: "out-prev",
+	}
+	var buf bytes.Buffer
+	printJobIncremental(&buf, block)
+	out := buf.String()
+	for _, want := range []string{
+		"history: scanTruncated=false scanUsed=true scanNotNeeded=false recordsRead=2",
+		"decision=observed(recorded=true reason=new_datum source=cache)",
+		"decision=observed(recorded=true reason=cache_miss_input_changed source=cache priorJob=job-prev previousOutcome=success previousOutputCommit=out-prev mismatch=transformHash)",
+		"decision=not_recorded relatedHistory=inferred(job=job-prev outcome=success outputCommit=out-prev)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("incremental CLI output missing %q:\n%s", want, out)
+		}
+	}
+	var datumBuf bytes.Buffer
+	printDatumIncremental(&datumBuf, &block.Datums[2])
+	if got := datumBuf.String(); !strings.Contains(got, "decision=not_recorded relatedHistory=inferred(job=job-prev") {
+		t.Fatalf("datum inspect output missing separated history label: %q", got)
+	}
+}

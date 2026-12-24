@@ -99,23 +99,52 @@ type IncrementalEvidence struct {
 	Target string `json:"target"`
 }
 
+// IncrementalObservedDecision is the recorded execution-time cache/reuse
+// decision stamped onto the datum result at plan time. It is additive and
+// present only when the durable datum result carries recorded decision
+// evidence; it never contains reconstructed history.
+type IncrementalObservedDecision struct {
+	Recorded             bool     `json:"recorded"`
+	Reason               string   `json:"reason"`
+	Source               string   `json:"source"`
+	PriorJobID           string   `json:"priorJobId,omitempty"`
+	PreviousOutcome      string   `json:"previousOutcome,omitempty"`
+	PreviousOutputCommit string   `json:"previousOutputCommit,omitempty"`
+	MismatchFields       []string `json:"mismatchFields"`
+}
+
+// IncrementalRelatedHistory is supplementary predecessor evidence
+// reconstructed from a bounded scan of durable earlier job records. It is
+// always inferred and is kept separate from the primary observed decision
+// fields so reconstructed history can never overwrite recorded evidence.
+type IncrementalRelatedHistory struct {
+	Provenance   string `json:"provenance"`
+	JobID        string `json:"jobId"`
+	Outcome      string `json:"outcome,omitempty"`
+	OutputCommit string `json:"outputCommit,omitempty"`
+}
+
 // IncrementalDatum explains one datum's primary reason code and evidence.
 // MismatchFields uses the fixed order pipelineVersion, specCommit,
-// transformHash, imageDigest, execConfigHash.
+// transformHash, imageDigest, execConfigHash. ObservedDecision carries the
+// recorded execution-time decision when present; RelatedHistory carries
+// supplementary inferred predecessor evidence separately.
 type IncrementalDatum struct {
-	DatumID                 string                `json:"datumId"`
-	Outcome                 string                `json:"outcome"`
-	ReasonCode              string                `json:"reasonCode"`
-	Source                  string                `json:"source"`
-	Provenance              string                `json:"provenance"`
-	InputHash               string                `json:"inputHash"`
-	PreviousJobID           string                `json:"previousJobId"`
-	PreviousOutcome         string                `json:"previousOutcome"`
-	PreviousOutputCommit    string                `json:"previousOutputCommit"`
-	CarriedFromJob          string                `json:"carriedFromJob"`
-	CarriedFromOutputCommit string                `json:"carriedFromOutputCommit"`
-	MismatchFields          []string              `json:"mismatchFields"`
-	Evidence                []IncrementalEvidence `json:"evidence"`
+	DatumID                 string                       `json:"datumId"`
+	Outcome                 string                       `json:"outcome"`
+	ReasonCode              string                       `json:"reasonCode"`
+	Source                  string                       `json:"source"`
+	Provenance              string                       `json:"provenance"`
+	InputHash               string                       `json:"inputHash"`
+	PreviousJobID           string                       `json:"previousJobId"`
+	PreviousOutcome         string                       `json:"previousOutcome"`
+	PreviousOutputCommit    string                       `json:"previousOutputCommit"`
+	CarriedFromJob          string                       `json:"carriedFromJob"`
+	CarriedFromOutputCommit string                       `json:"carriedFromOutputCommit"`
+	MismatchFields          []string                     `json:"mismatchFields"`
+	Evidence                []IncrementalEvidence        `json:"evidence"`
+	ObservedDecision        *IncrementalObservedDecision `json:"observedDecision,omitempty"`
+	RelatedHistory          *IncrementalRelatedHistory   `json:"relatedHistory,omitempty"`
 }
 
 // IncrementalTransferCache reports fleet/attempt worker input-cache
@@ -135,17 +164,23 @@ type IncrementalTransferCache struct {
 }
 
 // JobIncremental is the additive incremental explanation block embedded on
-// ExplainJob.
+// ExplainJob. HistoryScanNotNeeded reports that required cache decision
+// evidence was complete for every datum and the bounded job-history scan
+// was skipped; HistoryScanUsed reports that it was consulted and
+// HistoryScanRecordsRead counts the job records read.
 type JobIncremental struct {
-	SchemaVersion        int                          `json:"schemaVersion"`
-	Available            bool                         `json:"available"`
-	CachePolicy          IncrementalCachePolicy       `json:"cachePolicy"`
-	ExecutionIdentity    IncrementalExecutionIdentity `json:"executionIdentity"`
-	Counts               IncrementalCounts            `json:"counts"`
-	Datums               []IncrementalDatum           `json:"datums"`
-	DatumsTruncated      bool                         `json:"datumsTruncated"`
-	HistoryScanTruncated bool                         `json:"historyScanTruncated"`
-	TransferCache        IncrementalTransferCache     `json:"transferCache"`
-	Gaps                 []DatasetGap                 `json:"gaps"`
-	Complete             bool                         `json:"complete"`
+	SchemaVersion          int                          `json:"schemaVersion"`
+	Available              bool                         `json:"available"`
+	CachePolicy            IncrementalCachePolicy       `json:"cachePolicy"`
+	ExecutionIdentity      IncrementalExecutionIdentity `json:"executionIdentity"`
+	Counts                 IncrementalCounts            `json:"counts"`
+	Datums                 []IncrementalDatum           `json:"datums"`
+	DatumsTruncated        bool                         `json:"datumsTruncated"`
+	HistoryScanTruncated   bool                         `json:"historyScanTruncated"`
+	HistoryScanUsed        bool                         `json:"historyScanUsed"`
+	HistoryScanNotNeeded   bool                         `json:"historyScanNotNeeded"`
+	HistoryScanRecordsRead int                          `json:"historyScanRecordsRead"`
+	TransferCache          IncrementalTransferCache     `json:"transferCache"`
+	Gaps                   []DatasetGap                 `json:"gaps"`
+	Complete               bool                         `json:"complete"`
 }

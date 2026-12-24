@@ -883,7 +883,16 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 			out.PlanComparison = compareJobPlanToManifest(rec, m)
 		}
 	}
-	allJobs, scanTruncated := d.scanJobRecsBounded()
+	// Incremental explanation only scans bounded history when a dispatched
+	// datum lacks complete recorded decision evidence; queued blockers
+	// separately need the bounded job scan for slot ownership.
+	var allJobs []jobRec
+	var scanTruncated bool
+	if d.incrementalRecNeedsHistory(rec) {
+		allJobs, scanTruncated = d.incrementalScanRecs()
+	} else if rec.State == stateQueued {
+		allJobs, _ = d.scanJobRecsBounded()
+	}
 	out.Incremental = d.buildJobIncrementalWithJobs(rec, pl, allJobs, scanTruncated)
 	snaps := d.snapshotHosts()
 	bindings, deps, blockers := d.explainJobBlockers(rec, pl, allJobs, snaps)

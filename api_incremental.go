@@ -106,6 +106,104 @@ type incrementalHistory struct {
 	scanTruncated  bool
 	ambiguous      bool
 	currentUntimed bool
+	recordsRead    int
+}
+
+// incrementalScanRecs is the single bounded job-history scan entry point
+// used by incremental explanation reconstruction. It is only called when
+// required recorded decision evidence is missing or incomplete.
+func (d *daemon) incrementalScanRecs() ([]jobRec, bool) {
+	if d == nil {
+		return nil, false
+	}
+	recs, truncated := d.scanJobRecsBounded()
+	if d.incrementalScanProbe != nil {
+		d.incrementalScanProbe(len(recs), truncated)
+	}
+	return recs, truncated
+}
+
+// incrementalDecisionComplete reports whether a recorded execution-time
+// cache decision carries every field required to explain its datum without
+// consulting job history. new_datum records an intentionally absent
+// predecessor and is complete without a prior job identity; reasons that
+// depend on a predecessor require the recorded prior job identity.
+func incrementalDecisionComplete(dec *datumCacheDecision) bool {
+	if dec == nil || dec.Reason == "" || dec.Source == "" {
+		return false
+	}
+	switch dec.Reason {
+	case client.IncrementalReasonCarriedReplayResult,
+		client.IncrementalReasonLiveDedupHit,
+		client.IncrementalReasonHistoricalDedupHit,
+		client.IncrementalReasonCacheMissInputChanged,
+		client.IncrementalReasonCacheMissPrevFailure,
+		client.IncrementalReasonCacheMissIdentityUnavail,
+		client.IncrementalReasonCacheMissIdentityMismatch,
+		client.IncrementalReasonCacheEntryUnavailable:
+		return dec.PriorJobID != ""
+	}
+	return true
+}
+
+func incrementalDatumIDs(rec *jobRec) []string {
+	idSet := map[string]bool{}
+	for _, id := range rec.DatumIDs {
+		if id != "" {
+			idSet[id] = true
+		}
+	}
+	for id := range rec.DatumStates {
+		if id != "" {
+			idSet[id] = true
+		}
+	}
+	for id := range rec.DatumResults {
+		if id != "" {
+			idSet[id] = true
+		}
+	}
+	ids := make([]string, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func incrementalTerminalLegacyRecord(rec *jobRec, terminal bool) bool {
+	return len(rec.DatumStates) == 0 && len(rec.DatumResults) == 0 && terminal &&
+		(rec.Processed+rec.Recovered+rec.Failed+rec.Skipped) > 0
+}
+
+// incrementalNeedsHistory reports whether at least one dispatched datum
+// lacks complete recorded cache decision evidence and therefore requires
+// bounded history reconstruction. Fully recorded jobs skip the scan.
+func incrementalNeedsHistory(rec *jobRec, dedup map[string]datumState, terminal bool) bool {
+	if rec == nil || incrementalTerminalLegacyRecord(rec, terminal) {
+		return false
+	}
+	for _, id := range incrementalDatumIDs(rec) {
+		st := dedup[id]
+		rawOutcome := rec.DatumStates[id]
+		if rawOutcome == "" {
+			rawOutcome = st.Outcome
+		}
+		if incrementalNormalizedOutcome(rawOutcome, terminal) == client.IncrementalOutcomeRemaining {
+			continue
+		}
+		if !incrementalDecisionComplete(st.CacheDecision) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *daemon) incrementalRecNeedsHistory(rec *jobRec) bool {
+	if rec == nil {
+		return false
+	}
+	return incrementalNeedsHistory(rec, d.explainJobDatumDedup(rec), terminalJobState(rec.State))
 }
 
 // incrementalCacheNamespace returns the cache namespace a job's execution
@@ -157,8 +255,8 @@ func (d *daemon) incrementalPriorIndex(rec *jobRec, jobs []jobRec, scanTruncated
 	if rec == nil {
 		return hist
 	}
-	if jobs == nil && d != nil {
-		if scanned, trunc := d.scanJobRecsBounded(); scanned != nil || trunc {
+	if jobs == nil {
+		if scanned, trunc := d.incrementalScanRecs(); scanned != nil || trunc {
 			jobs = scanned
 			if trunc {
 				hist.scanTruncated = true
@@ -211,6 +309,7 @@ func (d *daemon) incrementalPriorIndex(rec *jobRec, jobs []jobRec, scanTruncated
 		}
 		candidates = append(candidates, candidate{j: j, end: end, started: started})
 	}
+	hist.recordsRead = len(candidates)
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if !candidates[i].end.Equal(candidates[j].end) {
 			return candidates[i].end.Before(candidates[j].end)
@@ -287,6 +386,30 @@ func incrementalGap(subject, message string) *client.DatasetGap {
 	return &client.DatasetGap{Code: "cache_reason_unavailable", Subject: subject, Message: message}
 }
 
+func incrementalRelatedHistory(p incrementalPriorEntry) *client.IncrementalRelatedHistory {
+	if p.jobID == "" && p.state.Outcome == "" && p.state.OutputCommit == "" && p.state.CarriedFromOutputCommit == "" {
+		return nil
+	}
+	return &client.IncrementalRelatedHistory{
+		Provenance:   client.IncrementalProvenanceInferred,
+		JobID:        p.jobID,
+		Outcome:      p.state.Outcome,
+		OutputCommit: firstNonEmpty(p.state.OutputCommit, p.state.CarriedFromOutputCommit),
+	}
+}
+
+func incrementalDecisionIncompleteGap(id, message string) *client.DatasetGap {
+	return &client.DatasetGap{Code: "cache_decision_incomplete", Subject: id, Message: message}
+}
+
+func incrementalDecisionReconstructedGap(id string) *client.DatasetGap {
+	return &client.DatasetGap{
+		Code:    "cache_decision_reconstructed",
+		Subject: id,
+		Message: "no recorded execution-time cache decision; reason and predecessor fields were reconstructed from durable job history (inferred)",
+	}
+}
+
 func (d *daemon) incrementalDatumReason(rec *jobRec, pl *pipelineRec, id, outcome string, st datumState, hist incrementalHistory, policy client.IncrementalCachePolicy, identity client.IncrementalExecutionIdentity) incrementalDatumResult {
 	ev := incrementalDatumEvidence(rec.ID, id)
 	res := incrementalDatumResult{datum: client.IncrementalDatum{
@@ -297,15 +420,6 @@ func (d *daemon) incrementalDatumReason(rec *jobRec, pl *pipelineRec, id, outcom
 		MismatchFields: []string{},
 		Evidence:       ev,
 	}}
-	if p, ok := hist.prior[id]; ok {
-		res.datum.PreviousJobID = p.jobID
-		res.datum.PreviousOutcome = p.state.Outcome
-		res.datum.PreviousOutputCommit = firstNonEmpty(p.state.OutputCommit, p.state.CarriedFromOutputCommit)
-		if p.jobID != "" {
-			res.datum.Evidence = append(res.datum.Evidence, incrementalJobEvidence(p.jobID))
-			incrementalSortEvidence(res.datum.Evidence)
-		}
-	}
 	res.datum.CarriedFromJob = st.CarriedFromJob
 	res.datum.CarriedFromOutputCommit = st.CarriedFromOutputCommit
 	setReason := func(code, source, provenance string) {
@@ -314,30 +428,42 @@ func (d *daemon) incrementalDatumReason(rec *jobRec, pl *pipelineRec, id, outcom
 		res.datum.Provenance = provenance
 	}
 
-	// 1. Not dispatched / no terminal outcome.
-	if outcome == client.IncrementalOutcomeRemaining {
-		setReason(client.IncrementalReasonNotDispatched, "job", client.IncrementalProvenanceObserved)
-		return res
-	}
-
-	// 0. Recorded execution-time evidence wins over any reconstruction.
+	// 0. Recorded execution-time evidence is processed first and wins over
+	// any predecessor derivation. Only recorded values populate the primary
+	// observed fields; an intentionally absent predecessor stays absent and
+	// reconstructed history is kept in RelatedHistory.
 	if dec := st.CacheDecision; dec != nil && dec.Reason != "" {
-		res.datum.ReasonCode = dec.Reason
-		res.datum.Source = dec.Source
-		res.datum.Provenance = client.IncrementalProvenanceObserved
-		if dec.PreviousOutcome != "" {
-			res.datum.PreviousOutcome = dec.PreviousOutcome
+		setReason(dec.Reason, dec.Source, client.IncrementalProvenanceObserved)
+		observed := &client.IncrementalObservedDecision{
+			Recorded:             true,
+			Reason:               dec.Reason,
+			Source:               dec.Source,
+			PriorJobID:           dec.PriorJobID,
+			PreviousOutcome:      dec.PreviousOutcome,
+			PreviousOutputCommit: dec.PreviousOutputCommit,
+			MismatchFields:       []string{},
 		}
-		if dec.PreviousOutputCommit != "" {
-			res.datum.PreviousOutputCommit = dec.PreviousOutputCommit
+		if len(dec.MismatchFields) > 0 {
+			observed.MismatchFields = append([]string{}, dec.MismatchFields...)
+			res.datum.MismatchFields = append([]string{}, dec.MismatchFields...)
 		}
+		res.datum.ObservedDecision = observed
+		res.datum.PreviousOutcome = dec.PreviousOutcome
+		res.datum.PreviousOutputCommit = dec.PreviousOutputCommit
 		if dec.PriorJobID != "" {
 			res.datum.PreviousJobID = dec.PriorJobID
 			res.datum.Evidence = append(res.datum.Evidence, incrementalJobEvidence(dec.PriorJobID))
 			incrementalSortEvidence(res.datum.Evidence)
 		}
-		if len(dec.MismatchFields) > 0 {
-			res.datum.MismatchFields = append([]string{}, dec.MismatchFields...)
+		if !incrementalDecisionComplete(dec) {
+			if p, ok := hist.prior[id]; ok {
+				res.datum.RelatedHistory = incrementalRelatedHistory(p)
+			}
+			msg := "recorded execution-time cache decision lacks required predecessor identity; supplementary related history is inferred from durable job history"
+			if res.datum.RelatedHistory == nil {
+				msg = "recorded execution-time cache decision lacks required predecessor identity and no eligible earlier durable predecessor was found"
+			}
+			res.gap = incrementalDecisionIncompleteGap(id, msg)
 		}
 		if dec.Reason == client.IncrementalReasonUnknown {
 			res.gap = incrementalGap(id, "recorded execution-time cache decision is unknown; no reason is inferred")
@@ -345,10 +471,21 @@ func (d *daemon) incrementalDatumReason(rec *jobRec, pl *pipelineRec, id, outcom
 		return res
 	}
 
+	// 1. Not dispatched / no terminal outcome.
+	if outcome == client.IncrementalOutcomeRemaining {
+		setReason(client.IncrementalReasonNotDispatched, "job", client.IncrementalProvenanceObserved)
+		return res
+	}
+
 	// 2. Skipped (reused) datums.
 	if outcome == client.IncrementalOutcomeSkipped || st.Outcome == stateSkipped {
 		if outcome == "" {
 			res.datum.Outcome = client.IncrementalOutcomeSkipped
+		}
+		if p, ok := hist.prior[id]; ok {
+			// Supplementary inferred history only; primary observed fields
+			// are never populated from reconstructed history.
+			res.datum.RelatedHistory = incrementalRelatedHistory(p)
 		}
 		switch {
 		case st.CarriedFromJob != "":
@@ -386,14 +523,23 @@ func (d *daemon) incrementalDatumReason(rec *jobRec, pl *pipelineRec, id, outcom
 	// 3. Executed datums (processed, recovered, failed).
 	if rec.ReplayMode == client.ReplayModeFailedOnly && rec.ReplayOf != "" && incrementalContains(rec.ReplayOnlyDatums, id) {
 		setReason(client.IncrementalReasonFailedOnlySelected, "replay", client.IncrementalProvenanceObserved)
+		if p, ok := hist.prior[id]; ok {
+			res.datum.RelatedHistory = incrementalRelatedHistory(p)
+		}
 		return res
 	}
 	if rec.ReplayOf != "" {
 		setReason(client.IncrementalReasonReplayForceExecute, "replay", client.IncrementalProvenanceObserved)
+		if p, ok := hist.prior[id]; ok {
+			res.datum.RelatedHistory = incrementalRelatedHistory(p)
+		}
 		return res
 	}
 	if policy.Mode == "live" && !incrementalJobHistorical(rec) && pl != nil && pl.Pipeline.Reprocess && (rec.Version == 0 || rec.Version == pl.Version) {
 		setReason(client.IncrementalReasonReprocessRequested, "pipeline", client.IncrementalProvenanceObserved)
+		if p, ok := hist.prior[id]; ok {
+			res.datum.RelatedHistory = incrementalRelatedHistory(p)
+		}
 		return res
 	}
 	p, hasPrior := hist.prior[id]
@@ -412,29 +558,41 @@ func (d *daemon) incrementalDatumReason(rec *jobRec, pl *pipelineRec, id, outcom
 		res.gap = incrementalGap(id, msg)
 		return res
 	}
+	res.datum.RelatedHistory = incrementalRelatedHistory(p)
+	inferredPrior := func(code, source string) {
+		setReason(code, source, client.IncrementalProvenanceInferred)
+		res.datum.PreviousJobID = p.jobID
+		res.datum.PreviousOutcome = p.state.Outcome
+		res.datum.PreviousOutputCommit = firstNonEmpty(p.state.OutputCommit, p.state.CarriedFromOutputCommit)
+		if p.jobID != "" {
+			res.datum.Evidence = append(res.datum.Evidence, incrementalJobEvidence(p.jobID))
+			incrementalSortEvidence(res.datum.Evidence)
+		}
+		res.gap = incrementalDecisionReconstructedGap(id)
+	}
 	if p.state.Hash != "" && st.Hash != "" && p.state.Hash != st.Hash {
-		setReason(client.IncrementalReasonCacheMissInputChanged, "cache", client.IncrementalProvenanceInferred)
+		inferredPrior(client.IncrementalReasonCacheMissInputChanged, "cache")
 		return res
 	}
 	if p.state.Outcome != "" && p.state.Outcome != stateSuccess {
-		setReason(client.IncrementalReasonCacheMissPrevFailure, "cache", client.IncrementalProvenanceInferred)
+		inferredPrior(client.IncrementalReasonCacheMissPrevFailure, "cache")
 		return res
 	}
 	if policy.Mode == "isolated-historical" {
 		got := p.state.executionIdentity()
 		if !got.Complete() || !identity.Complete {
-			setReason(client.IncrementalReasonCacheMissIdentityUnavail, "historical_dedup", client.IncrementalProvenanceInferred)
+			inferredPrior(client.IncrementalReasonCacheMissIdentityUnavail, "historical_dedup")
 			return res
 		}
 		fields := identityMismatchReasons(got, incrementalIdentityClient(identity))
 		if len(fields) > 0 {
 			res.datum.MismatchFields = fields
-			setReason(client.IncrementalReasonCacheMissIdentityMismatch, "historical_dedup", client.IncrementalProvenanceInferred)
+			inferredPrior(client.IncrementalReasonCacheMissIdentityMismatch, "historical_dedup")
 			return res
 		}
 	}
 	if !d.historicalCacheEntryAvailable(p.state) {
-		setReason(client.IncrementalReasonCacheEntryUnavailable, "historical_dedup", client.IncrementalProvenanceInferred)
+		inferredPrior(client.IncrementalReasonCacheEntryUnavailable, "historical_dedup")
 		return res
 	}
 	if policy.Mode == "none" {
@@ -529,41 +687,30 @@ func (d *daemon) buildJobIncrementalWithJobs(rec *jobRec, pl *pipelineRec, jobs 
 	dedup := d.explainJobDatumDedup(rec)
 	terminal := terminalJobState(rec.State)
 
-	idSet := map[string]bool{}
-	for _, id := range rec.DatumIDs {
-		if id != "" {
-			idSet[id] = true
-		}
-	}
-	for id := range rec.DatumStates {
-		if id != "" {
-			idSet[id] = true
-		}
-	}
-	for id := range rec.DatumResults {
-		if id != "" {
-			idSet[id] = true
-		}
-	}
-	ids := make([]string, 0, len(idSet))
-	for id := range idSet {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := incrementalDatumIDs(rec)
 
 	// Legacy terminal record: counters exist but no per-datum evidence at
 	// all. Fail closed rather than guessing reason codes.
-	if len(rec.DatumStates) == 0 && len(rec.DatumResults) == 0 && terminal && (rec.Processed+rec.Recovered+rec.Failed+rec.Skipped) > 0 {
+	if incrementalTerminalLegacyRecord(rec, terminal) {
 		return d.incrementalLegacyResult(rec, policy, identity)
 	}
 
-	hist := d.incrementalPriorIndex(rec, jobs, historyTruncated)
+	// Decision-first: when every dispatched datum carries complete recorded
+	// decision evidence, the bounded history scan is not consulted at all.
+	needHistory := incrementalNeedsHistory(rec, dedup, terminal)
+	hist := incrementalHistory{prior: map[string]incrementalPriorEntry{}}
+	if needHistory {
+		hist = d.incrementalPriorIndex(rec, jobs, historyTruncated)
+	}
 	out := &client.JobIncremental{
-		SchemaVersion:        client.IncrementalSchemaVersion,
-		Available:            true,
-		CachePolicy:          policy,
-		ExecutionIdentity:    identity,
-		HistoryScanTruncated: hist.scanTruncated,
+		SchemaVersion:          client.IncrementalSchemaVersion,
+		Available:              true,
+		CachePolicy:            policy,
+		ExecutionIdentity:      identity,
+		HistoryScanTruncated:   hist.scanTruncated,
+		HistoryScanUsed:        needHistory,
+		HistoryScanNotNeeded:   !needHistory,
+		HistoryScanRecordsRead: hist.recordsRead,
 		Counts: client.IncrementalCounts{
 			ByReason: []client.IncrementalReasonCount{},
 		},
@@ -582,7 +729,7 @@ func (d *daemon) buildJobIncrementalWithJobs(rec *jobRec, pl *pipelineRec, jobs 
 		}
 		outcome := incrementalNormalizedOutcome(rawOutcome, terminal)
 		res := d.incrementalDatumReason(rec, pl, id, outcome, st, hist, policy, identity)
-		if st.CacheDecision == nil && res.datum.Outcome != client.IncrementalOutcomeRemaining {
+		if !incrementalDecisionComplete(st.CacheDecision) && res.datum.Outcome != client.IncrementalOutcomeRemaining {
 			reconstructionUsed = true
 		}
 		switch res.datum.Outcome {

@@ -451,6 +451,544 @@ func TestIncrementalExplainFutureJobDoesNotMutateEarlierJob(t *testing.T) {
 	}
 }
 
+// incrementalObservedSnapshot returns the observed decision fields of one
+// datum (reason, provenance, primary previous fields and recorded decision)
+// so deletion-invariance can be asserted independently of supplementary
+// inferred related history.
+func incrementalObservedSnapshot(t *testing.T, d *daemon, jobID, datumID string) string {
+	t.Helper()
+	res, err := d.explainJob(jobID)
+	if err != nil {
+		t.Fatalf("explain %s: %v", jobID, err)
+	}
+	dt := incrementalFindDatum(res.Incremental, datumID)
+	if dt == nil {
+		t.Fatalf("datum %s missing from %s", datumID, jobID)
+	}
+	snap := struct {
+		ReasonCode           string                              `json:"reasonCode"`
+		Source               string                              `json:"source"`
+		Provenance           string                              `json:"provenance"`
+		PreviousJobID        string                              `json:"previousJobId"`
+		PreviousOutcome      string                              `json:"previousOutcome"`
+		PreviousOutputCommit string                              `json:"previousOutputCommit"`
+		ObservedDecision     *client.IncrementalObservedDecision `json:"observedDecision"`
+	}{
+		ReasonCode: dt.ReasonCode, Source: dt.Source, Provenance: dt.Provenance,
+		PreviousJobID: dt.PreviousJobID, PreviousOutcome: dt.PreviousOutcome,
+		PreviousOutputCommit: dt.PreviousOutputCommit, ObservedDecision: dt.ObservedDecision,
+	}
+	b, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal observed snapshot: %v", err)
+	}
+	return string(b)
+}
+
+// TestIncrementalRecordedNewDatumDeletionInvariant is the Stream B
+// regression for observed decisions acquiring inferred predecessors. A
+// recorded new_datum decision intentionally has no predecessor; an
+// unrelated retained earlier job must not populate previous fields or
+// evidence, and deleting that earlier job must leave the explanation
+// byte-identical.
+func TestIncrementalRecordedNewDatumDeletionInvariant(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "deletion")
+
+	older := incrementalTestNewJob("job-old", "deletion", "hold", "out-old",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, older)
+
+	cur := incrementalTestNewJob("job-new", "deletion", "hnew", "out-new",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	cur.DatumResults["a.txt"] = datumState{
+		Hash: "hnew", Outcome: stateSuccess, OutputCommit: "out-new",
+		ProducerJobID: "job-new",
+		CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"},
+	}
+	incrementalTestJob(t, d, cur)
+
+	before := incrementalTestJobJSON(t, d, "job-new")
+	if again := incrementalTestJobJSON(t, d, "job-new"); before != again {
+		t.Fatal("recorded new_datum explanation is not deterministic")
+	}
+	res, err := d.explainJob("job-new")
+	if err != nil {
+		t.Fatalf("explain job-new: %v", err)
+	}
+	inc := res.Incremental
+	if !inc.HistoryScanNotNeeded || inc.HistoryScanUsed || inc.HistoryScanTruncated || inc.HistoryScanRecordsRead != 0 {
+		t.Fatalf("recorded new_datum scan status = used:%t notNeeded:%t trunc:%t records:%d",
+			inc.HistoryScanUsed, inc.HistoryScanNotNeeded, inc.HistoryScanTruncated, inc.HistoryScanRecordsRead)
+	}
+	dt := incrementalFindDatum(inc, "a.txt")
+	if dt == nil || dt.ReasonCode != client.IncrementalReasonNewDatum ||
+		dt.Source != "cache" || dt.Provenance != client.IncrementalProvenanceObserved {
+		t.Fatalf("recorded new_datum datum = %+v", dt)
+	}
+	if dt.PreviousJobID != "" || dt.PreviousOutcome != "" || dt.PreviousOutputCommit != "" || dt.RelatedHistory != nil {
+		t.Fatalf("recorded new_datum acquired inferred predecessor: %+v", dt)
+	}
+	if dt.ObservedDecision == nil || !dt.ObservedDecision.Recorded ||
+		dt.ObservedDecision.Reason != client.IncrementalReasonNewDatum || dt.ObservedDecision.Source != "cache" ||
+		dt.ObservedDecision.PriorJobID != "" {
+		t.Fatalf("recorded new_datum observedDecision = %+v", dt.ObservedDecision)
+	}
+	for _, ev := range dt.Evidence {
+		if ev.ID == "job-old" {
+			t.Fatalf("recorded new_datum evidence cited unrelated job-old: %+v", dt.Evidence)
+		}
+	}
+	if !inc.Complete || len(inc.Gaps) != 0 {
+		t.Fatalf("recorded new_datum gaps = %+v complete=%t", inc.Gaps, inc.Complete)
+	}
+	observedBefore := incrementalObservedSnapshot(t, d, "job-new", "a.txt")
+
+	if err := os.RemoveAll(d.jobDir("job-old")); err != nil {
+		t.Fatalf("remove older job: %v", err)
+	}
+	after := incrementalTestJobJSON(t, d, "job-new")
+	if after != before {
+		t.Fatalf("recorded new_datum explanation changed after deleting unrelated job:\nbefore=%s\nafter=%s", before, after)
+	}
+	if again := incrementalTestJobJSON(t, d, "job-new"); again != after {
+		t.Fatal("post-deletion explanation is not deterministic")
+	}
+	if observedAfter := incrementalObservedSnapshot(t, d, "job-new", "a.txt"); observedAfter != observedBefore {
+		t.Fatalf("observed decision fields mutated after unrelated deletion:\nbefore=%s\nafter=%s", observedBefore, observedAfter)
+	}
+}
+
+// TestIncrementalDecisionPrecedenceAndMixedProvenance covers the
+// decision-first precedence matrix: recorded decisions win and never absorb
+// reconstructed history into observed fields; supplementary inferred
+// related history stays separately labelled; incomplete legacy decisions
+// reconstruct only missing pieces with explicit gaps; missing or truncated
+// history stays honest and never becomes new_datum.
+func TestIncrementalDecisionPrecedenceAndMixedProvenance(t *testing.T) {
+	d := newExplainTestDaemon(t)
+
+	// Recorded new_datum with an earlier job for the same datum: the
+	// recorded decision wins, the predecessor stays absent, and the scan is
+	// skipped even when a truncated flag is supplied by a caller.
+	incrementalTestPipeline(t, d, "matrix-new")
+	old := incrementalTestNewJob("job-matrix-old", "matrix-new", "h-old", "out-old",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, old)
+	newRec := incrementalTestNewJob("job-matrix-new", "matrix-new", "h-new", "out-new",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	newRec.DatumResults["a.txt"] = datumState{
+		Hash: "h-new", Outcome: stateSuccess, OutputCommit: "out-new",
+		CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"},
+	}
+	incrementalTestJob(t, d, newRec)
+	res, err := d.explainJob("job-matrix-new")
+	if err != nil {
+		t.Fatalf("explain matrix-new: %v", err)
+	}
+	if got := incrementalFindDatum(res.Incremental, "a.txt"); got == nil ||
+		got.ReasonCode != client.IncrementalReasonNewDatum || got.Provenance != client.IncrementalProvenanceObserved ||
+		got.PreviousJobID != "" || got.PreviousOutputCommit != "" || got.RelatedHistory != nil {
+		t.Fatalf("recorded new_datum precedence datum = %+v", got)
+	}
+	if !res.Incremental.HistoryScanNotNeeded || res.Incremental.HistoryScanUsed || res.Incremental.HistoryScanTruncated || !res.Incremental.Complete {
+		t.Fatalf("recorded new_datum scan status = %+v", res.Incremental)
+	}
+	plNew, err := d.loadPipeline("matrix-new")
+	if err != nil {
+		t.Fatalf("load matrix-new pipeline: %v", err)
+	}
+	truncated := d.buildJobIncrementalWithJobs(newRec, plNew, []jobRec{*old, *newRec}, true)
+	if !truncated.HistoryScanNotNeeded || truncated.HistoryScanUsed || truncated.HistoryScanTruncated || truncated.HistoryScanRecordsRead != 0 {
+		t.Fatalf("complete decision used supplied truncated history: %+v", truncated)
+	}
+	if got := incrementalFindDatum(truncated, "a.txt"); got == nil ||
+		got.ReasonCode != client.IncrementalReasonNewDatum || got.PreviousJobID != "" || got.RelatedHistory != nil {
+		t.Fatalf("complete decision with supplied history = %+v", got)
+	}
+
+	// Complete recorded cache-miss decision: observed fields come only from
+	// the recorded decision; deleting the referenced job leaves the full
+	// explanation byte-identical because no scan is needed.
+	incrementalTestPipeline(t, d, "matrix-complete")
+	prior := incrementalTestNewJob("job-matrix-p", "matrix-complete", "h1", "out-p",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, prior)
+	completeRec := incrementalTestNewJob("job-matrix-c", "matrix-complete", "h2", "out-c",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	completeRec.DatumResults["a.txt"] = datumState{
+		Hash: "h2", Outcome: stateSuccess, OutputCommit: "out-c",
+		CacheDecision: &datumCacheDecision{
+			Reason: client.IncrementalReasonCacheMissInputChanged, Source: "cache",
+			PreviousOutcome: stateSuccess, PreviousOutputCommit: "out-p", PriorJobID: "job-matrix-p",
+			MismatchFields: []string{"transformHash"},
+		},
+	}
+	incrementalTestJob(t, d, completeRec)
+	completeBefore := incrementalTestJobJSON(t, d, "job-matrix-c")
+	res, err = d.explainJob("job-matrix-c")
+	if err != nil {
+		t.Fatalf("explain matrix-complete: %v", err)
+	}
+	got := incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Provenance != client.IncrementalProvenanceObserved ||
+		got.PreviousJobID != "job-matrix-p" || got.PreviousOutputCommit != "out-p" ||
+		got.RelatedHistory != nil {
+		t.Fatalf("complete recorded decision datum = %+v", got)
+	}
+	if got.ObservedDecision == nil || !got.ObservedDecision.Recorded ||
+		got.ObservedDecision.PriorJobID != "job-matrix-p" ||
+		len(got.ObservedDecision.MismatchFields) != 1 || got.ObservedDecision.MismatchFields[0] != "transformHash" {
+		t.Fatalf("complete recorded observedDecision = %+v", got.ObservedDecision)
+	}
+	if !res.Incremental.HistoryScanNotNeeded || res.Incremental.HistoryScanUsed || !res.Incremental.Complete {
+		t.Fatalf("complete recorded scan status = %+v", res.Incremental)
+	}
+	if err := os.RemoveAll(d.jobDir("job-matrix-p")); err != nil {
+		t.Fatalf("remove matrix-complete prior: %v", err)
+	}
+	if after := incrementalTestJobJSON(t, d, "job-matrix-c"); after != completeBefore {
+		t.Fatalf("complete recorded decision changed after deleting referenced job:\nbefore=%s\nafter=%s", completeBefore, after)
+	}
+
+	// Incomplete recorded decision (missing prior identity): observed fields
+	// stay exactly as recorded, supplementary related history is labelled
+	// inferred separately, and a gap marks the missing decision field.
+	// Deleting the earlier job may change only supplementary history/gaps;
+	// observed fields remain byte-identical.
+	incrementalTestPipeline(t, d, "matrix-mixed")
+	mixedPrior := incrementalTestNewJob("job-mix-old", "matrix-mixed", "h-old", "out-old",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, mixedPrior)
+	mixedCur := incrementalTestNewJob("job-mix-cur", "matrix-mixed", "h-cur", "out-cur",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	mixedCur.DatumResults["a.txt"] = datumState{
+		Hash: "h-cur", Outcome: stateSuccess, OutputCommit: "out-cur",
+		CacheDecision: &datumCacheDecision{
+			Reason: client.IncrementalReasonCacheMissInputChanged, Source: "cache",
+			PreviousOutcome: stateSuccess, PreviousOutputCommit: "out-old",
+		},
+	}
+	incrementalTestJob(t, d, mixedCur)
+	res, err = d.explainJob("job-mix-cur")
+	if err != nil {
+		t.Fatalf("explain matrix-mixed: %v", err)
+	}
+	got = incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Source != "cache" || got.Provenance != client.IncrementalProvenanceObserved ||
+		got.PreviousJobID != "" || got.PreviousOutcome != stateSuccess || got.PreviousOutputCommit != "out-old" {
+		t.Fatalf("incomplete recorded decision primary fields = %+v", got)
+	}
+	if got.ObservedDecision == nil || !got.ObservedDecision.Recorded || got.ObservedDecision.PriorJobID != "" {
+		t.Fatalf("incomplete recorded observedDecision = %+v", got.ObservedDecision)
+	}
+	if got.RelatedHistory == nil || got.RelatedHistory.Provenance != client.IncrementalProvenanceInferred ||
+		got.RelatedHistory.JobID != "job-mix-old" || got.RelatedHistory.Outcome != stateSuccess ||
+		got.RelatedHistory.OutputCommit != "out-old" {
+		t.Fatalf("incomplete recorded relatedHistory = %+v", got.RelatedHistory)
+	}
+	if !res.Incremental.HistoryScanUsed || res.Incremental.HistoryScanNotNeeded ||
+		res.Incremental.HistoryScanRecordsRead != 1 || res.Incremental.Complete {
+		t.Fatalf("incomplete recorded scan status = used:%t notNeeded:%t records:%d complete:%t",
+			res.Incremental.HistoryScanUsed, res.Incremental.HistoryScanNotNeeded,
+			res.Incremental.HistoryScanRecordsRead, res.Incremental.Complete)
+	}
+	foundIncompleteGap := false
+	for _, g := range res.Incremental.Gaps {
+		if g.Code == "cache_decision_incomplete" && g.Subject == "a.txt" {
+			foundIncompleteGap = true
+		}
+	}
+	if !foundIncompleteGap {
+		t.Fatalf("incomplete recorded gaps = %+v", res.Incremental.Gaps)
+	}
+	mixedObserved := incrementalObservedSnapshot(t, d, "job-mix-cur", "a.txt")
+	if err := os.RemoveAll(d.jobDir("job-mix-old")); err != nil {
+		t.Fatalf("remove mixed prior: %v", err)
+	}
+	if after := incrementalObservedSnapshot(t, d, "job-mix-cur", "a.txt"); after != mixedObserved {
+		t.Fatalf("observed fields mutated after deleting earlier job:\nbefore=%s\nafter=%s", mixedObserved, after)
+	}
+	res, err = d.explainJob("job-mix-cur")
+	if err != nil {
+		t.Fatalf("explain matrix-mixed after delete: %v", err)
+	}
+	got = incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.RelatedHistory != nil || got.PreviousJobID != "" ||
+		got.Provenance != client.IncrementalProvenanceObserved {
+		t.Fatalf("incomplete recorded decision after delete = %+v", got)
+	}
+	foundIncompleteGap = false
+	for _, g := range res.Incremental.Gaps {
+		if g.Code == "cache_decision_incomplete" && g.Subject == "a.txt" {
+			foundIncompleteGap = true
+		}
+	}
+	if !foundIncompleteGap {
+		t.Fatalf("incomplete recorded gaps after delete = %+v", res.Incremental.Gaps)
+	}
+
+	// Legacy inferred explanation: missing decision reconstructed with
+	// inferred provenance, explicit reconstructed gap, and separated related
+	// history; truncation adds the history_scan_truncated gap.
+	incrementalTestPipeline(t, d, "matrix-legacy")
+	legacyPrior := incrementalTestNewJob("job-lge-old", "matrix-legacy", "h1", "out-lge",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, legacyPrior)
+	legacyCur := incrementalTestNewJob("job-lge-cur", "matrix-legacy", "h2", "out-lge-cur",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	incrementalTestJob(t, d, legacyCur)
+	res, err = d.explainJob("job-lge-cur")
+	if err != nil {
+		t.Fatalf("explain matrix-legacy: %v", err)
+	}
+	got = incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Provenance != client.IncrementalProvenanceInferred ||
+		got.PreviousJobID != "job-lge-old" || got.PreviousOutputCommit != "out-lge" ||
+		got.ObservedDecision != nil ||
+		got.RelatedHistory == nil || got.RelatedHistory.Provenance != client.IncrementalProvenanceInferred ||
+		got.RelatedHistory.JobID != "job-lge-old" {
+		t.Fatalf("legacy inferred datum = %+v", got)
+	}
+	if !res.Incremental.HistoryScanUsed || res.Incremental.HistoryScanNotNeeded ||
+		res.Incremental.HistoryScanRecordsRead != 1 || res.Incremental.Complete {
+		t.Fatalf("legacy inferred scan status = %+v", res.Incremental)
+	}
+	foundReconstructedGap := false
+	for _, g := range res.Incremental.Gaps {
+		if g.Code == "cache_decision_reconstructed" && g.Subject == "a.txt" {
+			foundReconstructedGap = true
+		}
+	}
+	if !foundReconstructedGap {
+		t.Fatalf("legacy inferred gaps = %+v", res.Incremental.Gaps)
+	}
+	plLegacy, err := d.loadPipeline("matrix-legacy")
+	if err != nil {
+		t.Fatalf("load matrix-legacy pipeline: %v", err)
+	}
+	truncLegacy := d.buildJobIncrementalWithJobs(legacyCur, plLegacy, []jobRec{*legacyPrior, *legacyCur}, true)
+	if !truncLegacy.HistoryScanTruncated || truncLegacy.HistoryScanRecordsRead != 1 || truncLegacy.Complete {
+		t.Fatalf("legacy truncated status = %+v", truncLegacy)
+	}
+	gapCodes := map[string]bool{}
+	for _, g := range truncLegacy.Gaps {
+		gapCodes[g.Code] = true
+	}
+	if !gapCodes["history_scan_truncated"] || !gapCodes["cache_decision_reconstructed"] {
+		t.Fatalf("legacy truncated gaps = %+v", truncLegacy.Gaps)
+	}
+
+	// Legacy with no eligible predecessor: honest insufficient_history and
+	// never new_datum.
+	incrementalTestPipeline(t, d, "matrix-none")
+	noneCur := incrementalTestNewJob("job-none-cur", "matrix-none", "h-none", "out-none",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	incrementalTestJob(t, d, noneCur)
+	res, err = d.explainJob("job-none-cur")
+	if err != nil {
+		t.Fatalf("explain matrix-none: %v", err)
+	}
+	got = incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonInsufficientHistory ||
+		got.Provenance != client.IncrementalProvenanceUnknown || got.RelatedHistory != nil ||
+		got.ReasonCode == client.IncrementalReasonNewDatum || res.Incremental.Complete {
+		t.Fatalf("legacy missing-history datum = %+v complete=%t", got, res.Incremental.Complete)
+	}
+
+	// Recorded unknown decision: observed unknown with its gap, complete
+	// evidence so no scan is needed.
+	incrementalTestPipeline(t, d, "matrix-unknown")
+	unknownCur := incrementalTestNewJob("job-unk-cur", "matrix-unknown", "h-unk", "out-unk",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	unknownCur.DatumResults["a.txt"] = datumState{
+		Hash: "h-unk", Outcome: stateSuccess, OutputCommit: "out-unk",
+		CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonUnknown, Source: "none"},
+	}
+	incrementalTestJob(t, d, unknownCur)
+	res, err = d.explainJob("job-unk-cur")
+	if err != nil {
+		t.Fatalf("explain matrix-unknown: %v", err)
+	}
+	got = incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonUnknown ||
+		got.Provenance != client.IncrementalProvenanceObserved ||
+		got.ObservedDecision == nil || !got.ObservedDecision.Recorded {
+		t.Fatalf("recorded unknown datum = %+v", got)
+	}
+	if !res.Incremental.HistoryScanNotNeeded || res.Incremental.HistoryScanUsed || res.Incremental.Complete {
+		t.Fatalf("recorded unknown scan/complete = %+v", res.Incremental)
+	}
+	foundReasonGap := false
+	for _, g := range res.Incremental.Gaps {
+		if g.Code == "cache_reason_unavailable" && g.Subject == "a.txt" {
+			foundReasonGap = true
+		}
+	}
+	if !foundReasonGap {
+		t.Fatalf("recorded unknown gaps = %+v", res.Incremental.Gaps)
+	}
+}
+
+// TestIncrementalPlannerPredecessorIdentityRoundTrip verifies the planner
+// records the actual predecessor job identity when the cache table carries
+// one, keeps absent values compatible, and that the recorded decision
+// round-trips through durable evidence into the explain contract.
+func TestIncrementalPlannerPredecessorIdentityRoundTrip(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "planner-id")
+	pl, err := d.loadPipeline("planner-id")
+	if err != nil {
+		t.Fatalf("load pipeline: %v", err)
+	}
+	if err := d.saveDedup("planner-id", map[string]datumState{
+		"a.txt": {Hash: "h-old", Outcome: stateSuccess, OutputCommit: "out-old", ProducerJobID: "job-prev"},
+	}); err != nil {
+		t.Fatalf("save dedup: %v", err)
+	}
+	rec := &jobRec{
+		ID: "job-now", Pipeline: "planner-id", State: stateSuccess, Version: 1,
+		Started: "2026-01-02T00:00:00Z", ExecutionStarted: "2026-01-02T00:00:00Z",
+	}
+	plan := daemonJobDedupPlanner{d: d}.Plan(*pl, rec, &preparedJobInputs{
+		Sides:  []client.Input{{Name: "in"}},
+		Views:  map[string]map[string]store.ViewEntry{},
+		Datums: []datum{{ID: "a.txt", Hash: "h-new"}},
+	})
+	if plan.Err != nil {
+		t.Fatalf("plan: %v", plan.Err)
+	}
+	dec := plan.Decisions["a.txt"]
+	if dec.Reason != client.IncrementalReasonCacheMissInputChanged || dec.PriorJobID != "job-prev" ||
+		dec.PreviousOutcome != stateSuccess || dec.PreviousOutputCommit != "out-old" {
+		t.Fatalf("planned decision with predecessor = %+v", dec)
+	}
+	// Absent producer identity stays compatible: no invented prior job id.
+	if err := d.saveDedup("planner-id", map[string]datumState{
+		"a.txt": {Hash: "h-old", Outcome: stateSuccess, OutputCommit: "out-old"},
+	}); err != nil {
+		t.Fatalf("save legacy dedup: %v", err)
+	}
+	legacyRec := &jobRec{
+		ID: "job-now-legacy", Pipeline: "planner-id", State: stateSuccess, Version: 1,
+		Started: "2026-01-02T00:00:00Z", ExecutionStarted: "2026-01-02T00:00:00Z",
+	}
+	legacyPlan := daemonJobDedupPlanner{d: d}.Plan(*pl, legacyRec, &preparedJobInputs{
+		Sides:  []client.Input{{Name: "in"}},
+		Views:  map[string]map[string]store.ViewEntry{},
+		Datums: []datum{{ID: "a.txt", Hash: "h-new"}},
+	})
+	if legacyPlan.Err != nil {
+		t.Fatalf("legacy plan: %v", legacyPlan.Err)
+	}
+	if legacyDec := legacyPlan.Decisions["a.txt"]; legacyDec.PriorJobID != "" ||
+		legacyDec.Reason != client.IncrementalReasonCacheMissInputChanged {
+		t.Fatalf("legacy cache entry decision = %+v", legacyDec)
+	}
+
+	// Round-trip the recorded decision through durable datum evidence.
+	stored := incrementalTestNewJob("job-now", "planner-id", "h-new", "out-new",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	decCopy := dec
+	decCopy.MismatchFields = append([]string{}, dec.MismatchFields...)
+	stored.DatumResults["a.txt"] = datumState{
+		Hash: "h-new", Outcome: stateSuccess, OutputCommit: "out-new",
+		CacheDecision: &decCopy,
+	}
+	incrementalTestJob(t, d, stored)
+	res, err := d.explainJob("job-now")
+	if err != nil {
+		t.Fatalf("explain job-now: %v", err)
+	}
+	got := incrementalFindDatum(res.Incremental, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Provenance != client.IncrementalProvenanceObserved ||
+		got.PreviousJobID != "job-prev" || got.PreviousOutcome != stateSuccess ||
+		got.PreviousOutputCommit != "out-old" ||
+		got.ObservedDecision == nil || got.ObservedDecision.PriorJobID != "job-prev" {
+		t.Fatalf("round-tripped planned decision = %+v", got)
+	}
+	if !res.Incremental.HistoryScanNotNeeded || res.Incremental.HistoryScanUsed || !res.Incremental.Complete {
+		t.Fatalf("round-tripped complete scan status = %+v", res.Incremental)
+	}
+}
+
+// TestIncrementalScanAvoidanceMeasured instruments the bounded scan entry
+// point: fully recorded decisions never invoke it (zero calls, zero
+// records), while missing legacy fields invoke one bounded scan and read at
+// most the scanner cap without any new index subsystem.
+func TestIncrementalScanAvoidanceMeasured(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	incrementalTestPipeline(t, d, "measure")
+	prior := incrementalTestNewJob("job-measure-old", "measure", "h-old", "out-old",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:10Z")
+	incrementalTestJob(t, d, prior)
+	recorded := incrementalTestNewJob("job-measure-rec", "measure", "h-rec", "out-rec",
+		"2026-01-02T00:00:00Z", "2026-01-02T00:00:10Z")
+	recorded.DatumResults["a.txt"] = datumState{
+		Hash: "h-rec", Outcome: stateSuccess, OutputCommit: "out-rec",
+		CacheDecision: &datumCacheDecision{Reason: client.IncrementalReasonNewDatum, Source: "cache"},
+	}
+	incrementalTestJob(t, d, recorded)
+	legacy := incrementalTestNewJob("job-measure-legacy", "measure", "h-legacy", "out-legacy",
+		"2026-01-03T00:00:00Z", "2026-01-03T00:00:10Z")
+	incrementalTestJob(t, d, legacy)
+
+	calls := 0
+	records := 0
+	truncatedSeen := false
+	d.incrementalScanProbe = func(n int, truncated bool) {
+		calls++
+		records += n
+		if truncated {
+			truncatedSeen = true
+		}
+	}
+	defer func() { d.incrementalScanProbe = nil }()
+
+	res, err := d.explainJob("job-measure-rec")
+	if err != nil {
+		t.Fatalf("explain recorded: %v", err)
+	}
+	if calls != 0 || records != 0 {
+		t.Fatalf("fully recorded explanation scanned history: calls=%d records=%d", calls, records)
+	}
+	if !res.Incremental.HistoryScanNotNeeded || res.Incremental.HistoryScanUsed ||
+		res.Incremental.HistoryScanRecordsRead != 0 || res.Incremental.HistoryScanTruncated || !res.Incremental.Complete {
+		t.Fatalf("fully recorded scan status = %+v", res.Incremental)
+	}
+	pl, err := d.loadPipeline("measure")
+	if err != nil {
+		t.Fatalf("load measure pipeline: %v", err)
+	}
+	direct := d.buildJobIncremental(recorded, pl)
+	if calls != 0 || records != 0 || !direct.HistoryScanNotNeeded {
+		t.Fatalf("direct fully recorded build scanned history: calls=%d records=%d status=%+v", calls, records, direct)
+	}
+
+	// Missing legacy fields invoke exactly one bounded scan.
+	inc := d.buildJobIncremental(legacy, pl)
+	if calls != 1 {
+		t.Fatalf("legacy explanation scan calls = %d, want 1", calls)
+	}
+	if records <= 0 || records > explainMaxJobScan || truncatedSeen {
+		t.Fatalf("legacy bounded scan records=%d truncated=%t", records, truncatedSeen)
+	}
+	if !inc.HistoryScanUsed || inc.HistoryScanNotNeeded || inc.HistoryScanTruncated ||
+		inc.HistoryScanRecordsRead != 2 || inc.Complete {
+		t.Fatalf("legacy scan status = %+v", inc)
+	}
+	got := incrementalFindDatum(inc, "a.txt")
+	if got == nil || got.ReasonCode != client.IncrementalReasonCacheMissInputChanged ||
+		got.Provenance != client.IncrementalProvenanceInferred ||
+		got.RelatedHistory == nil || got.RelatedHistory.JobID != "job-measure-rec" {
+		t.Fatalf("legacy measured datum = %+v", got)
+	}
+}
+
 func incrementalTestNewJob(id, pipeline, hash, output, started, finished string) *jobRec {
 	return &jobRec{
 		ID: id, Pipeline: pipeline, State: stateSuccess, Version: 1, OutputCommit: output,
@@ -962,7 +1500,7 @@ func TestIncrementalPlannerRecordsExecutionTimeDecisions(t *testing.T) {
 		t.Fatalf("load pipeline: %v", err)
 	}
 	if err := d.saveDedup("planner", map[string]datumState{
-		"d1": {Hash: "h1", Outcome: stateSuccess, OutputCommit: "out-old"},
+		"d1": {Hash: "h1", Outcome: stateSuccess, OutputCommit: "out-old", ProducerJobID: "job-old"},
 	}); err != nil {
 		t.Fatalf("save dedup: %v", err)
 	}
@@ -981,7 +1519,8 @@ func TestIncrementalPlannerRecordsExecutionTimeDecisions(t *testing.T) {
 	}
 	dec := plan.Decisions["d1"]
 	if dec.Reason != client.IncrementalReasonCacheMissInputChanged || dec.Source != "cache" ||
-		dec.PreviousOutcome != stateSuccess || dec.PreviousOutputCommit != "out-old" {
+		dec.PreviousOutcome != stateSuccess || dec.PreviousOutputCommit != "out-old" ||
+		dec.PriorJobID != "job-old" {
 		t.Fatalf("d1 recorded decision = %+v", dec)
 	}
 	if dec := plan.Decisions["d2"]; dec.Reason != client.IncrementalReasonNewDatum || dec.Source != "cache" {
