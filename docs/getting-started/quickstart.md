@@ -6,8 +6,9 @@ This walkthrough is one continuous story over the `python-etl` customer-orders
 sample: generate a project, run it locally, inspect the output, modify an
 order, rerun, explain the repeated work, compare revisions, add a failing
 quality gate, and inspect the blocked promotion and recovery options. For the
-one-shot form (`sandman init` -> `sandman validate` -> `sandman dev --once`)
-see the [README](../../README.md#run-your-first-pipeline).
+run-once form (`sandman init` -> `sandman validate` -> `sandman dev --once`)
+and the two-journey overview, see
+[README: Run your first pipeline](../../README.md#run-your-first-pipeline).
 
 ## Prerequisites
 
@@ -26,8 +27,10 @@ see the [README](../../README.md#run-your-first-pipeline).
 
 ## 1. Generate and run
 
-From an empty directory, start the long-running local session in terminal 1
-and leave it running (Ctrl-C stops cleanly):
+From an empty directory, start the explore-interactively session in terminal 1
+and leave it running (Ctrl-C stops cleanly); for the run-once form, use
+`sandman dev --once` as shown in the
+[README](../../README.md#run-your-first-pipeline):
 
 ```sh
 sandman init python-etl python-etl-demo
