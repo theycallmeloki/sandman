@@ -34,7 +34,7 @@ sample pipeline in a container, and leaves a versioned `transform` commit with
 
 Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
 Sandman service or sudo (container steps still need a running Docker daemon).
-Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256` file into a fresh temporary directory, verify the checksum, put it on `PATH`, and run. The commands abort if either download fails or the checksum does not verify, so an existing `sandman` binary is replaced only after a verified download:
+Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256` file into a fresh temporary directory, verify the checksum, put it on `PATH`, and run. Choose `VERSION` from the published core `vX.Y.Z` tags on the [Releases page](https://github.com/theycallmeloki/sandman/releases) (ignore `sdk-v*` SDK releases; `sandman update --check` reports the latest core release), without the leading `v`. The commands abort if either download fails or the checksum does not verify, so an existing `sandman` binary is replaced only after a verified download:
 
 ```sh
 VERSION=x.y.z  # published release, no leading v
@@ -59,7 +59,34 @@ Source build (Go 1.26.5 and make): `make build` creates `./sandman`, or `CGO_ENA
 
 ## Run your first pipeline
 
-`init` scaffolds one of six offline templates, `validate` checks `sandman.yaml` strictly offline, and `dev --once` starts an isolated loopback control plane and local `cpu` worker under `.sandman/dev/`, publishes the sample input, applies the project, runs `transform`, and stops both. Expect exit `0`, a `transform` commit with `clean.csv` and `summary.json` (5 rows read, 4 written, total 272.5), and state/logs under `.sandman/dev/`. A cold host pulls `python:3.12-slim`; `dev` checks `docker version` first. Run `sandman dev` to keep it running and watch `sandman.yaml` and `data/`; use the banner address for `sandman ls`, `get`, and `trace`, or `--clean` to reset. The [Quickstart](docs/getting-started/quickstart.md) continues the same run through inspection, edit/rerun, revision comparison, failed quality, and blocked promotion; see also [Local workflows](docs/getting-started/local-workflows.md) and [Project definition](docs/guides/project-definition.md).
+`init` scaffolds one of six offline templates and `validate` checks `sandman.yaml`
+strictly offline; neither needs a control plane. Container runs need a reachable
+Docker daemon and `python:3.12-slim`; `dev` checks `docker version` first.
+
+**Run once (`sandman dev --once`)** starts an isolated loopback control plane and
+local `cpu` worker under `.sandman/dev/`, publishes the sample input, applies the
+project, runs `transform`, and stops both. Successful outcome: exit `0` and a
+`transform` commit with `clean.csv` and `summary.json` (5 rows read, 4 written, total 272.5).
+
+**Explore interactively (two terminals)** runs the same control plane and worker
+with `sandman dev` in terminal one and keeps them running while watching
+`sandman.yaml` and `data/`; use the banner address in terminal two for inspection
+and investigation:
+
+```sh
+# terminal one
+sandman dev
+
+# terminal two (same project directory)
+sandman investigate transform@master --addr 127.0.0.1:14242
+```
+
+Failed-quality investigation outcome (abbreviated; after adding a failing quality
+gate): `complete: false`, while `stage job`, `stage quality`, and `stage promotion`
+report `blocked` and missing evidence stays `unknown`, never `ok`.
+The [Quickstart](docs/getting-started/quickstart.md) walks the full project
+through inspection, edit/rerun, comparison, failed quality, and blocked
+promotion; see [Local workflows](docs/getting-started/local-workflows.md) and [Project definition](docs/guides/project-definition.md).
 
 ## Inspect and investigate
 
@@ -69,23 +96,16 @@ Source build (Go 1.26.5 and make): `make build` creates `./sandman`, or `CGO_ENA
 sandman investigate transform@master --addr 127.0.0.1:14242
 ```
 
-Representative output for a failed-quality revision (abbreviated):
+Representative failed-quality output (abbreviated):
 
 ```text
-investigate: transform@880bdfc68de9cf6b [commit 880bdfc68de9cf6b branch=master]
-base: transform@dc5816afc18c9263 [commit dc5816afc18c9263 branch=master]
-destination: transform@master commit=dc5816afc18c9263
 complete: false truncated: false gaps: 2 stages: 9 (ok=5 attention=0 unknown=1 not_applicable=0 blocked=3)
-stage job order=3 label="Producing job" status=blocked summary="1 producer job(s): success=0 failed/killed=1"
 stage quality order=6 label="Quality assessment" status=blocked summary="quality outcome failed: 1 producer job(s), 1 report(s), 0 contract evaluation(s)"
-stage comparison order=7 label="Comparison" status=unknown summary="comparison over dc58…9263..880b…cf6b: 0 changed file(s), 2 answer gap(s)"
 stage promotion order=8 label="Promotion eligibility" status=blocked summary="destination transform@master: applyable=false blocking=1 warnings=1"
 stage recovery_rollback order=9 label="Recovery and rollback" status=ok summary="1 failed producer(s); no replay action available"
-gaps:
-  - cost_estimate_unavailable sandman-dev-python-etl-demo-daemon-6ec6e3828d83: cost estimate is incomplete: incomplete_estimate
 ```
 
-The same document is available with `--json` (`client.DatasetJourney`) and in the console at `#/investigate`; see [Dataset analysis](docs/guides/dataset-analysis.md), [Revision comparison and promotion](docs/guides/revision-comparison-and-promotion.md), and [Failure recovery](docs/guides/failure-recovery.md). Field contracts use three evidence honesty levels: **observed** (recorded job/manifest/quality facts), **inferred** (derived from recorded facts under a stated rule), and **unknown** (missing, truncated, or conflicting evidence, never a pass).
+Full walkthrough: [Quickstart failed-quality step](docs/getting-started/quickstart.md#5-simulate-failed-quality-and-blocked-promotion). The same document is available with `--json` (`client.DatasetJourney`) and in the console at `#/investigate`; see [Dataset analysis](docs/guides/dataset-analysis.md), [Revision comparison and promotion](docs/guides/revision-comparison-and-promotion.md), and [Failure recovery](docs/guides/failure-recovery.md). Field contracts use three evidence honesty levels: **observed** (recorded job/manifest/quality facts), **inferred** (derived from recorded facts under a stated rule), and **unknown** (missing, truncated, or conflicting evidence, never a pass).
 
 ## Why Sandman
 
