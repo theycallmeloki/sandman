@@ -6,12 +6,14 @@
 // gaps and truncation stay visible instead of being collapsed into "ok".
 import { EvaAlert, EvaCard, EvaStatus } from "../eva/index.js";
 import { journeyHeadWarnings, journeyLinkMode, journeyStatusState, sortedCountEntries } from "../dataset.js";
+import InvestigationSummary from "./InvestigationSummary.js";
 
 export default {
   name: "JourneyReport",
-  components: { EvaAlert, EvaCard, EvaStatus },
+  components: { EvaAlert, EvaCard, EvaStatus, InvestigationSummary },
   props: {
     journey: { type: Object, default: null },
+    hideSummary: { type: Boolean, default: false },
   },
   computed: {
     stages() {
@@ -33,6 +35,7 @@ export default {
   },
   template: `
     <div v-if="journey" class="journey-report">
+      <InvestigationSummary v-if="!hideSummary" :journey="journey" />
       <EvaAlert v-if="journey.truncated" tone="warning" title="truncated">
         One or more journey stages hit a bound; evidence is incomplete. Open the stage gaps or narrow the revision.
       </EvaAlert>

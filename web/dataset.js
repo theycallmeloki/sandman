@@ -144,13 +144,60 @@ export function journeyQueryPath(opts) {
   add("ref", o.ref);
   add("base", o.base);
   add("destination", o.destination);
+  add("destinationCommit", o.destinationCommit);
   add("job", o.job);
   add("pipeline", o.pipeline);
+  add("snapshot", o.snapshot);
   for (const k of ["jobsLimit", "evaluationsLimit", "maxFiles", "maxRows", "maxBytes"]) {
     const n = Number(o[k]);
     if (Number.isFinite(n) && n > 0) add(k, Math.trunc(n));
   }
   return "/datasets/journey?" + parts.join("&");
+}
+
+// journeyReproducible exposes the server-owned reproducible identity (pinned
+// commits, focus, bounds, findings snapshot, deterministic because route, CLI
+// command, and separate live destination observation). The browser never
+// computes a snapshot digest or substitutes a mutable ref for a pinned commit.
+export function journeyReproducible(journey) {
+  if (!journey || typeof journey !== "object") return null;
+  const rep = journey.reproducible && typeof journey.reproducible === "object" ? journey.reproducible : null;
+  const obs = rep && rep.liveDestination && typeof rep.liveDestination === "object" ? rep.liveDestination : null;
+  const liveDestination = obs ? {
+    repo: String(obs.repo || ""),
+    branch: String(obs.branch || ""),
+    commit: String(obs.commit || ""),
+    snapshotCommit: String(obs.snapshotCommit || ""),
+    available: obs.available === true,
+    moved: obs.moved === true,
+    changedDuringRequest: obs.changedDuringRequest === true,
+    status: !obs.available ? "unavailable" : (obs.moved || obs.changedDuringRequest ? "changed" : "unchanged"),
+  } : null;
+  return {
+    repo: String(rep && rep.repo || ""),
+    subjectCommit: String(rep && rep.subjectCommit || ""),
+    comparisonBaseCommit: String(rep && rep.comparisonBaseCommit || ""),
+    jobId: String(rep && rep.jobId || ""),
+    pipeline: String(rep && rep.pipeline || ""),
+    destination: String(rep && rep.destination || ""),
+    findingsSnapshot: String(rep && rep.findingsSnapshot || ""),
+    route: String(rep && rep.route || ""),
+    cliCommand: String(rep && rep.cliCommand || ""),
+    requestedSnapshot: String(rep && rep.requestedSnapshot || ""),
+    snapshotMatch: typeof (rep && rep.snapshotMatch) === "boolean" ? rep.snapshotMatch : null,
+    liveDestination,
+  };
+}
+
+// investigationShareLink joins the server-owned hash route with the current
+// dashboard origin/path so the copied URL is copyable and shareable. The route
+// itself is deterministic and carries the pinned subject/base, focus, and
+// findings snapshot.
+export function investigationShareLink(journey, originAndPath = "") {
+  const rep = journeyReproducible(journey);
+  if (!rep || !rep.route) return "";
+  const base = String(originAndPath || "").replace(/[#?].*$/, "").replace(/\/+$/, "");
+  return base ? base + "/" + rep.route : rep.route;
 }
 
 // journeyStatusState maps the closed journey status vocabulary onto the Eva
@@ -336,6 +383,15 @@ export function journeyLiveDatasetHref(journey, tab = "browse", query = {}) {
   const nav = journeyNavigation(journey);
   if (!nav || !nav.subjectRepo || !nav.currentBranch) return "";
   return datasetHref(nav.subjectRepo, nav.requestedRef || nav.currentBranch, tab, query);
+}
+
+// journeyLiveDestination returns the server-observed destination head status
+// explicitly separate from the immutable findings snapshot. Returns null when
+// the journey has no destination plan observation.
+export function journeyLiveDestination(journey) {
+  const rep = journeyReproducible(journey);
+  if (!rep || !rep.liveDestination) return null;
+  return { ...rep.liveDestination, label: rep.destination || (rep.liveDestination.repo + "@" + rep.liveDestination.branch) };
 }
 
 export function formatBytes(n) {

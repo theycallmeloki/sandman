@@ -74,7 +74,29 @@ test("decomposed templates preserve dataset forms, routes, and tabs", () => {
   assert.match(sources["web/views/DatasetQuality.js"], /subjectCommit/, "quality must propagate the resolved subject commit");
   assert.match(sources["web/views/DatasetPromotion.js"], /subjectCommit/, "promotion must propagate the resolved subject commit");
   assert.match(sources["web/views/Dataset.js"], /subject-commit="resolvedCommit"/, "dataset view must pass resolved commit to shell/components");
-  assert.match(read("web/views/JourneyReport.js"), /journeyLinkMode\(/, "journey report must label snapshot vs live links");
+  const journeyReport = read("web/views/JourneyReport.js");
+  assert.match(journeyReport, /journeyLinkMode\(/, "journey report must label snapshot vs live links");
+  assert.match(journeyReport, /InvestigationSummary/, "journey report must render the concise summary");
+  assert.ok(
+    journeyReport.indexOf("<InvestigationSummary") < journeyReport.indexOf('class="journey-stages"'),
+    "summary card must render before detailed journey stages",
+  );
+  const investigationView = read("web/views/Investigation.js");
+  assert.match(investigationView, /InvestigationSummary/, "primary investigation view must render the concise summary");
+  assert.ok(
+    investigationView.indexOf("<InvestigationSummary") < investigationView.indexOf('class="pulse"'),
+    "primary investigation summary must render at the top before stats/stages",
+  );
+  assert.match(investigationView, /Copy investigation link/, "investigation view must expose the copy-link action");
+  assert.match(investigationView, /investigationShareLink\(/, "investigation view must copy the server-owned reproducible route");
+  assert.match(investigationView, /snapshot:\s*this\.sharedSnapshot/, "investigation query must carry the shared findings snapshot");
+  assert.match(investigationView, /liveDestination/, "investigation view must show the live destination observation separately");
+  const summaryView = read("web/views/InvestigationSummary.js");
+  assert.match(summaryView, /summary\.whatHappened/);
+  assert.match(summaryView, /summary\.dataChanged/);
+  assert.match(summaryView, /summary\.trust/);
+  assert.match(summaryView, /summary\.nextSteps/);
+  assert.doesNotMatch(summaryView, /v-html\s*=/);
   assert.match(sources["web/views/DatasetPromotion.js"], /promotionPlanPayload\(/);
   assert.match(sources["web/views/DatasetPromotion.js"], /promotionApplyPayload\(/);
   assert.match(sources["web/views/DatasetPromotion.js"], /openPromoteConfirm\(\)/, "promotion confirmation gate must be preserved");

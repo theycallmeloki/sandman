@@ -62,6 +62,51 @@ With auth disabled, the daemon runs in trusted-LAN mode; browser promotion
 applies still require a same-origin request (see
 [Promote and rollback](#promote-and-rollback)).
 
+### Concise summary and shareable investigation links
+
+The investigation view renders the daemon-owned concise `summary` card at the
+top, before the detailed nine stage panels: headline outcome, what happened,
+why (blocking/advisory reasons and gaps), data changed (changed files versus
+the resolved comparison base, files, bytes), trust/quality (completeness,
+truncation, gap count, quality status/outcome), and evidence-backed next steps
+such as inspecting a failed quality check, comparing changed files, reviewing
+a blocked promotion, reviewing quarantined output, or following a moved live
+branch. Next steps appear only when supported by existing stage evidence, and
+the detailed stages, gaps, evidence targets, and JSON document remain
+available unchanged. The CLI prints the same summary block before the stages
+(`sandman investigate <repo@rev>`); `--json` carries it as an additive
+`summary` key.
+
+Each investigation also exposes a reproducible identity pinned to immutable
+commits: subject commit, comparison base commit, focus job/pipeline,
+destination and its captured destination head, effective bounds, and a
+`findingsSnapshot` digest over the pinned dataset/revision/job/inputs/pipeline/
+quality/comparison findings. The dashboard's **Copy investigation link**
+action copies the current origin plus the server-owned hash route:
+
+```text
+http://<daemon-host>:<port>/#/investigate/<repo>/<subjectCommit>?base=<baseCommit>&destination=<repo@branch>&destinationCommit=<destHead>&job=<jobId>&pipeline=<pipeline>&snapshot=<findingsSnapshot>
+```
+
+Opening that link restores the pinned subject commit, comparison base,
+job/pipeline focus, destination selection, and historical findings; the page
+reports whether the current pinned findings still match the shared
+`findingsSnapshot`. The promotion destination remains a live observation,
+shown separately from the snapshot: if the destination branch head moved after
+the shared link was captured, the dashboard and CLI show the live destination
+change explicitly without mutating the historical findings snapshot. The same
+reproducible identity provides a deterministic CLI command:
+
+```sh
+sandman investigate data@<subjectCommit> --base <baseCommit> --destination data@staging --destination-commit <destHead> --job <jobId> --pipeline <pipeline>
+sandman investigate data@<subjectCommit> --base <baseCommit> --snapshot <findingsSnapshot>
+```
+
+`--snapshot` verifies the pinned findings snapshot and reports
+`snapshot_match: true|false` (a mismatch is reported, not rejected).
+`--destination-commit` reports live destination movement against the captured
+head. Repeated requests over unchanged state remain byte-identical.
+
 ## Read-only exploration flows
 
 All page GET routes are compute-on-read and never create commits, branches,

@@ -115,6 +115,56 @@ page APIs below add bounded, composable views over the same durable evidence.
   truncation, evidence targets, and console links. The Console's primary
   landing `#/investigate` and each dataset page's Investigation tab render the
   journey with working navigation/evidence links and graceful 404/gap states.
+- **Concise investigation summary.** The additive top-level `summary` object
+  gives a quick human answer before the detailed stages without replacing
+  them: `headline` (outcome plus the first authoritative reason/gap message),
+  `outcome` (the same closed vocabulary with precedence `blocked` → `unknown`
+  → `attention` → `ok` → `not_applicable`; `unknown` also covers incomplete,
+  truncated, or gapped investigations), `whatHappened` (dataset, revision,
+  job, quality, and comparison stage summaries joined verbatim),
+  `why[]` (`stage`, `code`, `blocking`, `message` collected from stage
+  reasons and top-level gaps, capped deterministically), `dataChanged`
+  (`available`, `baseCommit`, `changedFiles`, `files`, `bytes`, `message`;
+  unavailable when no base resolved and comparison evidence is missing),
+  `trust` (`complete`, `truncated`, `gaps`, `qualityStatus`, optional
+  `qualityOutcome`, `message`), and `nextSteps[]` (`rel`, `label`, `href`,
+  optional `mode`, `stage`, `kind`). Every field is derived only from the
+  assembled journey stages and the already-loaded quality assessment; no
+  producer, history, or quality derivation is repeated. Next steps are
+  emitted only when backed by existing stage evidence: `inspect-quality`
+  (failed quality check and its quality link/evidence), `review-quarantined`
+  (quarantined count plus producer job link), `compare-changes` (changed
+  files plus compare snapshot link), `review-promotion` (blocked promotion
+  plus promote link), `review-recovery`/`review-rollback` (retry or rollback
+  reasons plus their links), and `follow-latest-branch` (moved subject branch
+  plus explicit live link). Unsupported actions are never fabricated. The CLI
+  prints the summary block before the detailed stages; `--json` carries it as
+  an additive key while preserving the stage document.
+- **Reproducible investigation link and command.** Top-level `reproducible`
+  identifies the shareable investigation: `repo`, pinned `subjectCommit`,
+  optional `comparisonBaseCommit`, `jobId`, `pipeline`, `destination`,
+  `destinationCommit` (the destination head pinned when the investigation was
+  captured), non-default `limits`, `findingsSnapshot` (SHA-256 hex digest over
+  resolved subject/base commits, focus, effective bounds, and stages 1–7
+  dataset through comparison), a deterministic hash `route`, and the copyable
+  `cliCommand`. The route has the form
+  `#/investigate/<repo>/<subjectCommit>?base=<baseCommit>&destination=<dest>&destinationCommit=<destHead>&job=<jobId>&pipeline=<pipeline>&snapshot=<findingsSnapshot>`
+  (values omitted when absent, non-default bounds included when used). The
+  CLI exposes `--snapshot <digest>` and `--destination-commit <commit>`;
+  providing a snapshot reports `snapshotMatch` (true/false) without rejecting
+  the request or mutating the pinned snapshot. Opening the route restores the
+  pinned subject commit, comparison base, job/pipeline focus, destination,
+  and historical dataset/revision/job/inputs/pipeline/quality/comparison
+  findings (including `snapshotMatch: true`). Promotion destination and
+  recovery rollback observations remain live and separate:
+  `reproducible.liveDestination` carries `{repo, branch, commit,
+  snapshotCommit, available, moved, changedDuringRequest}`, comparing the
+  observed current destination head against the pinned `destinationCommit` so
+  a changed destination is explicitly indicated (`moved: true` and
+  `status=changed` in the CLI) without altering the findings snapshot. The
+  Console shows the copied link, CLI command, findings snapshot, snapshot
+  match/mismatch, and live destination status separately; `Copy investigation
+  link` copies the current origin plus the server-owned reproducible route.
 - **Read-only page APIs.** Every `GET /api/v1/datasets/...` endpoint listed
   here is read-only and never creates commits, branches, jobs, manifests,
   events, evaluations, or promotions. Compute-on-read derivations are
@@ -821,7 +871,7 @@ patterns (`web/app.js`):
 | `/datasets/file` | `maxBytes` 262144/1048576; `maxRows` 200/1000 | 400 invalid path/limits; 404 path; `previewAvailable:false` reason; `truncated`/`truncation`. |
 | `/datasets/changed-files` | `limit` 200/1000; offset; base same-repo | 400 invalid base/limits; 404 missing; `hasBase`, `baseSource`, pagination, summary full. |
 | `/datasets/compare` | `jobsLimit` 100/1000; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional same-repo `base`/`destination` | 400 invalid ref/base/bounds/assumptions; 404 missing repo/revision or unresolvable destination; deterministic document with explicit statuses, gaps, truncation, and evidence targets. |
-| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision/base; fixed nine stages with closed statuses, reasons, gaps, evidence, links; subject/base resolved once with separate `requested`, `navigation` identity, and `observed` head metadata; snapshot links/evidence pinned to resolved subject/base commits (`mode: "snapshot"`, `commit`, pinned `ref`/`base`) while explicitly labelled `mode: "live"` links follow mutable branch refs (`latest-browse`, `branch-history`, `destination-live`); promotion source pinned to subject commit with live destination observation; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
+| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline`/`snapshot`/`destinationCommit` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision/base; fixed nine stages with closed statuses, reasons, gaps, evidence, links; additive concise `summary` and `reproducible` identity; subject/base resolved once with separate `requested`, `navigation` identity, and `observed` head metadata; snapshot links/evidence pinned to resolved subject/base commits (`mode: "snapshot"`, `commit`, pinned `ref`/`base`) while explicitly labelled `mode: "live"` links follow mutable branch refs (`latest-browse`, `branch-history`, `destination-live`); promotion source pinned to subject commit with live destination observation separate from `findingsSnapshot`; snapshot mismatch reported via `snapshotMatch` rather than error; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
 | `/datasets/quality` | `jobsLimit` 50/200; `evaluationsLimit` 20/100 | 404 missing repo/ref; unavailable/missing/truncated gaps; never pass on missing required evidence. |
 | `/datasets/consumers` | `jobsLimit` 100/1000 | 404 missing; warnings sorted; jobs bounded with count/truncated. |
 | `/datasets/history` | `limit` 50/200; cap 10000 ancestors | 404 missing; `truncated`/`gaps`; `total` may be explicit null when not counted within bounds. |

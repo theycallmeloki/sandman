@@ -26,7 +26,7 @@ const (
 
 func newDatasetInvestigateCmd() *cobra.Command {
 	var asJSON bool
-	var base, destination, job, pipeline string
+	var base, destination, destinationCommit, job, pipeline, snapshot string
 	var jobsLimit, evaluationsLimit, maxFiles, maxRows, maxBytes int
 	cmd := &cobra.Command{
 		Use:   "investigate <repo@rev>",
@@ -44,7 +44,15 @@ Use --base for an explicit same-repository comparison base, --destination
 to select the promotion destination, and --job/--pipeline to focus related
 work. Every stage lists its gaps and truncation; the top-level complete flag
 is true only when no stage reported a gap or truncation. Bounds follow the
-journey API defaults and caps; 0 selects the server default.`,
+journey API defaults and caps; 0 selects the server default.
+
+Human output prints a concise summary (headline outcome, what happened, why,
+data changed, trust/quality, evidence-backed next steps) before the detailed
+stages, followed by the reproducible pinned route, CLI command, findings
+snapshot, and separate live destination observation. --snapshot verifies a
+shared findings snapshot digest without rejecting a mismatch, and
+--destination-commit reports live destination movement against the captured
+head.`,
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -70,17 +78,19 @@ journey API defaults and caps; 0 selects the server default.`,
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("investigate: %w", err), false)
 				}
 				res, err := cliClient().DatasetJourney(client.DatasetJourneyQuery{
-					Repo:             repo,
-					Ref:              ref,
-					Base:             strings.TrimSpace(base),
-					Destination:      strings.TrimSpace(destination),
-					Job:              strings.TrimSpace(job),
-					Pipeline:         strings.TrimSpace(pipeline),
-					JobsLimit:        jobsLimit,
-					EvaluationsLimit: evaluationsLimit,
-					MaxFiles:         maxFiles,
-					MaxRows:          maxRows,
-					MaxBytes:         maxBytes,
+					Repo:              repo,
+					Ref:               ref,
+					Base:              strings.TrimSpace(base),
+					Destination:       strings.TrimSpace(destination),
+					DestinationCommit: strings.TrimSpace(destinationCommit),
+					Job:               strings.TrimSpace(job),
+					Pipeline:          strings.TrimSpace(pipeline),
+					Snapshot:          strings.TrimSpace(snapshot),
+					JobsLimit:         jobsLimit,
+					EvaluationsLimit:  evaluationsLimit,
+					MaxFiles:          maxFiles,
+					MaxRows:           maxRows,
+					MaxBytes:          maxBytes,
 				})
 				if err != nil {
 					return fmt.Errorf("investigate: %w", err)
@@ -96,8 +106,10 @@ journey API defaults and caps; 0 selects the server default.`,
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON investigation journey document")
 	cmd.Flags().StringVar(&base, "base", "", "same-repository base revision to compare against")
 	cmd.Flags().StringVar(&destination, "destination", "", "promotion destination (<repo>@<branch> or branch)")
+	cmd.Flags().StringVar(&destinationCommit, "destination-commit", "", "expected destination branch head commit for live destination change indication")
 	cmd.Flags().StringVar(&job, "job", "", "producer or output-commit job to focus")
 	cmd.Flags().StringVar(&pipeline, "pipeline", "", "related pipeline to focus")
+	cmd.Flags().StringVar(&snapshot, "snapshot", "", "expected findings snapshot digest to verify against the pinned investigation")
 	cmd.Flags().IntVar(&jobsLimit, "jobs-limit", cliJourneyDefaultJobsLimit, "maximum producer/consumer jobs inspected (0 uses the server default; capped at 1000)")
 	cmd.Flags().IntVar(&evaluationsLimit, "evaluations-limit", cliJourneyDefaultEvaluationsLimit, "maximum contract evaluations inspected (0 uses the server default; capped at 100)")
 	cmd.Flags().IntVar(&maxFiles, "max-files", cliJourneyDefaultMaxFiles, "maximum files sampled for derived evidence (0 uses the server default; capped at 200)")
@@ -138,6 +150,9 @@ func cliDestinationLabel(d *client.DatasetJourneyDestination) string {
 
 func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	fmt.Fprintf(w, "investigate: %s\n", cliRevisionLabel(r.Subject))
+	if r.Summary != nil {
+		renderDatasetJourneySummary(w, *r.Summary)
+	}
 	if r.Navigation != nil {
 		nav := r.Navigation
 		current := nav.CurrentHead
@@ -168,6 +183,9 @@ func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 		fmt.Fprintf(w, "destination: %s commit=%s\n", cliDestinationLabel(r.Destination), r.Destination.Commit)
 	} else {
 		fmt.Fprintf(w, "%s\n", "destination: none")
+	}
+	if r.Reproducible != nil {
+		renderDatasetJourneyReproducible(w, *r.Reproducible)
 	}
 	counts := map[string]int{}
 	for _, st := range r.Stages {
@@ -215,5 +233,64 @@ func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 		for _, g := range r.Gaps {
 			fmt.Fprintf(w, "  - %s %s: %s\n", g.Code, g.Subject, g.Message)
 		}
+	}
+}
+
+func renderDatasetJourneySummary(w io.Writer, s client.DatasetJourneySummary) {
+	fmt.Fprintf(w, "summary:\n")
+	fmt.Fprintf(w, "  headline: %s\n", s.Headline)
+	fmt.Fprintf(w, "  outcome: %s\n", s.Outcome)
+	fmt.Fprintf(w, "  what_happened: %s\n", s.WhatHappened)
+	if len(s.Why) > 0 {
+		fmt.Fprintf(w, "%s\n", "  why:")
+		for _, why := range s.Why {
+			stage := why.Stage
+			if stage == "" {
+				stage = "journey"
+			}
+			fmt.Fprintf(w, "    - [%s] %s blocking=%t: %s\n", stage, why.Code, why.Blocking, why.Message)
+		}
+	}
+	changed := s.DataChanged
+	fmt.Fprintf(w, "  data_changed: available=%t changedFiles=%d files=%d bytes=%d base=%s message=%q\n",
+		changed.Available, changed.ChangedFiles, changed.Files, changed.Bytes, firstNonEmptyCLI(changed.BaseCommit, "none"), changed.Message)
+	trust := s.Trust
+	fmt.Fprintf(w, "  trust_quality: complete=%t truncated=%t gaps=%d qualityStatus=%s qualityOutcome=%s message=%q\n",
+		trust.Complete, trust.Truncated, trust.Gaps, trust.QualityStatus, firstNonEmptyCLI(trust.QualityOutcome, "unknown"), trust.Message)
+	if len(s.NextSteps) > 0 {
+		fmt.Fprintf(w, "%s\n", "  next_steps:")
+		for _, step := range s.NextSteps {
+			fmt.Fprintf(w, "    - [%s] %s -> %s (stage=%s kind=%s mode=%s)\n",
+				step.Rel, step.Label, step.Href, step.Stage, step.Kind, firstNonEmptyCLI(step.Mode, "link"))
+		}
+	}
+}
+
+func renderDatasetJourneyReproducible(w io.Writer, rep client.DatasetJourneyReproducible) {
+	fmt.Fprintf(w, "reproducible:\n")
+	fmt.Fprintf(w, "  route: %s\n", rep.Route)
+	fmt.Fprintf(w, "  command: %s\n", rep.CLICommand)
+	if rep.DestinationCommit != "" {
+		fmt.Fprintf(w, "  destination_commit: %s\n", rep.DestinationCommit)
+	}
+	fmt.Fprintf(w, "  findings_snapshot: %s\n", rep.FindingsSnapshot)
+	match := "not_requested"
+	if rep.SnapshotMatch != nil {
+		match = fmt.Sprintf("%t", *rep.SnapshotMatch)
+	}
+	fmt.Fprintf(w, "  snapshot_match: %s\n", match)
+	if rep.LiveDestination != nil {
+		head := rep.LiveDestination
+		status := "unchanged"
+		if !head.Available {
+			status = "unavailable"
+		} else if head.Moved || head.ChangedDuringRequest {
+			status = "changed"
+		}
+		fmt.Fprintf(w, "  live_destination: %s@%s head=%s snapshot=%s status=%s available=%t moved=%t changedDuringRequest=%t\n",
+			head.Repo, head.Branch, firstNonEmptyCLI(head.Commit, "unavailable"),
+			firstNonEmptyCLI(head.SnapshotCommit, "none"), status, head.Available, head.Moved, head.ChangedDuringRequest)
+	} else {
+		fmt.Fprintf(w, "%s\n", "  live_destination: none")
 	}
 }

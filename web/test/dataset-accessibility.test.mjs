@@ -131,13 +131,14 @@ const DATASET_VIEW_FILES = [
   "web/views/DatasetComparison.js",
   "web/views/DatasetPromotion.js",
   "web/views/DatasetQuality.js",
+  "web/views/InvestigationSummary.js",
 ];
 const datasetSources = DATASET_VIEW_FILES.map(read);
 const datasetSource = datasetSources.join("\n");
 const datasetTemplates = datasetSources.flatMap(extractTemplates);
 
 test("dataset page templates render no unsafe HTML and label every control", () => {
-  assert.equal(datasetTemplates.length, 7, "expected Dataset, shell, investigation, comparison, promotion/plan, and quality templates");
+  assert.equal(datasetTemplates.length, 8, "expected Dataset, shell, investigation, comparison, promotion/plan, quality, and summary templates");
   for (const src of datasetSources) {
     assert.doesNotMatch(src, /v-html\s*=/, "dataset page must never render API/file content as HTML");
   }

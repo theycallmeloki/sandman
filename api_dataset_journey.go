@@ -25,17 +25,19 @@ const (
 )
 
 type journeyParams struct {
-	repo             string
-	ref              string
-	base             string
-	destination      string
-	job              string
-	pipeline         string
-	jobsLimit        int
-	evaluationsLimit int
-	maxFiles         int
-	maxRows          int
-	maxBytes         int
+	repo              string
+	ref               string
+	base              string
+	destination       string
+	job               string
+	pipeline          string
+	jobsLimit         int
+	evaluationsLimit  int
+	maxFiles          int
+	maxRows           int
+	maxBytes          int
+	snapshot          string
+	destinationCommit string
 }
 
 func (d *daemon) registerJourneyRoutes(mux *http.ServeMux) {
@@ -70,17 +72,19 @@ func (d *daemon) datasetJourneyH(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := d.datasetJourney(journeyParams{
-		repo:             repo,
-		ref:              ref,
-		base:             strings.TrimSpace(q.Get("base")),
-		destination:      strings.TrimSpace(q.Get("destination")),
-		job:              strings.TrimSpace(q.Get("job")),
-		pipeline:         strings.TrimSpace(q.Get("pipeline")),
-		jobsLimit:        jobsLimit,
-		evaluationsLimit: evaluationsLimit,
-		maxFiles:         maxFiles,
-		maxRows:          maxRows,
-		maxBytes:         maxBytes,
+		repo:              repo,
+		ref:               ref,
+		base:              strings.TrimSpace(q.Get("base")),
+		destination:       strings.TrimSpace(q.Get("destination")),
+		job:               strings.TrimSpace(q.Get("job")),
+		pipeline:          strings.TrimSpace(q.Get("pipeline")),
+		jobsLimit:         jobsLimit,
+		evaluationsLimit:  evaluationsLimit,
+		maxFiles:          maxFiles,
+		maxRows:           maxRows,
+		maxBytes:          maxBytes,
+		snapshot:          strings.TrimSpace(q.Get("snapshot")),
+		destinationCommit: strings.TrimSpace(q.Get("destinationCommit")),
 	})
 	if err != nil {
 		return err
@@ -336,9 +340,17 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 		state.recoveryStage(),
 	)
 
+	pinnedSnapshot := journeyFindingsSnapshot(&out, state.limits)
 	state.observeJourneyHeads(&out)
 	out.Navigation = journeyNavigationIdentity(ctx, state, &out)
 	finalizeJourneyRollup(&out)
+	qualityOutcome := ""
+	if state.qerr == nil {
+		qualityOutcome = state.qualityDoc.Outcome
+	}
+	summary := journeySummaryFor(&out, qualityOutcome)
+	out.Summary = &summary
+	out.Reproducible = journeyReproducibleFor(ctx, state, &out, pinnedSnapshot, p.snapshot, p.destinationCommit)
 	return out, nil
 }
 

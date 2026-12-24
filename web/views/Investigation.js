@@ -7,19 +7,23 @@ import { api } from "../shared.js";
 import {
   datasetHref,
   investigateHref,
+  investigationShareLink,
+  journeyLiveDestination,
   journeyNavigation,
   journeyObservedHeads,
   journeyQueryPath,
+  journeyReproducible,
   journeySnapshotSummary,
   parseDatasetQuery,
   shortHash,
 } from "../dataset.js";
 import { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus } from "../eva/index.js";
+import InvestigationSummary from "./InvestigationSummary.js";
 import JourneyReport from "./JourneyReport.js";
 
 export default {
   name: "Investigation",
-  components: { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus, JourneyReport },
+  components: { EvaAlert, EvaButton, EvaCard, EvaSection, EvaStat, EvaStatus, InvestigationSummary, JourneyReport },
   props: {
     repo: { type: String, default: "" },
     revision: { type: String, default: "" },
@@ -37,9 +41,18 @@ export default {
     formRef: "",
     base: "",
     destination: "",
+    destinationCommit: "",
     job: "",
     pipeline: "",
+    sharedSnapshot: "",
+    jobsLimit: "",
+    evaluationsLimit: "",
+    maxFiles: "",
+    maxRows: "",
+    maxBytes: "",
     showFocus: false,
+    copyStatus: "",
+    copyErr: "",
   }),
   computed: {
     routeKey() { return this.repo + "\0" + this.revision + "\0" + this.qs; },
@@ -49,6 +62,16 @@ export default {
     gaps() { return this.journey && Array.isArray(this.journey.gaps) ? this.journey.gaps : []; },
     snapshot() { return journeySnapshotSummary(this.journey); },
     navigation() { return journeyNavigation(this.journey); },
+    reproducible() { return journeyReproducible(this.journey); },
+    shareLink() {
+      const rep = this.reproducible;
+      if (!rep || !rep.route) return "";
+      const base = typeof window !== "undefined" && window.location
+        ? window.location.origin + window.location.pathname
+        : "";
+      return investigationShareLink(this.journey, base);
+    },
+    liveDestination() { return journeyLiveDestination(this.journey); },
     observedHeads() { return journeyObservedHeads(this.journey); },
     headWarnings() { return this.snapshot ? this.snapshot.warnings : []; },
     okCount() { return this.stageCount("ok"); },
@@ -72,9 +95,18 @@ export default {
       this.formRef = this.revision || q.ref || "";
       this.base = q.base || "";
       this.destination = q.destination || "";
+      this.destinationCommit = q.destinationCommit || "";
       this.job = q.job || "";
       this.pipeline = q.pipeline || "";
-      this.showFocus = !!(this.base || this.destination || this.job || this.pipeline);
+      this.sharedSnapshot = q.snapshot || "";
+      this.jobsLimit = q.jobsLimit || "";
+      this.evaluationsLimit = q.evaluationsLimit || "";
+      this.maxFiles = q.maxFiles || "";
+      this.maxRows = q.maxRows || "";
+      this.maxBytes = q.maxBytes || "";
+      this.copyStatus = "";
+      this.copyErr = "";
+      this.showFocus = !!(this.base || this.destination || this.destinationCommit || this.job || this.pipeline || this.sharedSnapshot || this.jobsLimit || this.evaluationsLimit || this.maxFiles || this.maxRows || this.maxBytes);
       if (!this.hasSubject) {
         this.journey = null;
         this.err = "";
@@ -93,8 +125,15 @@ export default {
           ref: this.revision,
           base: this.base,
           destination: this.destination,
+          destinationCommit: this.destinationCommit,
           job: this.job,
           pipeline: this.pipeline,
+          snapshot: this.sharedSnapshot,
+          jobsLimit: this.jobsLimit,
+          evaluationsLimit: this.evaluationsLimit,
+          maxFiles: this.maxFiles,
+          maxRows: this.maxRows,
+          maxBytes: this.maxBytes,
         }));
         if (s !== this.seq) return;
         this.journey = data;
@@ -163,7 +202,42 @@ export default {
       if (!nav || !nav.currentBranch || !nav.subjectRepo) return "";
       return datasetHref(nav.subjectRepo, nav.requestedRef || nav.currentBranch, "browse");
     },
+    async copyInvestigationLink() {
+      const link = this.shareLink;
+      if (!link) return;
+      this.copyStatus = "";
+      this.copyErr = "";
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(link);
+          this.copyStatus = "copied investigation link";
+          return;
+        }
+      } catch (e) {
+        // fall through to the selection fallback
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = link;
+        ta.setAttribute("readonly", "");
+        ta.setAttribute("aria-hidden", "true");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) {
+          this.copyStatus = "copied investigation link";
+          return;
+        }
+      } catch (e) {
+        // fall through to explicit unavailable status
+      }
+      this.copyErr = "copy unavailable; select the investigation link to copy";
+    },
     cliCommand() {
+      if (this.reproducible && this.reproducible.cliCommand) return this.reproducible.cliCommand;
       if (!this.hasSubject) return "";
       let cmd = "sandman investigate " + this.repo + "@" + this.revision;
       if (this.base) cmd += " --base " + this.base;
@@ -184,6 +258,7 @@ export default {
         <template #actions>
           <a v-if="journey" class="pill link" :href="datasetBrowseHref()">open dataset page (commit {{ shortCommit(journey.subject.commit) }})</a>
           <a v-if="liveBranchHref()" class="pill link" :href="liveBranchHref()">latest branch head (live)</a>
+          <EvaButton v-if="journey && shareLink" size="sm" aria-label="Copy investigation link" @click="copyInvestigationLink">copy investigation link</EvaButton>
         </template>
         <form class="ds-toolbar" aria-label="dataset investigation" @submit.prevent="submitInvestigation">
           <input class="ds-input" v-model="formRepo" placeholder="repo" aria-label="repository">
@@ -214,6 +289,7 @@ export default {
       </EvaSection>
 
       <template v-if="hasSubject && journey">
+        <InvestigationSummary :journey="journey" />
         <section class="pulse">
           <EvaStat label="stages" :value="stages.length" />
           <EvaStat label="ok" :value="okCount" tone="mint" />
@@ -255,7 +331,33 @@ export default {
           </EvaAlert>
         </EvaSection>
 
-        <JourneyReport :journey="journey" />
+        <EvaSection v-if="reproducible && shareLink" title="Reproducible investigation link">
+          <EvaCard dense>
+            <label>
+              <span>reproducible investigation link</span>
+              <input class="ds-input ds-mono" readonly :value="shareLink" aria-label="reproducible investigation link">
+            </label>
+            <p class="muted ds-mono">CLI: {{ reproducible.cliCommand }}</p>
+            <p class="muted ds-mono">findings snapshot: {{ reproducible.findingsSnapshot }}</p>
+            <p v-if="copyStatus" class="muted" role="status" aria-live="polite">{{ copyStatus }}</p>
+            <p v-if="copyErr" class="muted" role="status" aria-live="polite">{{ copyErr }}</p>
+            <EvaAlert v-if="reproducible.snapshotMatch === false" tone="warning" title="findings snapshot mismatch">
+              Shared snapshot {{ reproducible.requestedSnapshot }} does not match the current pinned findings snapshot {{ reproducible.findingsSnapshot }}. Historical stage facts remain pinned to the resolved commits; live destination state is reported separately.
+            </EvaAlert>
+            <p v-else-if="reproducible.snapshotMatch === true" class="muted">findings snapshot matches the shared snapshotted investigation.</p>
+          </EvaCard>
+          <EvaAlert v-if="liveDestination" :tone="liveDestination.status === 'unchanged' ? 'info' : 'warning'" title="live destination observation" :data-live-destination="liveDestination.status">
+            <span>
+              Live destination <b>{{ liveDestination.label }}</b>:
+              <template v-if="liveDestination.status === 'unchanged'">unchanged (head <span class="ds-mono">{{ shortCommit(liveDestination.commit) }}</span> matches plan snapshot <span class="ds-mono">{{ shortCommit(liveDestination.snapshotCommit) }}</span>).</template>
+              <template v-else-if="liveDestination.status === 'changed'">changed (observed head <span class="ds-mono">{{ shortCommit(liveDestination.commit) }}</span> differs from plan snapshot <span class="ds-mono">{{ shortCommit(liveDestination.snapshotCommit) }}</span>).</template>
+              <template v-else>unavailable (plan snapshot <span class="ds-mono">{{ shortCommit(liveDestination.snapshotCommit) }}</span>).</template>
+            </span>
+            <p class="muted">Live destination state is an observation kept separate from the shared findings snapshot.</p>
+          </EvaAlert>
+        </EvaSection>
+
+        <JourneyReport :journey="journey" hide-summary />
       </template>
 
       <EvaSection v-if="!hasSubject" title="Choose a dataset revision">
