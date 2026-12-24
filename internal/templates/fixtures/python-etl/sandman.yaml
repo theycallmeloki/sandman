@@ -30,7 +30,6 @@ pipelines:
       - |
         python3 - <<'PY'
         import csv
-        import glob
         import json
         import os
 
@@ -38,10 +37,21 @@ pipelines:
         out_dir = os.environ.get("OUT", "/sandman/out")
         os.makedirs(out_dir, exist_ok=True)
 
-        rows = []
-        rows_read = 0
-        files = sorted(glob.glob(os.path.join(in_dir, "*.csv")))
-        for path in files:
+        def csv_files(root):
+            found = []
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames.sort()
+                for name in sorted(filenames):
+                    if name.lower().endswith(".csv"):
+                        full = os.path.join(dirpath, name)
+                        rel = os.path.relpath(full, root).replace(os.sep, "/")
+                        found.append((rel, full))
+            found.sort()
+            return found
+
+        def load_rows(path):
+            rows = []
+            rows_read = 0
             with open(path, newline="", encoding="utf-8") as fh:
                 for row in csv.DictReader(fh):
                     rows_read += 1
@@ -54,20 +64,38 @@ pipelines:
                         "amount": f"{float(row.get('amount') or 0):.2f}",
                         "status": status,
                     })
+            rows.sort(key=lambda r: (r["order_id"], r["customer"]))
+            return rows, rows_read
 
-        rows.sort(key=lambda r: (r["order_id"], r["customer"]))
-        with open(os.path.join(out_dir, "clean.csv"), "w", newline="", encoding="utf-8") as fh:
-            writer = csv.DictWriter(fh, fieldnames=["order_id", "customer", "amount", "status"], lineterminator="\n")
-            writer.writeheader()
-            writer.writerows(rows)
+        def write_outputs(clean_rel, summary_rel, rows, rows_read, input_files):
+            clean_path = os.path.join(out_dir, *clean_rel.split("/"))
+            os.makedirs(os.path.dirname(clean_path), exist_ok=True)
+            with open(clean_path, "w", newline="", encoding="utf-8") as fh:
+                writer = csv.DictWriter(fh, fieldnames=["order_id", "customer", "amount", "status"], lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(rows)
 
-        summary = {
-            "inputFiles": len(files),
-            "rowsRead": rows_read,
-            "rowsWritten": len(rows),
-            "totalAmount": round(sum(float(r["amount"]) for r in rows), 2),
-        }
-        with open(os.path.join(out_dir, "summary.json"), "w", encoding="utf-8") as fh:
-            json.dump(summary, fh, indent=2, sort_keys=True)
-            fh.write("\n")
+            summary = {
+                "inputFiles": input_files,
+                "rowsRead": rows_read,
+                "rowsWritten": len(rows),
+                "totalAmount": round(sum(float(r["amount"]) for r in rows), 2),
+            }
+            summary_path = os.path.join(out_dir, *summary_rel.split("/"))
+            os.makedirs(os.path.dirname(summary_path), exist_ok=True)
+            with open(summary_path, "w", encoding="utf-8") as fh:
+                json.dump(summary, fh, indent=2, sort_keys=True)
+                fh.write("\n")
+
+        files = csv_files(in_dir)
+        if len(files) == 1 and "/" not in files[0][0]:
+            # Default single-file input keeps the original clean.csv and summary.json layout.
+            rows, rows_read = load_rows(files[0][1])
+            write_outputs("clean.csv", "summary.json", rows, rows_read, len(files))
+        else:
+            # Multi-file inputs write one dataset per input path so datum outputs never merge.
+            for rel, full in files:
+                rows, rows_read = load_rows(full)
+                stem = os.path.splitext(rel)[0]
+                write_outputs("clean/" + rel, "summary/" + stem + ".json", rows, rows_read, 1)
         PY

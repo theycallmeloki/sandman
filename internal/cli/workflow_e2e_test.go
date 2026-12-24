@@ -1256,7 +1256,7 @@ contexts:
 	workflowAssertNoSecrets(t, "contexts.yaml", string(finalContexts), secrets)
 
 	// init-managed/seeded project files are intact; data/ holds only the
-	// sample file (no watch journal leaked into data/).
+	// seeded sample files (no watch journal leaked into data/).
 	for rel, want := range managedSnapshot {
 		got, err := os.ReadFile(filepath.Join(projectDir, filepath.FromSlash(rel)))
 		if err != nil {
@@ -1270,8 +1270,19 @@ contexts:
 	if err != nil {
 		t.Fatalf("read data dir: %v", err)
 	}
-	if len(dataEntries) != 1 || dataEntries[0].Name() != "orders.csv" {
+	if len(dataEntries) != 2 || dataEntries[0].Name() != "orders" || dataEntries[1].Name() != "orders.csv" {
 		t.Fatalf("data/ contains unexpected files: %v", dataEntries)
+	}
+	monthlyEntries, err := os.ReadDir(filepath.Join(projectDir, "data", "orders"))
+	if err != nil {
+		t.Fatalf("read data/orders dir: %v", err)
+	}
+	var monthlyNames []string
+	for _, entry := range monthlyEntries {
+		monthlyNames = append(monthlyNames, entry.Name())
+	}
+	if strings.Join(monthlyNames, ",") != "april.csv,february.csv,january.csv,march.csv" {
+		t.Fatalf("data/orders contains unexpected files: %v", monthlyNames)
 	}
 	if _, err := os.ReadDir(filepath.Join(devRunDir, "watch")); err != nil {
 		t.Fatalf("dev watch dir missing: %v", err)

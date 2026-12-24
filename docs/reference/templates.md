@@ -19,7 +19,7 @@ no aliases:
 
 | Template | Input name / glob | Sample file under `data/` | Pipeline (output repo = pipeline name) | Output files in `$OUT` |
 | --- | --- | --- | --- | --- |
-| `python-etl` | `raw_files` / `/*.csv` | `orders.csv` | `transform` | `clean.csv`, `summary.json` |
+| `python-etl` | `raw_files` / `/*.csv` | `orders.csv` (optional `orders/january..april.csv`) | `transform` | `clean.csv`, `summary.json` (per-input `clean/<path>`, `summary/<path>.json` with `.csv` replaced) |
 | `document-ocr` | `documents` / `/*.pgm` | `receipt.pgm` (P2 ASCII PGM) | `ocr` | `ocr.json`, `ocr.txt` |
 | `embeddings` | `corpus` / `/*.jsonl` | `corpus.jsonl` | `embed` | `embeddings.jsonl`, `index.json` |
 | `model-evaluation` | `dataset` / `/*.csv` | `evaluation.csv` | `evaluate` | `metrics.json`, `report.md` |
@@ -28,11 +28,20 @@ no aliases:
 
 What each deterministic starter does:
 
-- **`python-etl` (`transform`)**: reads CSV rows from `raw_files`, normalizes
-  fields, drops `cancelled` orders, sorts by order ID and customer, and
-  writes `clean.csv` plus `summary.json` (`inputFiles`, `rowsRead`,
-  `rowsWritten`, `totalAmount`). The sample `orders.csv` has five rows; the
-  output has four rows and `totalAmount: 272.5`.
+- **`python-etl` (`transform`)**: recursively reads CSV rows from
+  `raw_files`, normalizes fields, drops `cancelled` orders, sorts by order ID
+  and customer, and writes `summary.json` (`inputFiles`, `rowsRead`,
+  `rowsWritten`, `totalAmount`). The default `orders.csv` has five rows and
+  keeps the single-file layout: `clean.csv` with four rows and
+  `totalAmount: 272.5`. The template also seeds optional monthly fixtures
+  `data/orders/january.csv`, `february.csv`, `march.csv`, and `april.csv`.
+  They are not matched by the default `/*.csv` glob; changing the glob to
+  `/orders/*.csv` processes them as four independent datums (one file per
+  datum). Multi-file or nested input writes per-datum `clean/<relative-path>`
+  and `summary/<relative-path without .csv>.json` so datum outputs never
+  merge, and editing only `data/orders/march.csv` reruns one datum while the
+  other three are reused. See the
+  [optional quickstart follow-up](../getting-started/quickstart.md#optional-partial-reuse-across-monthly-orders).
 - **`document-ocr` (`ocr`)**: parses P2 ASCII PGM images from `documents`,
   counts dark pixels, and writes `ocr.json` (document metadata, dark-pixel
   counts, ASCII rendering rows) plus `ocr.txt` (header plus deterministic
@@ -130,6 +139,10 @@ the manifest itself records:
     "README.md": { "role": "managed", "sha256": "<hex>" },
     ".gitignore": { "role": "managed", "sha256": "<hex>" },
     "data/orders.csv": { "role": "seeded", "sha256": "<hex>" },
+    "data/orders/april.csv": { "role": "seeded", "sha256": "<hex>" },
+    "data/orders/february.csv": { "role": "seeded", "sha256": "<hex>" },
+    "data/orders/january.csv": { "role": "seeded", "sha256": "<hex>" },
+    "data/orders/march.csv": { "role": "seeded", "sha256": "<hex>" },
     ".sandman/contexts.yaml": { "role": "seeded", "sha256": "<hex>" },
     ".sandman/workspace.yaml": { "role": "seeded", "sha256": "<hex>" }
   },
@@ -227,10 +240,18 @@ timestamps), including when conflicts occur:
     { "path": ".sandman/workspace.yaml", "action": "created" },
     { "path": "README.md", "action": "created" },
     { "path": "data/orders.csv", "action": "created" },
+    { "path": "data/orders/april.csv", "action": "created" },
+    { "path": "data/orders/february.csv", "action": "created" },
+    { "path": "data/orders/january.csv", "action": "created" },
+    { "path": "data/orders/march.csv", "action": "created" },
     { "path": "sandman.yaml", "action": "created" }
   ],
   "sampleData": [
-    { "repo": "raw", "branch": "master", "path": "orders.csv" }
+    { "repo": "raw", "branch": "master", "path": "orders.csv" },
+    { "repo": "raw", "branch": "master", "path": "orders/april.csv" },
+    { "repo": "raw", "branch": "master", "path": "orders/february.csv" },
+    { "repo": "raw", "branch": "master", "path": "orders/january.csv" },
+    { "repo": "raw", "branch": "master", "path": "orders/march.csv" }
   ],
   "conflicts": [],
   "nextSteps": ["cd /tmp/python-etl-demo", "sandman dev --once"]
