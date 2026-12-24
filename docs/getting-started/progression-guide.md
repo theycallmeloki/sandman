@@ -1,13 +1,14 @@
 # Progression guide: local run to promoted revision
 
-This guide walks one concrete path through the current CLI:
+This guide continues from the completed local investigation walkthrough in
+[quickstart.md](quickstart.md). It does not repeat local setup, source edits,
+inspection, or revision comparison; it assumes those steps are done and covers
+the next path:
 
-1. run a template project locally;
-2. inspect its output, job record, and dashboard;
-3. modify the input and re-run;
-4. inspect provenance, lineage, and execution differences;
-5. add a worker to a control plane; and
-6. promote a successful dataset revision and preview its rollback.
+1. adding another worker;
+2. deploying a project to a distributed control plane;
+3. promoting a successful revision; and
+4. previewing and applying rollback.
 
 It is a workflow map, not a new reference. The contracts live in
 [quickstart.md](quickstart.md), [local-workflows.md](local-workflows.md),
@@ -20,16 +21,26 @@ ports vary. Steps marked **[deployment-only]** need a second host or a
 long-lived control plane and were not executed here; the local equivalents
 that were executed are shown alongside them.
 
-## Prerequisites and scope
+## Starting conditions
 
-- Linux or macOS with a built or installed `sandman` binary on `PATH`
-  (`make build` produces `./sandman`).
-- Docker CLI and daemon running for the templates, because every template
-  declares `placement: cpu`. The template image `python:3.12-slim` must be
-  present locally or pullable (first pull needs network).
-- Loopback port `14242` free for `sandman dev` (or pass `--port 0`). `dev`
-  binds loopback only, disables mDNS, and keeps all runtime state under the
-  project's `.sandman/dev/`.
+- The [quickstart](quickstart.md) is complete in `python-etl-demo`: `init`,
+  `validate`, and `dev` ran, the first revision was inspected, `data/orders.csv`
+  was edited and re-run, revisions were compared, and the failed-quality and
+  blocked-promotion steps were observed. Template details are in
+  [templates.md](../reference/templates.md) and `dev` behavior in
+  [local-dev.md](../reference/local-dev.md).
+- Prerequisites from [quickstart.md](quickstart.md#prerequisites) still apply:
+  a built or installed `sandman` binary on `PATH`, Docker CLI and daemon with
+  the `python:3.12-slim` image available, and loopback port `14242` free (or
+  pass `--port 0`). `dev` binds loopback only, disables mDNS, and keeps all
+  runtime state under the project's `.sandman/dev/`.
+- Commit and job values captured in the quickstart remain usable: `COMMIT1`
+  is the earlier finished revision, `COMMIT2` is the newer finished revision,
+  and `ADDR=127.0.0.1:14242` is the local `dev` address. Below, `<commit-1>`
+  and `<commit-2>` mean `COMMIT1` and `COMMIT2`; `<address>` is `$ADDR` for
+  the local session or the control-plane address from
+  [installation.md](installation.md#start-a-control-plane-and-worker) for a
+  separate plane.
 - A trusted private network for any multi-host step. Sandman assumes one team
   on a private LAN, not a multi-tenant cluster; see
   [product-positioning.md](../concepts/product-positioning.md).
@@ -48,185 +59,11 @@ There is no top-level `sandman provenance` or `sandman dataset` verb in the
 current CLI. Provenance and dataset inspection use `sandman lineage`,
 `sandman trace`, `sandman diff`, `sandman job inspect|reproduce|compare`, the
 dashboard dataset page ([dataset-exploration.md](../guides/dataset-exploration.md)),
-and the read-only API.
+and the read-only API; the quickstart and
+[dataset-analysis.md](../guides/dataset-analysis.md) cover those
+investigations.
 
-## 1. Local run
-
-Scaffold, validate, and run the template as in
-[quickstart.md](quickstart.md#1-generate-and-run); the
-[expected output](quickstart.md#2-inspect-the-first-revision) lists the seven
-generated files, the `validate` summary, and the `transform@master` output
-(`clean.csv`, `summary.json`) with the `summary.json` values used below.
-Template details are in [templates.md](../reference/templates.md) and `dev`
-behavior in [local-dev.md](../reference/local-dev.md).
-
-`dev --once` exits `0` only when the job and cleanup succeed, and stops the
-daemon, so inspect during a long-running `sandman dev` session as below.
-
-## 2. Inspect output
-
-Start the interactive loop in one terminal from the project directory:
-
-```sh
-sandman dev
-```
-
-Keep it running (`Ctrl-C` stops cleanly and exits `130`). In a second
-terminal from the same directory, inspect the output repository and project
-status:
-
-```sh
-sandman ls transform@master --addr 127.0.0.1:14242
-sandman get transform@master:summary.json --addr 127.0.0.1:14242
-sandman get transform@master:clean.csv --addr 127.0.0.1:14242
-sandman status sandman.yaml --context dev
-sandman ps transform --addr 127.0.0.1:14242 --json
-```
-
-Expected observations:
-
-- `ls` lists `clean.csv` and `summary.json` with sizes.
-- `get` prints the quickstart `summary.json` and the four non-cancelled rows.
-- `status` reports `status: in-sync`, `context: dev (127.0.0.1:14242)`,
-  `raw: deployed`, `transform` at `v1`, `failed=0`, and no drift.
-- `ps --json` returns a job array; the successful job carries its `id`, input
-  `inputCommits`, `outputCommit`, `state`, `worker`, and `imageDigest`.
-- The dashboard is served at `http://127.0.0.1:14242/`. The dataset page for
-  this revision is at
-  `http://127.0.0.1:14242/#/datasets/transform/master/lineage`.
-- A successful template job's log may be empty because the transform prints
-  nothing. The job record, manifest, and output commit are the evidence:
-
-  ```sh
-  sandman logs --job <job-id> --addr 127.0.0.1:14242
-  ```
-
-If `dev` was started with a non-default `--port`, replace `14242` or edit the
-`dev` context; `dev` warns when the override differs from
-`.sandman/contexts.yaml`.
-
-## 3. Modify and re-run
-
-With `sandman dev` still running, edit `data/orders.csv` in the project.
-For example, mark order `1002` as `paid` and append one row:
-
-```sh
-sed -i 's/1002,globex,89.00,pending/1002,globex,89.00,paid/' data/orders.csv
-echo "1006,initech,10.00,paid" >> data/orders.csv
-```
-
-The dev watcher notices the change, publishes a new immutable commit to
-`raw@master`, and triggers a new `transform` job for the unchanged pipeline
-version. Deletions are not propagated by watch, and edits are debounced and
-serialized.
-
-Observe the new job and output:
-
-```sh
-sandman ps transform --addr 127.0.0.1:14242
-sandman get transform@master:summary.json --addr 127.0.0.1:14242
-```
-
-With the example edit, the new summary is:
-
-```json
-{
-  "inputFiles": 1,
-  "rowsRead": 6,
-  "rowsWritten": 5,
-  "totalAmount": 282.5
-}
-```
-
-Editing `sandman.yaml` instead validates the file and applies a new deployment
-through the normal project transaction path; a changed pipeline definition
-creates a new pipeline version. An invalid edit keeps the last good
-deployment and prints `reload: invalid`. Removing a pipeline from
-`sandman.yaml` is not applied by watch; run an explicit `sandman apply`.
-
-## 4. Inspect lineage, provenance, and comparison
-
-Use the two successful jobs and output commits from steps 1 and 3 as `<job-1>`,
-`<job-2>`, `<commit-1>`, and `<commit-2>`. A compact way to collect them is:
-
-```sh
-sandman ps transform --addr 127.0.0.1:14242 --json \
-  | jq -r 'sort_by(.started)[] | [.id, .outputCommit, .state] | @tsv'
-```
-
-### Job record and reproducibility manifest
-
-```sh
-sandman job inspect <job-1> --addr 127.0.0.1:14242
-sandman job reproduce <job-1> --addr 127.0.0.1:14242
-sandman job reproduce <job-1> --addr 127.0.0.1:14242 --export manifest.json
-```
-
-Expected observations:
-
-- `job inspect` shows pipeline version, input/output commits, image digest,
-  worker, output commit, and the persisted revision assessment. Templates
-  declare no quality policy, so it includes the warning
-  `quality_policy_absent: no quality policy was declared; quality evidence is
-  not required`.
-- `job reproduce` writes one versioned JSON manifest to stdout (or to
-  `--export`): pipeline version and ref, input bindings and commits, output
-  commit, image digest, worker identity/kind/labels, runtime, transform, and
-  datum results.
-
-### Lineage and per-file trace
-
-```sh
-sandman lineage transform@master --addr 127.0.0.1:14242 --json
-sandman lineage transform@<commit-2> --addr 127.0.0.1:14242 --json
-sandman trace transform@master:summary.json --addr 127.0.0.1:14242 --json
-```
-
-Expected observations:
-
-- `lineage` returns `complete: true`, `gaps: []`, a node for the output commit
-  and its input commit, the input commit in `provenance`, and a
-  `producerJob` naming the pipeline version, worker
-  (`sandman-dev-python-etl-demo`, kind `worker`, label `cpu`), image digest,
-  and input bindings. Missing evidence is reported in `gaps` rather than
-  fabricated.
-- `trace` resolves `summary.json` to its producing datum, input file hashes,
-  output blob hash, pipeline version, execution identity, worker, and bounded
-  logs. The sample report may set `complete: false` with explicit gaps when
-  optional evidence such as logs or earlier versions is absent; check `gaps`
-  rather than assuming an incomplete report is a failure.
-
-### Dataset diff and job comparison
-
-```sh
-sandman diff transform@<commit-1> transform@<commit-2> --addr 127.0.0.1:14242
-sandman job compare <job-1> <job-2> --addr 127.0.0.1:14242
-sandman job compare <job-1> <job-2> --addr 127.0.0.1:14242 --json
-```
-
-Expected observations:
-
-- `diff` reports `modified 2` for this edit (`clean.csv` and `summary.json`)
-  with old/new sizes and content hashes. Rename detection is `none`, so a
-  rename appears as an add plus a delete.
-- `job compare` reports `result: executions differ in N field(s)` with changed
-  input commit, datum input/output hashes, output commit, and timestamps. It
-  compares immutable manifests and lineage, identifies differences by field,
-  and never includes environment or secret values. Comparing a replay with
-  its original is the intended way to check whether execution fields match;
-  see [job-compare.md](../guides/job-compare.md) and
-  [reproduce-replay.md](../guides/reproduce-replay.md).
-
-Useful adjacent read-only diagnostics:
-
-```sh
-sandman explain job <job-2> --addr 127.0.0.1:14242
-sandman explain pipeline transform --addr 127.0.0.1:14242
-sandman explain placement <job-2> --addr 127.0.0.1:14242
-sandman check --deep --repo transform --addr 127.0.0.1:14242
-```
-
-## 5. Add another worker
+## 1. Add another worker
 
 The `sandman dev` worker is private to the dev session: it is named
 `sandman-dev-<project>`, uses a per-run token, and stops with `dev`. To
@@ -246,6 +83,8 @@ daemon's local runner. See
 [worker-draining.md](../operations/worker-draining.md) for placement scoring,
 draining, and shutdown behavior.
 
+## 2. Deploy to a distributed control plane
+
 **[deployment-only] Remote execution host and project deployment.** Use the
 [deployment walkthrough](installation.md#deploy-a-project-to-a-distributed-control-plane)
 for the remote worker (`-advertise`, shared `SANDMAN_WORKER_TOKEN`, mDNS or
@@ -254,14 +93,14 @@ explicit sample publication with `sandman put`. `sandman worker` is an
 execution host only; it is not a second daemon and is not a target for
 `sandman run <node>`.
 
-## 6. Promote a successful revision
+## 3. Promote a successful revision
 
 Promotion requires a destination branch that already exists in the **same
 repository** and has a finished head. On the control plane holding the output
 repository, create a destination branch at an earlier finished commit, then
 promote the newer finished revision onto it. Using the loopback control plane
 from the deployment walkthrough (or `sandman dev` on `127.0.0.1:14242`), first
-obtain the commits:
+obtain the commits captured in the quickstart (`COMMIT1` and `COMMIT2`):
 
 ```sh
 sandman branch inspect transform master --addr <address>
@@ -332,7 +171,7 @@ timestamps. Retrying an ambiguous apply with the same
 moving the branch twice. A concurrent destination move is refused with
 `destination_head_changed`; re-plan and review instead of forcing a ref.
 
-### Preview rollback
+## 4. Preview and apply rollback
 
 Rollback restores the destination to the `rollbackRevision` recorded by the
 active completed promotion, using the same CAS, idempotency, and audit
@@ -366,8 +205,8 @@ downstream policies, evidence checks, and failure handling are documented in
 
 ## Related references
 
-- [quickstart.md](quickstart.md): local-first first commands and local
-  walkthrough.
+- [quickstart.md](quickstart.md): local-first first commands, inspection,
+  edit/re-run, lineage, comparison, and failed-quality walkthrough.
 - [installation.md](installation.md): service installation, remote workers,
   and deploying the project to a second or remote control plane.
 - [local-workflows.md](local-workflows.md): local workflow overview and links.

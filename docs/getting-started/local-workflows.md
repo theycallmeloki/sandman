@@ -124,9 +124,9 @@ The CLI verb, flag, address, and output inventory is owned by
 
 - [quickstart.md](quickstart.md): local-first first commands and expected
   output.
-- [progression-guide.md](progression-guide.md): guided path from the local run
-  through inspection, edit/re-run, lineage and job comparison, adding a
-  worker, and promoting and rolling back a revision.
+- [progression-guide.md](progression-guide.md): continuation after the
+  quickstart through adding a worker, deploying, promoting, and rolling back a
+  revision.
 - [templates.md](../reference/templates.md) and
   [local-dev.md](../reference/local-dev.md): template catalogue and local dev
   reference.
