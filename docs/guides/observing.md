@@ -140,13 +140,18 @@ operator console organized around questions, not resource types:
   Job and datum pages also render the read-only incremental execution
   explanation (cache policy, execution identity, conserved counts and
   by-reason totals, bounded datum reason codes with evidence links,
-  observed-vs-inferred-vs-unknown provenance, `insufficient_history` for missing,
-  pruned, truncated or ambiguous predecessor evidence, history-scan
-  truncation, transfer cache availability, and explicit
-  unavailable/truncated/gap states) from the same API document as
-  `sandman explain job` and `sandman datum inspect`. Earlier-job
-  explanations are immutable when later jobs appear; see the incremental
-  contract in [json-contracts.md](../reference/json-contracts.md).
+  observed-vs-inferred-vs-unknown provenance, recorded observed decisions
+  rendered separately from supplementary inferred related history,
+  `insufficient_history` for missing, pruned, truncated or ambiguous
+  predecessor evidence, history-scan usage/avoidance status and truncation,
+  transfer cache availability, and explicit unavailable/truncated/gap
+  states) from the same API document as `sandman explain job` and
+  `sandman datum inspect`. Before any reconstruction, recorded cache
+  decisions are used first; complete recorded decision evidence skips the
+  bounded history scan and missing legacy fields are reconstructed with
+  explicit gaps. Earlier-job explanations are immutable when later jobs
+  appear; see the incremental contract in
+  [json-contracts.md](../reference/json-contracts.md).
 - **Fleet**: what runs where? Execution hosts with heartbeat freshness,
   service pipelines, and the build.
 - **Dataset**: a routed revision workflow page at

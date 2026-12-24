@@ -140,10 +140,13 @@ func TestExplainJobClientDecodesIncrementalBlock(t *testing.T) {
 			InputBindings: []ExplainInputBinding{}, InputCommits: []string{},
 			Blockers: []string{}, Dependencies: []ExplainDependency{},
 			Incremental: &JobIncremental{
-				SchemaVersion:        IncrementalSchemaVersion,
-				Available:            true,
-				HistoryScanTruncated: true,
-				CachePolicy:          IncrementalCachePolicy{Mode: "live"},
+				SchemaVersion:          IncrementalSchemaVersion,
+				Available:              true,
+				HistoryScanTruncated:   true,
+				HistoryScanUsed:        true,
+				HistoryScanNotNeeded:   false,
+				HistoryScanRecordsRead: 2,
+				CachePolicy:            IncrementalCachePolicy{Mode: "live"},
 				Counts: IncrementalCounts{
 					Total: 1, Skipped: 1,
 					ByReason: []IncrementalReasonCount{{Code: IncrementalReasonLiveDedupHit, Count: 1}},
@@ -154,6 +157,15 @@ func TestExplainJobClientDecodesIncrementalBlock(t *testing.T) {
 					Provenance: IncrementalProvenanceObserved, PreviousJobID: "j0",
 					MismatchFields: []string{},
 					Evidence:       []IncrementalEvidence{{Kind: "job", ID: "j1", Target: "/api/v1/explain/job/j1"}},
+					ObservedDecision: &IncrementalObservedDecision{
+						Recorded: true, Reason: IncrementalReasonLiveDedupHit, Source: "live_dedup",
+						PriorJobID: "j0", PreviousOutcome: IncrementalOutcomeProcessed,
+						PreviousOutputCommit: "out-0", MismatchFields: []string{},
+					},
+					RelatedHistory: &IncrementalRelatedHistory{
+						Provenance: IncrementalProvenanceInferred, JobID: "j0",
+						Outcome: IncrementalOutcomeProcessed, OutputCommit: "out-0",
+					},
 				}},
 				TransferCache: IncrementalTransferCache{
 					Available: false, Known: false, Source: "none",
@@ -170,17 +182,32 @@ func TestExplainJobClientDecodesIncrementalBlock(t *testing.T) {
 		t.Fatalf("ExplainJob: %v", err)
 	}
 	if got.Incremental == nil || !got.Incremental.Available || !got.Incremental.HistoryScanTruncated ||
+		!got.Incremental.HistoryScanUsed || got.Incremental.HistoryScanNotNeeded ||
+		got.Incremental.HistoryScanRecordsRead != 2 ||
 		got.Incremental.Counts.Total != 1 ||
 		len(got.Incremental.Datums) != 1 || got.Incremental.Datums[0].ReasonCode != IncrementalReasonLiveDedupHit ||
 		got.Incremental.Datums[0].Provenance != IncrementalProvenanceObserved ||
 		got.Incremental.Datums[0].PreviousJobID != "j0" {
 		t.Fatalf("incremental = %+v", got.Incremental)
 	}
+	dt := got.Incremental.Datums[0]
+	if dt.ObservedDecision == nil || !dt.ObservedDecision.Recorded ||
+		dt.ObservedDecision.PriorJobID != "j0" || dt.ObservedDecision.PreviousOutputCommit != "out-0" {
+		t.Fatalf("observedDecision = %+v", dt.ObservedDecision)
+	}
+	if dt.RelatedHistory == nil || dt.RelatedHistory.Provenance != IncrementalProvenanceInferred ||
+		dt.RelatedHistory.JobID != "j0" || dt.RelatedHistory.OutputCommit != "out-0" {
+		t.Fatalf("relatedHistory = %+v", dt.RelatedHistory)
+	}
 	wire, err := json.Marshal(got.Incremental)
 	if err != nil {
 		t.Fatalf("marshal incremental: %v", err)
 	}
-	for _, field := range []string{`"provenance":"observed"`, `"previousJobId":"j0"`, `"historyScanTruncated":true`} {
+	for _, field := range []string{
+		`"provenance":"observed"`, `"previousJobId":"j0"`, `"historyScanTruncated":true`,
+		`"historyScanNotNeeded":false`, `"historyScanRecordsRead":2`,
+		`"observedDecision":{"recorded":true`, `"relatedHistory":{"provenance":"inferred"`,
+	} {
 		if !strings.Contains(string(wire), field) {
 			t.Fatalf("incremental wire JSON missing %s: %s", field, wire)
 		}

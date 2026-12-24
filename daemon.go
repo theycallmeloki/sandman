@@ -112,6 +112,10 @@ type daemon struct {
 	// metrics accumulates the instrumented operations' runtime
 	// observability.
 	metrics metricsStore
+	// incrementalScanProbe is an optional test hook invoked whenever the
+	// incremental explanation consults the bounded job-history scan. Nil in
+	// production.
+	incrementalScanProbe func(records int, truncated bool)
 	// audit appends the mutation trail (audit.go): every instrumented
 	// POST/PUT/DELETE/PATCH lands as one JSONL record under the state
 	// dir. Its mutex serializes concurrent appends.

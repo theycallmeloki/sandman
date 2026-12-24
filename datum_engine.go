@@ -236,12 +236,23 @@ type datumState struct {
 	// failed-only replay instead of executed by this job.
 	CarriedFromJob          string `json:"carriedFromJob,omitempty"`
 	CarriedFromOutputCommit string `json:"carriedFromOutputCommit,omitempty"`
+	// ProducerJobID is the job that actually produced this datum result.
+	// The planner reads it from the cache table at execution time to record
+	// the prior job identity on the next datum's cache decision; legacy
+	// records without it keep the field absent.
+	ProducerJobID string `json:"producerJobId,omitempty"`
 	// CacheDecision is the durable cache/reuse decision observed when this
 	// datum was planned for execution (reason code, source, prior evidence
 	// and identity mismatch fields). It is written once with the datum
 	// result; legacy records without it fall back to reconstructed history
 	// marked as inferred provenance.
 	CacheDecision *datumCacheDecision `json:"cacheDecision,omitempty"`
+}
+
+// producerJobID returns the job identity that owns this durable datum
+// result when recorded, falling back to a carried replay source job.
+func (st datumState) producerJobID() string {
+	return firstNonEmpty(st.ProducerJobID, st.CarriedFromJob)
 }
 
 // datumCacheDecision records the execution-time incremental cache decision
@@ -932,10 +943,11 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 		}
 	}
 	rec := datumState{
-		Hash:       dt.Hash,
-		InputFiles: inputFiles,
-		Started:    started.Format(time.RFC3339Nano),
-		Worker:     worker,
+		Hash:          dt.Hash,
+		InputFiles:    inputFiles,
+		Started:       started.Format(time.RFC3339Nano),
+		Worker:        worker,
+		ProducerJobID: jx.id,
 	}
 	rec.setExecutionIdentity(jx.identity)
 	jx.setDatum(dt.ID, rec) // live record: the datum is in progress
@@ -955,7 +967,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 			// the datum's processing was aborted: re-run it from scratch
 			// with fresh progress — checked even after the last
 			// attempt, since the abort lands mid-attempt
-			jx.setDatum(dt.ID, datumState{Hash: dt.Hash, InputFiles: inputFiles})
+			jx.setDatum(dt.ID, datumState{Hash: dt.Hash, InputFiles: inputFiles, ProducerJobID: jx.id})
 			return true
 		}
 		if attempt > tries {

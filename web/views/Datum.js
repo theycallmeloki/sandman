@@ -102,8 +102,14 @@ export default {
             <span class="k">source</span><span>{{ incremental.source || "—" }}</span>
             <span class="k">provenance</span><span>{{ incremental.provenance || "—" }}</span>
             <span class="k">input hash</span><span class="ds-mono">{{ incremental.inputHash || "—" }}</span>
+            <span class="k">observed decision</span>
+            <span v-if="incremental.observedDecision">recorded {{ incremental.observedDecision.recorded }} · <span class="ds-mono">{{ incremental.observedDecision.reason || "—" }}</span> · {{ incremental.observedDecision.source || "—" }}<span v-if="incremental.observedDecision.priorJobId"> · prior job <span class="ds-mono">{{ incremental.observedDecision.priorJobId }}</span></span></span>
+            <span v-else class="muted">not recorded</span>
             <span class="k">previous</span>
             <span><span v-if="incremental.previousJobId">job <span class="ds-mono">{{ incremental.previousJobId }}</span> · </span>{{ incremental.previousOutcome || "—" }}<span v-if="incremental.previousOutputCommit"> · commit <span class="ds-mono">{{ incremental.previousOutputCommit }}</span></span></span>
+            <span class="k">related history</span>
+            <span v-if="incremental.relatedHistory">inferred · job <span class="ds-mono">{{ incremental.relatedHistory.jobId }}</span> · {{ incremental.relatedHistory.outcome || "—" }}<span v-if="incremental.relatedHistory.outputCommit"> · commit <span class="ds-mono">{{ incremental.relatedHistory.outputCommit }}</span></span></span>
+            <span v-else class="muted">none</span>
             <span class="k">carried from</span>
             <span>{{ incremental.carriedFromJob || "—" }}<span v-if="incremental.carriedFromOutputCommit"> · commit <span class="ds-mono">{{ incremental.carriedFromOutputCommit }}</span></span></span>
             <span class="k">mismatch fields</span><span>{{ (incremental.mismatchFields || []).join(", ") || "—" }}</span>

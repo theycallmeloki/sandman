@@ -68,8 +68,15 @@ is bounded/opt-in and does not upgrade qualification levels
   `reasonCode`, `source`, `provenance`, `inputHash`, `previousJobId`,
   prior outcome/output evidence, carried-replay provenance, fixed-order
   `mismatchFields[]` over `pipelineVersion, specCommit, transformHash,
-  imageDigest, execConfigHash`, and stable `evidence[]` targets),
-  `historyScanTruncated`, `transferCache` (explicit `available:false` +
+  imageDigest, execConfigHash`, and stable `evidence[]` targets, plus
+  additive `observedDecision` (recorded decision metadata: `recorded`,
+  `reason`, `source`, `priorJobId`, `previousOutcome`,
+  `previousOutputCommit`, `mismatchFields[]`, present only when the durable
+  datum result carries a recorded decision) and optional `relatedHistory`
+  (supplementary inferred predecessor evidence: always `provenance:
+  "inferred"`, `jobId`, `outcome`, `outputCommit`)),
+  `historyScanTruncated`, `historyScanUsed`, `historyScanNotNeeded`,
+  `historyScanRecordsRead`, `transferCache` (explicit `available:false` +
   `worker_cache_evidence_unavailable` gap when no per-job worker-cache
   evidence exists; fleet counters are never attributed to one job),
   `gaps[]`, and `complete`. Counts invariants: `total =
@@ -77,14 +84,43 @@ is bounded/opt-in and does not upgrade qualification levels
   `total`; zero-count reasons are omitted; `skipped` equals the sum of
   skipped-outcome reasons; executed counts equal the sum of execution
   reasons; `remaining` equals not-dispatched.
-  **Evidence precedence and provenance.** Each new datum result records the
-  execution-time cache decision (`cacheDecision`: reason, source, prior
-  outcome/output commit and identity mismatch fields). When present, that
-  recorded evidence wins and `provenance` is `observed`; reasons derived
-  from the current job's own recorded state or policy are also `observed`.
-  Reasons reconstructed from a bounded scan of eligible earlier job records
-  are marked `inferred`. Missing, pruned, truncated, untimed or ambiguous
-  history yields `provenance: "unknown"` — never `new_datum` from absence.
+  **Decision-first precedence and provenance.** Each new datum result
+  records the execution-time cache decision (`cacheDecision`: reason,
+  source, prior outcome/output commit, `priorJobId` and identity mismatch
+  fields). Cache-table entries record their `producerJobId`; the planner
+  stamps the actual predecessor `priorJobId` when that identity is
+  available and keeps the field absent for legacy entries. The recorded
+  decision is processed before any predecessor derivation. When present,
+  that recorded evidence wins and `provenance` is `observed`; reasons
+  derived from the current job's own recorded state or policy are also
+  `observed`. Observed primary fields (`reasonCode`, `source`, `provenance`,
+  `previousJobId`, `previousOutcome`, `previousOutputCommit`, `evidence`)
+  are populated only from the recorded decision or the current job's own
+  state — reconstructed history never fills them. An intentionally absent
+  predecessor (for example recorded `new_datum`) stays absent even when
+  unrelated earlier jobs exist, and deleting unrelated history leaves
+  recorded decision fields byte-identical. Reasons reconstructed from a
+  bounded scan of eligible earlier job records are marked `inferred`;
+  supplementary inferred predecessor evidence is exposed only in the
+  separate `relatedHistory` field (and primary previous fields only when
+  the primary reason itself is inferred from that history). Missing,
+  pruned, truncated, untimed or ambiguous history yields `provenance:
+  "unknown"` — never `new_datum` from absence.
+  **Scan avoidance and legacy gaps.** When every dispatched datum carries
+  complete recorded decision evidence, the bounded job-history scan is not
+  consulted: `historyScanNotNeeded: true`, `historyScanUsed: false`,
+  `historyScanRecordsRead: 0`, and any caller-supplied truncation flag is
+  ignored. A recorded decision is complete when reason and source are
+  present and every predecessor-dependent reason carries `priorJobId`;
+  `new_datum` is complete with an intentionally absent predecessor. Missing
+  legacy decisions consult the bounded scan and add
+  `cache_decision_reconstructed` (reason and predecessor fields inferred);
+  recorded decisions missing required predecessor identity add
+  `cache_decision_incomplete` while keeping observed fields unchanged and
+  placing any reconstructed predecessor only in `relatedHistory`.
+  `historyScanUsed: true` reports that the scan was consulted and
+  `historyScanRecordsRead` counts eligible earlier job records considered
+  (bounded by the scanner cap; 0 when skipped).
   A predecessor is eligible only when it is the same pipeline and cache
   namespace, has the same live-versus-historical class (replay and backfill
   namespaces are isolated from live history and from each other), and its
@@ -116,12 +152,15 @@ is bounded/opt-in and does not upgrade qualification levels
   job is immutable when later jobs are recorded. No host paths, worker
   addresses, or secrets are included. `sandman explain job` and
   `sandman datum inspect` render the same values in human output
-  (including provenance and history truncation) and expose the full
+  (including provenance, history scan status and truncation) with explicit
+  `decision=observed(...)`, `decision=not_recorded` and
+  `relatedHistory=inferred(...)` labels, and expose the full
   server-returned JSON with `--json`; human datum/gap lists are bounded to
   20 entries with explicit truncation notes. The Sandman Console job and
   datum views render the same explanation with counts, reason codes,
-  provenance, evidence links, explicit unavailable/truncated/ambiguous
-  history states, and gaps.
+  provenance, observed decision and inferred related history separately,
+  evidence links, explicit unavailable/truncated/ambiguous history states,
+  and gaps.
 - **No secrets.** JSON documents, human output, and error envelopes never
   include secret values. Reproducibility manifests and artifact metadata
   record secret names only. The CLI redacts the configured auth password,

@@ -60,6 +60,43 @@ func incrementalEvidenceText(evidence []client.IncrementalEvidence) string {
 	return strings.Join(parts, ", ")
 }
 
+// incrementalDecisionRenderSuffix labels the recorded observed decision
+// separately from supplementary inferred related history so human output
+// never presents reconstructed history as an observed fact.
+func incrementalDecisionRenderSuffix(d client.IncrementalDatum) string {
+	var b strings.Builder
+	if d.ObservedDecision != nil {
+		b.WriteString(fmt.Sprintf(" decision=observed(recorded=%t reason=%s source=%s",
+			d.ObservedDecision.Recorded, d.ObservedDecision.Reason, d.ObservedDecision.Source))
+		if d.ObservedDecision.PriorJobID != "" {
+			b.WriteString(" priorJob=" + d.ObservedDecision.PriorJobID)
+		}
+		if d.ObservedDecision.PreviousOutcome != "" {
+			b.WriteString(" previousOutcome=" + d.ObservedDecision.PreviousOutcome)
+		}
+		if d.ObservedDecision.PreviousOutputCommit != "" {
+			b.WriteString(" previousOutputCommit=" + d.ObservedDecision.PreviousOutputCommit)
+		}
+		if len(d.ObservedDecision.MismatchFields) > 0 {
+			b.WriteString(" mismatch=" + strings.Join(d.ObservedDecision.MismatchFields, ","))
+		}
+		b.WriteString(")")
+	} else {
+		b.WriteString(" decision=not_recorded")
+	}
+	if d.RelatedHistory != nil {
+		b.WriteString(fmt.Sprintf(" relatedHistory=inferred(job=%s", d.RelatedHistory.JobID))
+		if d.RelatedHistory.Outcome != "" {
+			b.WriteString(" outcome=" + d.RelatedHistory.Outcome)
+		}
+		if d.RelatedHistory.OutputCommit != "" {
+			b.WriteString(" outputCommit=" + d.RelatedHistory.OutputCommit)
+		}
+		b.WriteString(")")
+	}
+	return b.String()
+}
+
 func incrementalDatumLine(d client.IncrementalDatum) string {
 	line := fmt.Sprintf("    - datum %s outcome=%s reason=%s source=%s provenance=%s",
 		d.DatumID, d.Outcome, d.ReasonCode, d.Source, d.Provenance)
@@ -85,6 +122,7 @@ func incrementalDatumLine(d client.IncrementalDatum) string {
 		line += " mismatch=" + strings.Join(d.MismatchFields, ",")
 	}
 	line += " evidence=" + incrementalEvidenceText(d.Evidence)
+	line += incrementalDecisionRenderSuffix(d)
 	return line
 }
 
@@ -96,7 +134,8 @@ func printJobIncremental(w io.Writer, r *client.JobIncremental) {
 	explainPrintln(w, "incremental:")
 	explainPrintln(w, redactText(fmt.Sprintf("  available: %t complete: %t datumsTruncated: %t",
 		r.Available, r.Complete, r.DatumsTruncated)))
-	explainPrintln(w, fmt.Sprintf("  history: scanTruncated=%t", r.HistoryScanTruncated))
+	explainPrintln(w, fmt.Sprintf("  history: scanTruncated=%t scanUsed=%t scanNotNeeded=%t recordsRead=%d",
+		r.HistoryScanTruncated, r.HistoryScanUsed, r.HistoryScanNotNeeded, r.HistoryScanRecordsRead))
 
 	policy := "  cache policy: mode=" + r.CachePolicy.Mode
 	if r.CachePolicy.Namespace != "" {
@@ -196,6 +235,7 @@ func printDatumIncremental(w io.Writer, d *client.IncrementalDatum) {
 	if len(d.MismatchFields) > 0 {
 		line += " mismatch=" + strings.Join(d.MismatchFields, ",")
 	}
+	line += incrementalDecisionRenderSuffix(*d)
 	explainPrintln(w, redactText(line))
 	explainPrintln(w, redactText("    evidence: "+incrementalEvidenceText(d.Evidence)))
 }

@@ -74,12 +74,15 @@ type dedupPlan struct {
 }
 
 // datumDecision builds a recorded decision, carrying the prior durable
-// result still visible in the cache table at planning time.
+// result and its producing job identity still visible in the cache table
+// at planning time. The identity stays absent for legacy cache entries that
+// did not record one.
 func datumDecision(reason, source string, prior *datumState) datumCacheDecision {
 	dec := datumCacheDecision{Reason: reason, Source: source}
 	if prior != nil {
 		dec.PreviousOutcome = prior.Outcome
 		dec.PreviousOutputCommit = firstNonEmpty(prior.OutputCommit, prior.CarriedFromOutputCommit)
+		dec.PriorJobID = prior.producerJobID()
 	}
 	return dec
 }
@@ -657,7 +660,7 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 			}
 			// A datum that runs this job cannot inherit a stale historical
 			// cache result (wrong files/outcome could leak into merge).
-			fresh := datumState{Hash: dt.Hash}
+			fresh := datumState{Hash: dt.Hash, ProducerJobID: rec.ID}
 			fresh.setExecutionIdentity(identity)
 			dedup[dt.ID] = fresh
 			todo = append(todo, dt)
@@ -695,7 +698,7 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 					}
 				}
 			}
-			dedup[dt.ID] = datumState{Hash: dt.Hash, InputFiles: inputFiles}
+			dedup[dt.ID] = datumState{Hash: dt.Hash, InputFiles: inputFiles, ProducerJobID: rec.ID}
 		}
 		todo = append(todo, dt)
 	}

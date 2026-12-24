@@ -113,6 +113,35 @@ function incReasonCounts(v) {
   return out;
 }
 
+function incObservedDecision(raw) {
+  if (raw === undefined || raw === null) return null;
+  const d = incObj(raw);
+  const reason = incStr(d.reason);
+  const source = incStr(d.source);
+  if (!incBool(d.recorded) && !reason && !source) return null;
+  return {
+    recorded: incBool(d.recorded),
+    reason,
+    source,
+    priorJobId: incStr(d.priorJobId),
+    previousOutcome: incStr(d.previousOutcome),
+    previousOutputCommit: incStr(d.previousOutputCommit),
+    mismatchFields: incMismatchFields(d.mismatchFields),
+  };
+}
+
+function incRelatedHistory(raw) {
+  if (raw === undefined || raw === null) return null;
+  const d = incObj(raw);
+  const jobId = incStr(d.jobId);
+  const outcome = incStr(d.outcome);
+  const outputCommit = incStr(d.outputCommit);
+  if (!jobId && !outcome && !outputCommit) return null;
+  // Related history is by contract always inferred; it never presents as
+  // observed regardless of a malformed server value.
+  return { provenance: "inferred", jobId, outcome, outputCommit };
+}
+
 function incDatum(raw) {
   const d = incObj(raw);
   const provenance = incStr(d.provenance);
@@ -130,6 +159,8 @@ function incDatum(raw) {
     carriedFromOutputCommit: incStr(d.carriedFromOutputCommit),
     mismatchFields: incMismatchFields(d.mismatchFields),
     evidence: incEvidence(d.evidence),
+    observedDecision: incObservedDecision(d.observedDecision),
+    relatedHistory: incRelatedHistory(d.relatedHistory),
   };
 }
 
@@ -194,6 +225,9 @@ export function incrementalModel(job) {
     datums,
     datumsTruncated: truncated,
     historyScanTruncated: incBool(raw.historyScanTruncated),
+    historyScanUsed: incBool(raw.historyScanUsed),
+    historyScanNotNeeded: incBool(raw.historyScanNotNeeded),
+    historyScanRecordsRead: incNum(raw.historyScanRecordsRead),
     transferCache: {
       available: incBool(transfer.available),
       known: incBool(transfer.known),

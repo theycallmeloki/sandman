@@ -172,9 +172,18 @@ export default {
     incDatumMeta(d) {
       const parts = [];
       if (d.inputHash) parts.push("hash=" + shortID(d.inputHash));
+      if (d.observedDecision && d.observedDecision.recorded) {
+        parts.push("decision=observed(" + d.observedDecision.reason + ")");
+      } else if (!d.observedDecision) {
+        parts.push("decision=not_recorded");
+      }
       if (d.previousJobId) parts.push("prevJob=" + shortID(d.previousJobId));
       if (d.previousOutcome) {
         parts.push("prev=" + d.previousOutcome + (d.previousOutputCommit ? "@" + shortID(d.previousOutputCommit) : ""));
+      }
+      if (d.relatedHistory) {
+        parts.push("relatedHistory=inferred(" + shortID(d.relatedHistory.jobId) +
+          (d.relatedHistory.outcome ? ":" + d.relatedHistory.outcome : "") + ")");
       }
       if (d.carriedFromJob) {
         parts.push("carried=" + shortID(d.carriedFromJob) + (d.carriedFromOutputCommit ? "@" + shortID(d.carriedFromOutputCommit) : ""));
@@ -262,6 +271,8 @@ export default {
             <span>{{ incReasonText(incremental.counts.byReason) }}</span>
             <span class="k">transfer cache</span>
             <span>{{ incTransferText(incremental.transferCache) }}</span>
+            <span class="k">history scan</span>
+            <span>{{ incremental.historyScanNotNeeded ? "not needed (recorded decision evidence complete)" : (incremental.historyScanUsed ? "used" : "not used") }} · recordsRead {{ incremental.historyScanRecordsRead }}</span>
           </div>
           <EvaAlert v-if="incremental.transferCache.gaps.length" tone="info" title="transfer cache gaps">
             <div v-for="(g, i) in incremental.transferCache.gaps" :key="'tc:' + i"><b>{{ g.code }}</b> <span class="ds-mono">{{ g.subject }}</span>: {{ g.message }}</div>
