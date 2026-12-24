@@ -134,7 +134,7 @@ Prefer the existing package that owns the behavior:
 | Secret directory/file modes and secret-store hardening | `internal/store` (`secretfs.go`) |
 | Provenance indexes, queries, and corrupt-producer hints | `internal/provenance` |
 | Context-pack references, path validation, view narrowing, dispatch-time requirement evaluation, refusal rendering | `internal/contextpack` |
-| Execution plans, immutable input bindings, datum/request identity | `internal/execution` |
+| Execution plans, immutable input bindings, datum/request identity, incremental execution/cache explanation rules | `internal/execution` |
 | Job settlement policy, outcomes, record and publication ordering | `internal/jobs` |
 | Publication delivery ordering and recovery ledger | `internal/publication` |
 | Retention and GC planning, durable evidence-reference scanning | `internal/retention` |
@@ -179,6 +179,22 @@ package and its documented extension point rather than widening the seam:
   and ADR 0002 contract updates; binding changes require compatibility review
   for legacy `InputCommits` records. Keep builders pure: no network, HTTP, or
   process control in this package.
+- **Incremental execution/cache explanation (`internal/execution/incremental.go`).**
+  Owns the pure decision-first rules: recorded-vs-inferred decision
+  precedence and completeness, predecessor eligibility/history
+  classification, strictly-earlier ordering and tie rules, live/historical
+  cache namespace scope, reason selection, evidence completeness, explicit
+  gaps, truncation flags, and conserved aggregate counts. The root adapter
+  (`api_incremental.go`) stays limited to reading durable job records and
+  blobs, supplying the bounded history scan callback, projecting records into
+  `execution.IncrementalJob`/`IncrementalDatumState` views, formatting
+  navigation link targets, and returning the wire-compatible
+  `client.JobIncremental`. Extend decision/history rules in
+  `internal/execution/incremental.go` with unit tests there; do not add
+  daemon state, storage access, or URL formatting to the domain. When every
+  dispatched datum carries a complete recorded decision, the domain never
+  invokes the history scan; partial legacy evidence rebuilds only missing
+  pieces and unavailable evidence stays an explicit gap.
 - **Service-pipeline runtime (`service.go`, `service_*.go`).** Owns service
   job spawn/lifecycle, serve-directory refresh, proxy listeners, and remote
   service RPC. It composes `internal/execution` plans and `internal/store`
