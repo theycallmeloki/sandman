@@ -76,6 +76,17 @@ func clampRecordBound(v, def, max int) int {
 	return v
 }
 
+// recordDiffBounds returns the effective bounds for a request, applying the
+// same defaults and caps whether or not path/key validation succeeds.
+func recordDiffBounds(req RecordDiffRequest) client.RecordDiffBounds {
+	return client.RecordDiffBounds{
+		MaxRows:    clampRecordBound(req.MaxRows, client.RecordDiffDefaultMaxRows, client.RecordDiffMaxRows),
+		MaxBytes:   clampRecordBound(req.MaxBytes, client.RecordDiffDefaultMaxBytes, client.RecordDiffMaxBytes),
+		MaxChanges: clampRecordBound(req.MaxChanges, client.RecordDiffDefaultMaxChanges, client.RecordDiffMaxChanges),
+		MaxColumns: client.RecordDiffMaxColumns,
+	}
+}
+
 // ValidateRecordDiffPath enforces a strict relative slash path: no leading or
 // trailing slash, no empty/dot/dotdot segments, no backslash or NUL. It is a
 // pure syntax check; callers must still resolve the path only inside the
@@ -287,16 +298,19 @@ func parseRecordSide(name string, in RecordDiffInput, req RecordDiffRequest, rs 
 		if err == io.EOF {
 			break
 		}
+		// The row bound takes precedence over parsing the first record past
+		// it: valid rows up to the bound are kept and reported as a truncated
+		// row_limit even when that extra record is malformed.
+		if s.rowCount >= req.MaxRows {
+			rs.add("row_limit", fmt.Sprintf("%s CSV has more than maxRows %d data rows; extra rows were not read", name, req.MaxRows), 1)
+			s.truncated = true
+			break
+		}
 		if err != nil {
 			rs.add("malformed_csv", fmt.Sprintf("%s CSV parse error: %v", name, err), 1)
 			s.malformed++
 			s.fatal = true
 			return s
-		}
-		if s.rowCount >= req.MaxRows {
-			rs.add("row_limit", fmt.Sprintf("%s CSV has more than maxRows %d data rows; extra rows were not read", name, req.MaxRows), 1)
-			s.truncated = true
-			break
 		}
 		s.rowCount++
 		if len(rec) != len(s.header) {
@@ -339,6 +353,7 @@ func CompareCSVRecords(req RecordDiffRequest, base, head RecordDiffInput) client
 			KeyColumn:      req.Key,
 			BaseFound:      base.Found,
 			HeadFound:      head.Found,
+			Bounds:         recordDiffBounds(req),
 			Added:          []client.RecordDiffEntry{},
 			Removed:        []client.RecordDiffEntry{},
 			Modified:       []client.RecordDiffChange{},
@@ -351,15 +366,12 @@ func CompareCSVRecords(req RecordDiffRequest, base, head RecordDiffInput) client
 	}
 	req = norm
 	out := client.RecordDiff{
-		SchemaVersion: client.RecordDiffSchemaVersion,
-		Path:          req.Path,
-		KeyColumn:     req.Key,
-		BaseFound:     base.Found,
-		HeadFound:     head.Found,
-		Bounds: client.RecordDiffBounds{
-			MaxRows: req.MaxRows, MaxBytes: req.MaxBytes,
-			MaxChanges: req.MaxChanges, MaxColumns: client.RecordDiffMaxColumns,
-		},
+		SchemaVersion:  client.RecordDiffSchemaVersion,
+		Path:           req.Path,
+		KeyColumn:      req.Key,
+		BaseFound:      base.Found,
+		HeadFound:      head.Found,
+		Bounds:         recordDiffBounds(req),
 		Added:          []client.RecordDiffEntry{},
 		Removed:        []client.RecordDiffEntry{},
 		Modified:       []client.RecordDiffChange{},

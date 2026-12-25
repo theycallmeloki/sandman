@@ -433,7 +433,7 @@ deployment and data success are deliberately separate:
 | Field | Meaning |
 | --- | --- |
 | `configuration.state` | `in-sync`, `drifted`, or `not-deployed` from the existing plan/drift evidence. `definitionInSync` is true only for `in-sync`. `deployedPipelines`/`totalPipelines` are counts. |
-| `data.state` | Data/run outcome over deployed pipelines: `no-pipelines`, `not-deployed`, `failing`, `success`, `partial`, `no-data`, or `unknown` (precedence in that order after applicability). An in-sync definition with no successful run reports `no-data`, never `success`. |
+| `data.state` | Data/run outcome over deployed pipelines: `no-pipelines` or `not-deployed` when no pipelines are declared/deployed, otherwise precedence `failing`, `success`, `partial`, `unknown`, then `no-data` (matching `internal/project/operational.go`). An in-sync definition with no successful run reports `no-data`, never `success`. |
 | `data.pipelinesWithOutput` / `pipelinesFailing` | Counts backing `data.state`; observed output commits and failing newest runs/health. |
 | `pipelines[].definitionSync` | Per-pipeline `{state, deployed, change, changedFields}` projected from the existing plan decision (`create`, `update`, `noop`). |
 | `pipelines[].workersKnown`, `eligibleWorkers`, `availableWorkers` | Bounded explain-pipeline worker evaluation. `workersKnown: false` means worker evidence was not evaluated or unavailable; empty arrays with `workersKnown: true` mean evaluated and none eligible/available. |
