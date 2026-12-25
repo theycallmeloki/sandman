@@ -13,18 +13,46 @@ continuing to deployment. For the run-once form (`sandman init` ->
 
 ## Prerequisites
 
-- Linux or macOS with `sandman` on `PATH` (`make build`, or see
-  [installation.md](installation.md#install-the-binary)); `init` and `validate` need no Docker.
-- Docker CLI with a reachable daemon for `sandman dev`. Templates declare
-  `placement: cpu`, so `dev` checks `docker version`, runs the pipeline on a local
-  worker container, and otherwise exits `1` before starting any child with a
-  `prerequisite failed` message naming labels, images, cause, and remediation.
-- The template image `python:3.12-slim` pullable from a registry, or pre-pulled
-  for offline runs.
-- Loopback port `14242` free, or pass `--port 0` (ephemeral) or `--port N`
-  (`dev` binds `127.0.0.1` only). Use a fresh directory with no prior `.sandman/dev/`.
-- `jq` to capture job and commit ids below; you can instead read the same values
-  from the indented JSON and set the shell variables manually.
+These are tutorial dependencies for the commands in this walkthrough, not
+additional Sandman core install requirements; the install contract is in
+[installation.md](installation.md#requirements).
+
+| Dependency | Used for | Notes |
+| --- | --- | --- |
+| `sandman` on `PATH` | Every walkthrough command | Built or installed binary; `init` and `validate` need no Docker. See [installation.md](installation.md#install-the-binary). |
+| Docker CLI and a reachable daemon | `sandman dev` container execution | Templates declare `placement: cpu`; `dev` checks `docker version` and otherwise exits `1` before starting any child with a `prerequisite failed` message naming labels, images, cause, and remediation. |
+| `python:3.12-slim` image | Template transform container | Pullable from a registry, or pre-pulled for offline runs. |
+| `jq` | Capturing job and commit ids below | Optional: read the same values from the indented JSON and set the shell variables manually. |
+| `perl` or an editor | In-place edits of `data/orders.csv` and `sandman.yaml` | The `perl -pi -e ...` lines can be replaced with an editor; the resulting edited text is what matters. |
+| Bash-compatible shell | Walkthrough shell blocks | Uses variable assignment, `$(...)` command substitution, pipes, redirection, and later background jobs plus `kill`/`wait`. |
+
+Also required: Linux or macOS, a fresh project directory with no prior
+`.sandman/dev/`, and loopback port `14242` free (or pass `--port 0` for an
+ephemeral port or `--port N`; `dev` binds `127.0.0.1` only).
+
+### Remaining environment assumptions
+
+- The binary-download commands in [README.md](../../README.md#installation) and
+  [installation.md](installation.md#install-the-binary) additionally need
+  `curl`, `mktemp`, `install`, and `sha256sum` or `shasum`; `init`, `validate`,
+  and `dev` do not need them.
+- `make` and Go 1.26.5 are needed only for a source build or service-managed
+  install, not for a workflow that already has the binary.
+- `python3` is needed only for the offline automated checks
+  (`make test-local-first-smoke` and acceptance tests), not for the user
+  walkthrough itself.
+- Basic POSIX shell utilities used by the snippets (`echo`, `mkdir`, `rm`)
+  are assumed; `systemctl`/`launchctl` and `sudo` appear only in the
+  service-managed installation sections of
+  [installation.md](installation.md#service-managed-installation).
+- No `git`, `kubectl`, cloud CLI, database client, broker, or network access
+  for the transforms is required; network access is only needed to pull
+  `python:3.12-slim` when it is not already present.
+- The distributed progression in [progression-guide.md](progression-guide.md)
+  adds background jobs, PID capture, `kill`/`wait`, `rm`, and loopback port
+  `14243`; it uses the same Bash-compatible shell, `jq`, Docker, and image.
+  The optional monthly exercise additionally uses loopback port `14244` and
+  the same `jq`/`perl`-or-editor dependencies.
 
 ## 1. Generate and run
 
@@ -238,80 +266,14 @@ and promoting or rolling back remote revisions.
 
 ## Optional: partial reuse across monthly orders
 
-The template also ships optional monthly fixtures under `data/orders/`
-(`january.csv`, `february.csv`, `march.csv`, `april.csv`). The default
-`/*.csv` glob ignores them, so the walkthrough above is unchanged.
-
-Each `sandman dev` session owns the loopback port it binds and the isolated
-state directory of the project it started in (`.sandman/dev/`); it does not
-serve the sibling project. Before starting the optional monthly project:
-
-1. Stop the `python-etl-demo` session with Ctrl-C in terminal 1 and wait for
-   its cleanup line (`cleanup: daemonStopped=true workerStopped=true`) so the
-   default `14242` port is released.
-2. Return to the parent directory (`cd ..`) so the new project is created
-   beside `python-etl-demo`, not inside it.
-3. Create the project and point its input glob at `/orders/*.csv`:
-
-<!-- walkthrough: partial-reuse-setup -->
-```sh
-sandman init python-etl python-etl-partial
-cd python-etl-partial
-perl -pi -e 's#glob: "/\*\.csv"#glob: "/orders/*.csv"#' sandman.yaml
-sandman validate sandman.yaml
-```
-
-4. Start the new session with `sandman dev --port 14244` in terminal 1 and
-   use its new banner address `127.0.0.1:14244` in terminal 2 (or pass
-   `--port 0` and copy the ephemeral address from the banner). Using a
-   distinct port makes the new address explicit and avoids accidentally
-   querying an old daemon if a previous session is still stopping.
-
-The first job runs four datums and writes `clean/orders/<month>.csv` plus
-`summary/orders/<month>.json` for each month; for example
-`summary/orders/january.json` reports `inputFiles: 1`, `rowsRead: 2`,
-`rowsWritten: 2`, and `totalAmount: 155.5`. In terminal 2, capture the first
-revision, edit only March, and inspect the next run:
-
-<!-- walkthrough: partial-reuse-before -->
-```sh
-ADDR=127.0.0.1:14244
-COMMIT1=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
-```
-
-<!-- walkthrough: partial-reuse-edit -->
-```sh
-perl -pi -e 's/4002,globex,30\.00,pending/4002,globex,35.00,pending/' data/orders/march.csv
-```
-
-Wait for the next `job ... transform success` line, then:
-
-<!-- walkthrough: partial-reuse-observe -->
-```sh
-JOB2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].id')
-COMMIT2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
-sandman get transform@master:summary/orders/march.json --addr "$ADDR"
-sandman explain job "$JOB2" --addr "$ADDR"
-sandman compare "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
-sandman diff "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
-sandman trace transform@master:clean/orders/march.csv --addr "$ADDR"
-```
-
-Expected outcomes:
-
-- `summary/orders/march.json` has `inputFiles: 1`, `rowsRead: 2`,
-  `rowsWritten: 2`, and `totalAmount: 245`; January, February, and April
-  summaries are unchanged.
-- `explain job` reports `counts: total=4 processed=1 recovered=0 failed=0
-  skipped=3 remaining=0` and `by reason:` includes
-  `cache_miss_input_changed=1`; January, February, and April are `skipped`
-  with `live_dedup_hit`, while March is `processed` with
-  `cache_miss_input_changed` and `provenance=observed`.
-- `compare` reports `changes: status=changed` with `modified=2` and
-  `unchanged=6`, and `inputs: status=changed`. `diff` lists only
-  `clean/orders/march.csv` and `summary/orders/march.json`.
-- `trace transform@master:clean/orders/march.csv` names datum and input
-  `orders/march.csv`, plus the job that produced the March outputs.
+The `python-etl` template also seeds optional monthly fixtures under
+`data/orders/`; the default `/*.csv` glob ignores them, so the walkthrough
+above is unchanged. For the full monthly partial-reuse exercise—session
+handoff, per-datum outputs, editing only March, and expected
+`explain`/`compare`/`diff`/`trace` results—see the
+[optional monthly partial-reuse exercise](../reference/templates.md#optional-monthly-partial-reuse-exercise).
+It uses the same tutorial dependencies plus the new project session on
+loopback port `14244`.
 
 ## Verify offline
 
@@ -322,8 +284,8 @@ covered by the acceptance tests wired into `scripts/acceptance/manifest.json`.
 
 ## Next steps
 
-- **Optional partial reuse:** [templates.md](../reference/templates.md#templates)
-  describes the monthly fixture layout and the per-datum output paths.
+- **Optional partial reuse:** [templates.md](../reference/templates.md#optional-monthly-partial-reuse-exercise)
+  owns the monthly fixture layout, per-datum output paths, and full exercise.
 - **All documentation:** [documentation-catalogue.md](../reference/documentation-catalogue.md)
   is the generated index of every active guide, reference, operation,
   architecture, connector, example, ADR, and contributor page.

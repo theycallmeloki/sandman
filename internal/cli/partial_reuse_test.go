@@ -17,9 +17,10 @@ import (
 	"time"
 )
 
-// TestDocumentedPartialReuseFollowup executes the optional quickstart shell
-// blocks end to end and asserts the documented outputs: 4 inputs, 3 reused,
-// 1 processed, 0 failed, and a comparison diff isolated to March.
+// TestDocumentedPartialReuseFollowup executes the optional monthly exercise
+// shell blocks in docs/reference/templates.md end to end and asserts the
+// documented outputs: 4 inputs, 3 reused, 1 processed, 0 failed, and a
+// comparison diff isolated to March.
 func TestDocumentedPartialReuseFollowup(t *testing.T) {
 	requireScenarioTools(t)
 	for _, tool := range []string{"bash", "jq", "perl"} {
@@ -28,9 +29,9 @@ func TestDocumentedPartialReuseFollowup(t *testing.T) {
 		}
 	}
 	repoRoot := moduleRoot()
-	docBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "getting-started", "quickstart.md"))
+	docBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "templates.md"))
 	if err != nil {
-		t.Fatalf("read quickstart: %v", err)
+		t.Fatalf("read templates: %v", err)
 	}
 	examples := parseWalkthroughExamples(t, string(docBytes))
 	setup := walkthroughBlock(t, examples, "partial-reuse-setup", "sh")
@@ -130,9 +131,9 @@ func TestDocumentedPartialReuseSessionTransition(t *testing.T) {
 	}
 
 	repoRoot := moduleRoot()
-	docBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "getting-started", "quickstart.md"))
+	docBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "templates.md"))
 	if err != nil {
-		t.Fatalf("read quickstart: %v", err)
+		t.Fatalf("read templates: %v", err)
 	}
 	examples := parseWalkthroughExamples(t, string(docBytes))
 	setup := walkthroughBlock(t, examples, "partial-reuse-setup", "sh")

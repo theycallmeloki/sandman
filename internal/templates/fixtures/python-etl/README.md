@@ -46,7 +46,8 @@ the `raw_files` glob in `sandman.yaml` from `"/*.csv"` to `"/orders/*.csv"`
 and run `sandman dev`. The first run processes four datums and writes
 `clean/orders/<month>.csv` and `summary/orders/<month>.json` for each month.
 
-While `sandman dev` is running, edit only March:
+While `sandman dev` is running, edit only March (the `perl` one-liner can be
+replaced with a text editor):
 
 ```sh
 perl -pi -e 's/4002,globex,30\.00,pending/4002,globex,35.00,pending/' data/orders/march.csv
@@ -59,5 +60,5 @@ skipped=3` with `by reason: cache_miss_input_changed=1`, and
 `clean/orders/march.csv` and `summary/orders/march.json` as modified.
 `sandman trace transform@master:clean/orders/march.csv` names
 `orders/march.csv` as the input evidence. The Sandman repository's
-`docs/getting-started/quickstart.md` and
-`docs/getting-started/progression-guide.md` cover the same follow-up.
+`docs/reference/templates.md#optional-monthly-partial-reuse-exercise` owns the
+full exercise; `docs/getting-started/quickstart.md` introduces it.

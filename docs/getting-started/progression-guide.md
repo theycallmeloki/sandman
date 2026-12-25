@@ -147,18 +147,32 @@ project-side path from empty remote repositories to remote promotion and
 rollback.
 
 Start the second control plane and a worker in separate terminals or
-background jobs:
+background jobs, capturing their PIDs and the tutorial state directory so the
+same shell can stop them cleanly and choose whether to preserve state:
 
+<!-- walkthrough: distributed-start -->
 ```sh
+PROD_ADDR=127.0.0.1:14243
+PROD_STATE=/tmp/sandman-prod-state
 sandman daemon -name prod-daemon -port 14243 \
-  -state /tmp/sandman-prod-state -bind 127.0.0.1 -no-mdns &
-sandman worker -control http://127.0.0.1:14243 -name prod-worker \
+  -state "$PROD_STATE" -bind 127.0.0.1 -no-mdns &
+DAEMON_PID=$!
+sandman worker -control "http://$PROD_ADDR" -name prod-worker \
   -port 0 -label cpu &
+WORKER_PID=$!
 ```
 
 Add a `prod` context to `python-etl-demo/.sandman/contexts.yaml` (uncomment the
 seeded example and set its address to `127.0.0.1:14243`; keep the project
-name `python-etl-demo`; contexts hold no secrets):
+name `python-etl-demo`; contexts hold no secrets). Connection selection,
+auth sources, project-relative resolution, and flag/context precedence are
+owned by [deployment-contexts.md](../reference/deployment-contexts.md#connection-and-auth-model):
+contexts and explicit address/auth flags are mutually exclusive, and a
+selected context ignores ambient `SANDMAN_ADDR`/`SANDMAN_AUTH_*` except its
+own named `authPasswordEnv`. `sandman put` accepts the same `--context`
+selection (with no explicit `--addr`/`--auth-*`), while commands without a
+context keep the default `127.0.0.1:4242` plus explicit-flag-over-environment
+precedence:
 
 ```yaml
   prod:
@@ -337,32 +351,77 @@ checks, and failure handling are documented in
 [rollback-runbook.md](../operations/rollback-runbook.md); schemas and error codes are in
 [promotion.md](../guides/promotion.md).
 
+## 5. Stop, clean up, and rerun the distributed tutorial
+
+The tutorial daemon state lives in `$PROD_STATE` (`/tmp/sandman-prod-state`
+above); it owns the remote repositories, branches, jobs, promotions, and audit
+records for this control plane. The worker owns only its ephemeral exec port
+and local cache. The project's `.sandman/contexts.yaml` is separate
+project-local configuration, and the quickstart's local `.sandman/dev/` state
+belongs to the local `dev` session, not to this daemon. The persistent state
+roots and their ownership are catalogued in
+[state-ownership.md](../operations/state-ownership.md).
+
+Stop the worker before the daemon so it drains, deregisters, and releases
+placement leases; both exit cleanly on `SIGTERM` and wait for the recorded
+PIDs (see [shutdown.md](../operations/shutdown.md)):
+
+<!-- walkthrough: distributed-stop -->
+```sh
+kill -TERM "$WORKER_PID"
+wait "$WORKER_PID"
+kill -TERM "$DAEMON_PID"
+wait "$DAEMON_PID"
+```
+
+Both processes must exit and the loopback port `14243` must be released before
+reusing that port; do not start a second daemon over a half-stopped one. If
+you started them in a different shell from the one holding the PID variables,
+signal the PIDs you recorded at start, or stop the service-managed units
+described in [installation.md](installation.md#service-managed-installation).
+
+For a **fresh rerun**, remove the tutorial state directory after both
+processes have exited and start the daemon and worker again from the
+`distributed-start` block (reusing the now-empty state path or choosing a new
+one):
+
+<!-- walkthrough: distributed-fresh-rerun -->
+```sh
+rm -rf "$PROD_STATE"
+```
+
+Removing `$PROD_STATE` discards the remote repositories, branches, jobs,
+promotions, and audit history, so the rerun starts with no stale branches,
+jobs, or worker registration; the project files and `prod` context remain.
+To **intentionally preserve** the remote history instead, do not remove
+`$PROD_STATE`: exit both processes with the stop block, restart the daemon
+with the same `-state "$PROD_STATE"` and the worker with the same `-control`,
+then confirm registration and project state with
+`sandman nodes --addr "$PROD_ADDR"` and
+`sandman status sandman.yaml --context prod`. Restarting on preserved state
+keeps repositories, branches, jobs, promotions, and audit records, and stale
+running jobs are reconciled at startup rather than left orphaned.
+
 ### Bounded verification and live limits
 
 The repository's automated acceptance executes the documented quickstart
 through recovery, then this loopback tutorial against a fresh second daemon
 (empty state, explicit publication, two remote revisions, remote promotion and
-rollback) using an offline Docker CLI shim and loopback addresses. Real Docker
-image pulls, multi-host networking, worker loss, authentication/TLS, and
-production fleet sizing are covered by [installation.md](installation.md) and
-the operations references, not by this bounded tutorial.
+rollback) using an offline Docker CLI shim and loopback addresses. It also
+exercises the documented start/PID capture, clean stop, and fresh-state rerun
+sequence in `TestDocumentedDistributedTutorialCleanup`. Real Docker image
+pulls, multi-host networking, worker loss, authentication/TLS, and production
+fleet sizing are covered by [installation.md](installation.md) and the
+operations references, not by this bounded tutorial.
 
 ## Optional: partial reuse across monthly orders
 
-The `python-etl` template also includes optional monthly fixtures under
-`data/orders/`. After stopping the quickstart dev session, returning to the
-parent directory, and following the
-[optional partial-reuse walkthrough](quickstart.md#optional-partial-reuse-across-monthly-orders)
-in a fresh project (using its new banner address or `--port 14244`), the
-multi-datum variant changes the `raw_files` glob from `/*.csv` to
-`/orders/*.csv`, edits only `data/orders/march.csv`, and reruns. The next job
-reports `counts: total=4 processed=1 failed=0 skipped=3` with three reused
-datums (`live_dedup_hit`) and one processed March datum
-(`cache_miss_input_changed`); `sandman diff` isolates March's
-`clean/orders/march.csv` and `summary/orders/march.json` while January,
-February, and April stay unchanged. The default single-file `orders.csv` first
-run and its `clean.csv` / `summary.json` outputs are unaffected. See
-[templates.md](../reference/templates.md) for the optional fixture layout.
+The `python-etl` template's optional monthly fixtures and the full
+partial-reuse exercise are owned by
+[templates.md](../reference/templates.md#optional-monthly-partial-reuse-exercise);
+the default single-file run above is unaffected. The
+[quickstart](quickstart.md#optional-partial-reuse-across-monthly-orders)
+introduces the exercise.
 
 ## Related references
 

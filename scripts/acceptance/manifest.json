@@ -27,7 +27,8 @@
       ],
       "checks": [
         "project-portability-journey",
-        "quickstart-recovery-to-distributed"
+        "quickstart-recovery-to-distributed",
+        "distributed-tutorial-cleanup"
       ]
     },
     {
@@ -52,6 +53,7 @@
       "id": "incremental-edit-rerun",
       "question": "When I edit my project or data and rerun, does Sandman apply only the new work and keep prior results?",
       "docs": [
+        "docs/reference/templates.md",
         "docs/getting-started/progression-guide.md",
         "docs/getting-started/local-workflows.md"
       ],
@@ -397,6 +399,16 @@
       ],
       "run": "^TestDocumentedPartialReuseSessionTransition$",
       "timeout": "10m"
+    },
+    {
+      "id": "distributed-tutorial-cleanup",
+      "kind": "go-test",
+      "description": "The documented distributed tutorial captures daemon and worker PIDs, stops the worker then the daemon cleanly, preserves or removes the fixed state directory intentionally, and starts a fresh rerun without stale repositories.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestDocumentedDistributedTutorialCleanup$",
+      "timeout": "5m"
     },
     {
       "id": "failure-recovery-cross-surface",

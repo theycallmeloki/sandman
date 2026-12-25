@@ -88,14 +88,12 @@ sandman dev
 sandman investigate transform@master --addr 127.0.0.1:14242
 ```
 
-Successful transform outcome: the job completes with `clean.csv` and
-`summary.json` (`inputFiles: 1`, `rowsRead: 5`, `rowsWritten: 4`, `totalAmount: 272.5`),
-and `sandman investigate transform@master --addr 127.0.0.1:14242` reports
-`stage dataset` and `stage job` `ok`, `stage promotion` `ok` (`applyable=true`),
-and explicit `complete: false` gaps for missing quality and cost evidence.
-The [Quickstart](docs/getting-started/quickstart.md) walks the full project
-through inspection, edit/rerun, comparison, failed quality, blocked promotion,
-recovery, and the recovered successful output; see [Local workflows](docs/getting-started/local-workflows.md) and [Project definition](docs/guides/project-definition.md).
+The job completes and leaves `clean.csv` and `summary.json`; keep the same
+address for inspection. The [Quickstart](docs/getting-started/quickstart.md)
+walks the full project through inspection, edit/rerun, comparison, failed
+quality, blocked promotion, recovery, and the recovered successful output; see
+[Local workflows](docs/getting-started/local-workflows.md) and
+[Project definition](docs/guides/project-definition.md).
 
 ## Inspect and investigate
 
@@ -105,25 +103,33 @@ recovery, and the recovered successful output; see [Local workflows](docs/gettin
 sandman investigate transform@master --addr 127.0.0.1:14242
 ```
 
-Successful first-run outcome (abbreviated): the transform has completed with
-two files (`clean.csv`, `summary.json`; 5 rows read, 4 written, total 272.5) from
-one input commit, and the investigation keeps explicit gaps for absent quality
-evidence and cost estimate:
+The concise product summary reports execution, output, quality, promotion, and
+evidence directly; values and commit/job ids vary. On a first run with no
+quality gate and no cost usage, execution succeeded and promotion is eligible,
+while quality and cost evidence stay explicitly incomplete:
 
 ```text
-complete: false truncated: false gaps: 2 stages: 9 (ok=4 attention=0 unknown=2 not_applicable=3 blocked=0)
-stage dataset order=1 label="Dataset" status=ok truncated=false summary="transform@master has 2 files at commit <commit>"
-stage job order=3 label="Producing job" status=ok truncated=false summary="1 producer job(s): success=1 failed/killed=0"
-stage promotion order=8 label="Promotion eligibility" status=ok truncated=false summary="destination transform@master: applyable=true blocking=0 warnings=0"
+summary:
+  headline: Investigation incomplete: no quality policy, contract, or producer quality evidence applies
+  outcome: unknown
+  what_happened: transform@master has 2 files at commit <commit>; 1 producer job(s): success=1 failed/killed=0; quality outcome: no policy or report; comparison: no base revision
+  trust_quality: complete=false truncated=false gaps=2 qualityStatus=unknown qualityOutcome=unknown message="quality is unknown: no quality policy or report applies; cost estimate unavailable"
+  execution: status=succeeded succeeded=true producers=1 succeededJobs=1 failedJobs=0 message="producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)"
+  promotion: status=eligible destination=transform@master blocking=0 warnings=0 message="eligible under destination policy: destination transform@master: applyable=true blocking=0 warnings=0"
+  evidence: status=incomplete complete=false truncated=false gaps=2 qualityPolicyConfigured=false costAvailable=false message="evidence incomplete: Quality policy not configured; Cost estimate unavailable"
 ```
 
-Short failed-quality demonstration after adding a failing gate: `stage job`,
-`stage quality`, and `stage promotion` report `blocked`, while missing evidence
-stays `unknown`, never `ok`:
+After adding a failing quality gate, execution still succeeded but quality
+blocks promotion and the evidence remains incomplete:
 
 ```text
-stage quality order=6 label="Quality assessment" status=blocked summary="quality outcome failed: 1 producer job(s), 1 report(s), 0 contract evaluation(s)"
-stage promotion order=8 label="Promotion eligibility" status=blocked summary="destination transform@master: applyable=false blocking=1 warnings=1"
+summary:
+  headline: Blocked: quality reports or contract evaluations failed
+  outcome: blocked
+  trust_quality: complete=false truncated=false gaps=2 qualityStatus=blocked qualityOutcome=failed message="quality outcome failed: 1 producer job(s), 1 report(s), 0 contract evaluation(s)"
+  execution: status=succeeded succeeded=true producers=1 succeededJobs=1 failedJobs=0 message="producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)"
+  promotion: status=blocked destination=transform@master blocking=1 warnings=1 message="destination promotion plan is not applyable (1 blocking check(s))"
+  evidence: status=incomplete complete=false truncated=false gaps=2 qualityPolicyConfigured=true costAvailable=false message="evidence incomplete: Cost estimate unavailable"
 ```
 
 Worked failure output, recovery, and the recovered successful rerun are in the
@@ -237,16 +243,18 @@ No feature has recorded L6 release qualification; five have L5 clean-environment
 
 ## Documentation
 
-Start with the curated [documentation home](docs/README.md); runnable examples
-are in [examples/](examples/) and the [examples landing page](docs/examples/README.md). By reader intent:
+Start with the curated documentation home for the complete map, or jump by
+intent:
 
-1. **Start locally:** [Quickstart](docs/getting-started/quickstart.md), [Local workflows](docs/getting-started/local-workflows.md), [Progression guide](docs/getting-started/progression-guide.md).
-2. **Run and inspect:** [Workflows](docs/guides/workflows.md), [Project definition](docs/guides/project-definition.md), [Pipelines](docs/guides/pipelines.md), [Observing](docs/guides/observing.md), [Trace](docs/guides/trace.md), [Dataset analysis](docs/guides/dataset-analysis.md), [Reproduce and replay](docs/guides/reproduce-replay.md), [Artifacts CLI](docs/guides/artifacts-cli.md).
-3. **Add machines:** [Installation](docs/getting-started/installation.md), [Worker placement](docs/operations/worker-placement.md), [Rolling upgrades](docs/operations/rolling-upgrades.md).
-4. **Operate and promote:** [Operations](docs/operations/operations.md), [State ownership](docs/operations/state-ownership.md), [Backup](docs/operations/backup.md), [Operations runbook](docs/operations/runbook-operations.md), [Promotion](docs/guides/promotion.md), [Backfill](docs/guides/backfill.md), [Watch](docs/guides/watch.md).
-5. **Reference:** [Data plane](docs/reference/data-plane.md), [CLI reference](docs/reference/cli-reference.md), [Correctness invariants](docs/architecture/correctness-invariants.md), [Context packs](docs/guides/context-packs.md), [SDK](docs/guides/sdk.md), [Connectors](docs/connectors/README.md), [ADRs](docs/adr/).
-6. **Design records:** [Approvals and risk gates](docs/architecture/deployment-approvals-and-risk-gates.md), [dataset replication and trust](docs/architecture/dataset-replication-and-trust.md), [shared object storage and transfer](docs/architecture/shared-object-storage-and-transfer.md), [producer dispositions](docs/architecture/producer-disposition-design.md), [federation and remote trust](docs/architecture/federated-execution-and-remote-trust.md), [capacity management and scheduling](docs/architecture/capacity-management-and-scheduling.md).
-7. **Security:** [Threat model](docs/concepts/sandman-threat-model.md), [Authentication](docs/operations/authentication.md), [Public/private boundary](docs/contributing/public-private-boundary.md), [Feature boundaries](docs/architecture/feature-boundaries.md).
+| Intent | Start here |
+| --- | --- |
+| Install Sandman and add machines | [Installation and fleet setup](docs/getting-started/installation.md) |
+| Run your first pipeline locally | [Quickstart](docs/getting-started/quickstart.md) |
+| Understand how Sandman works | [Architecture overview](docs/architecture/architecture.md) |
+| Build and define projects | [Project definition](docs/guides/project-definition.md) |
+| Add and place workers | [Worker placement](docs/operations/worker-placement.md) |
+| Operate, back up, and promote | [Operations](docs/operations/operations.md) |
+| Browse every guide and reference | [Documentation home](docs/README.md) |
 
 ## Contributing
 

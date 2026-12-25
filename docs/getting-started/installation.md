@@ -287,17 +287,27 @@ sandman status sandman.yaml --context prod
 Plan is read-only; apply creates the declared repositories and pipelines
 atomically and refuses missing declared secrets. It never uploads sample data:
 the local sample is bootstrap input for `dev` only, so publishing to another
-control plane is an explicit `sandman put` (not a project command, so it takes
-`--addr` and `--auth-*` or the corresponding environment variables rather than
-`--context`):
+control plane is an explicit `sandman put`. `put` accepts the same
+`--context` selection as the project commands (using `./sandman.yaml` and
+`./.sandman/contexts.yaml` from the current checkout) and cannot be combined
+with explicit `--addr`/`--auth-*` flags. Without a context, use `--addr` plus
+`--auth-*` or the corresponding environment variables. The connection and
+auth resolution rules, including precedence and project-relative file
+locations, are owned by
+[deployment-contexts.md](../reference/deployment-contexts.md#connection-and-auth-model);
+the project-side walkthrough from empty remote repositories through promotion
+and rollback is in the
+[progression guide](progression-guide.md#2-distributed-progression-deploy-to-a-fresh-control-plane-and-publish-inputs):
 
 ```sh
-sandman put data/orders.csv raw@master:orders.csv --addr <prod-address>
+sandman put data/orders.csv raw@master:orders.csv --context prod
 ```
 
-If the control plane has HTTP Basic Auth enabled, supply credentials with
-`--auth-user` plus `--auth-password` or `--auth-password-file`. Example output
-(commit ID varies; illustrative):
+If the control plane has HTTP Basic Auth enabled, configure `authUser` with
+`authPasswordEnv` or `authPasswordFile` in the `prod` context (never a
+literal credential), or without a context supply `--auth-user` plus
+`--auth-password` or `--auth-password-file`. Example output (commit ID
+varies; illustrative):
 
 ```text
 wrote raw@master:orders.csv (157 B, commit 484f485e182c2285)
@@ -340,7 +350,13 @@ empty created/updated lists, no new job, and no new commit.
 
 Stop a loopback control plane cleanly by sending `SIGTERM` to the worker
 first, then the daemon, and waiting for both to exit; both log graceful
-shutdown and deregistration. A service-managed node stops through its unit
+shutdown and deregistration. Capture the background PIDs at start so you can
+stop them cleanly, then remove the isolated `-state` directory for a fresh
+rerun or keep it to preserve remote history; the
+[progression guide](progression-guide.md#5-stop-clean-up-and-rerun-the-distributed-tutorial)
+owns that procedure and the tutorial state directory, and
+[shutdown.md](../operations/shutdown.md) documents the daemon and worker
+shutdown contracts. A service-managed node stops through its unit
 (`systemctl` on Linux, `launchctl` on macOS).
 
 ## macOS (Apple Silicon)
