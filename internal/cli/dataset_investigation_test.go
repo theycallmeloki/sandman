@@ -204,14 +204,6 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"evidence: status=incomplete complete=false truncated=true gaps=1 qualityPolicyConfigured=true costAvailable=false message=\"evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated\"",
 		"- [cost_estimate_unavailable] Cost estimate unavailable: 1 producer job(s) have no measured usage for a cost estimate (stage=comparison)",
 		"- [files_truncated] Evidence gap (files_truncated): data@master: listing bounded (stage=dataset)",
-		"incident_summary:",
-		"Sandman incident investigation summary",
-		"Dataset: data@master at commit c222222222222222",
-		"Execution: succeeded — producer job execution succeeded",
-		"Cause: [quality/quality_failed] quality reports or contract evaluations failed",
-		"Evidence: incomplete — Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
-		"Investigation link: " + incLink,
-		"Snapshot: available (findings snapshot abc123)",
 		"next_steps:",
 		"- [inspect-quality] Inspect failed quality check -> #/datasets/data/c222222222222222/quality (stage=quality kind=link mode=snapshot)",
 		"reproducible:",
@@ -221,11 +213,51 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"findings_snapshot: abc123",
 		"snapshot_match: not_requested",
 		"live_destination: data@prod head=c333333333333333 snapshot=c333333333333333 status=unchanged available=true moved=false changedDuringRequest=false",
+		"complete: false truncated: true gaps: 1 stages: 1",
+		"stage dataset status=attention truncated=true summary=\"2 file(s) in resolved view\" reasons=branch_moved gaps=files_truncated",
+	} {
+		if !strings.Contains(human, want) {
+			t.Fatalf("investigate concise human output missing %q:\n%s", want, human)
+		}
+	}
+	for _, forbidden := range []string{
+		"incident_summary:",
+		"navigation:",
+		"counts:",
+		"reason code=",
+		"gap code=",
+		"evidence kind=",
+		"link rel=",
+		"gaps:\n",
+	} {
+		if strings.Contains(human, forbidden) {
+			t.Fatalf("concise default output repeated detail %q:\n%s", forbidden, human)
+		}
+	}
+	summaryAt := strings.Index(human, "summary:")
+	stageAt := strings.Index(human, "stage dataset status=")
+	if summaryAt < 0 || stageAt < 0 || summaryAt > stageAt {
+		t.Fatalf("summary must render before concise stages:\n%s", human)
+	}
+
+	detailed, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--detail")
+	if err != nil || errOut != "" {
+		t.Fatalf("investigate detailed human: %v stderr=%s", err, errOut)
+	}
+	for _, want := range []string{
+		"summary:",
+		"incident_summary:",
+		"Sandman incident investigation summary",
+		"Dataset: data@master at commit c222222222222222",
+		"Execution: succeeded — producer job execution succeeded",
+		"Cause: [quality/quality_failed] quality reports or contract evaluations failed",
+		"Evidence: incomplete — Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+		"Investigation link: " + incLink,
+		"Snapshot: available (findings snapshot abc123)",
 		"navigation: requested=data@master subject=c222222222222222 currentHead=c444444444444444 comparisonBase=c111111111111111 promotionDestination=data@prod destinationCommit=c333333333333333 destinationHead=c333333333333333",
 		"parent revision: data@v1 [tag c111111111111111",
 		"destination: data@prod commit=c333333333333333",
 		"focus: stage=job job=job-1 pipeline=pipe",
-		"complete: false truncated: true gaps: 1 stages: 1",
 		"stage dataset order=1 label=\"Dataset\" status=attention truncated=true summary=\"2 file(s) in resolved view\"",
 		"counts: bytes=12 files=2",
 		"reason code=branch_moved blocking=false message=\"branch moved\"",
@@ -235,14 +267,9 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"link rel=latest-browse mode=live label=\"Browse latest branch head (live data@master)\" href=#/datasets/data/master/browse",
 		"gaps:",
 	} {
-		if !strings.Contains(human, want) {
-			t.Fatalf("investigate human output missing %q:\n%s", want, human)
+		if !strings.Contains(detailed, want) {
+			t.Fatalf("investigate --detail output missing %q:\n%s", want, detailed)
 		}
-	}
-	summaryAt := strings.Index(human, "summary:")
-	stageAt := strings.Index(human, "stage dataset ")
-	if summaryAt < 0 || stageAt < 0 || summaryAt > stageAt {
-		t.Fatalf("summary must render before detailed stages:\n%s", human)
 	}
 
 	incidentOut, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--incident")

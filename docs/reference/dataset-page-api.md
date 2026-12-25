@@ -230,8 +230,8 @@ page APIs below add bounded, composable views over the same durable evidence.
   by the status. Blocking causes are copied verbatim from summary reasons,
   live destination movement is reported separately from the pinned snapshot,
   and no remediation actions are inferred. The CLI renders the incident
-  summary in human output and `sandman investigate --incident` prints only the
-  copyable text: with a safe control-plane/dashboard origin it makes the link
+  summary with `--detail` (the default human output is concise) and
+  `sandman investigate --incident` prints only the copyable text: with a safe control-plane/dashboard origin it makes the link
   absolute; without one it keeps the relative route and appends
   `Investigation command:` with the reproducible credential-free command. The
   dashboard keeps the server text unmutated, qualifies the copied link with

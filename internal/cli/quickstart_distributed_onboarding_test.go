@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -74,138 +73,25 @@ func blockCommandOutput(t *testing.T, label, out, errOut string, err error) stri
 }
 
 func TestQuickstartRecoveryToFreshDistributedPlane(t *testing.T) {
-	requireScenarioTools(t)
-	for _, tool := range []string{"bash", "jq", "perl"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is required to execute the documented onboarding commands", tool)
-		}
+	walkthrough := runCompletedLocalWalkthrough(t)
+	projectDir := walkthrough.ProjectDir
+	localAddr := walkthrough.DaemonAddr
+	if !strings.HasPrefix(localAddr, "127.0.0.1:") {
+		t.Fatalf("local walkthrough daemon address = %q, want loopback", localAddr)
 	}
+	env := walkthrough.Env
+
 	repoRoot := moduleRoot()
-	quickstartBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "getting-started", "quickstart.md"))
-	if err != nil {
-		t.Fatalf("read quickstart: %v", err)
-	}
 	progressionBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "getting-started", "progression-guide.md"))
 	if err != nil {
 		t.Fatalf("read progression guide: %v", err)
 	}
-	quickstartExamples := parseWalkthroughExamples(t, string(quickstartBytes))
 	progressionExamples := parseWalkthroughExamples(t, string(progressionBytes))
 
-	generateRun := walkthroughBlock(t, quickstartExamples, "generate-run", "sh")
-	inspectFirst := walkthroughBlock(t, quickstartExamples, "inspect-first", "sh")
-	modifyOrder := walkthroughBlock(t, quickstartExamples, "modify-order", "sh")
-	captureRerun := walkthroughBlock(t, quickstartExamples, "capture-rerun", "sh")
-	explainCompare := walkthroughBlock(t, quickstartExamples, "explain-compare", "sh")
-	qualityGate := walkthroughBlock(t, quickstartExamples, "quality-gate", "yaml")
-	qualityPromotion := walkthroughBlock(t, quickstartExamples, "quality-promotion", "sh")
-	recovery := walkthroughBlock(t, quickstartExamples, "quality-recovery", "sh")
-	recoveryVerify := walkthroughBlock(t, quickstartExamples, "quality-recovery-verify", "sh")
-
-	root := t.TempDir()
-	home := filepath.Join(t.TempDir(), "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	hostState := filepath.Join(t.TempDir(), "host-state")
-	fakeBin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fakeBin, "docker"), []byte(workflowFakeDocker), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	binDir := filepath.Dir(binPath)
-	env := cleanSandmanEnv(
-		"HOME="+home,
-		"PATH="+binDir+string(os.PathListSeparator)+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"SANDMAN_STATE="+hostState,
-		"DOCKER_HOST=unix://"+filepath.Join(t.TempDir(), "no-real-docker.sock"),
-	)
-
-	// ---- Quickstart: generate, run, inspect, edit, compare, fail, recover ----
-	initScript := "set -e\n"
-	var sawDev bool
-	for _, line := range strings.Split(generateRun, "\n") {
-		if strings.TrimSpace(line) == "sandman dev" {
-			sawDev = true
-			continue
-		}
-		initScript += line + "\n"
-	}
-	if !sawDev {
-		t.Fatal("quickstart generate/run block no longer documents sandman dev")
-	}
-	out, errOut, err := runScenarioScript(t, root, initScript, env)
-	if err != nil {
-		t.Fatalf("quickstart generate/run commands failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	projectDir := filepath.Join(root, "python-etl-demo")
-
-	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "no-real-docker.sock"))
-	dev := startDevHelper(t, projectDir, filepath.Join(projectDir, "sandman.yaml"), "--port", "0", "--json")
-	ready := dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 20*time.Second)
-	localAddr := eventStr(ready, "address")
-	if !strings.HasPrefix(localAddr, "127.0.0.1:") {
-		t.Fatalf("local ready event missing loopback address: %v", ready)
-	}
-	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 10*time.Second)
-	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 10*time.Second)
-	dev.waitEvent(func(ev map[string]any) bool {
-		return ev["event"] == "job" && eventStr(ev, "job", "state") == "success"
-	}, 30*time.Second)
-
-	script := "set -euo pipefail\n" + substituteDocAddress(inspectFirst, localAddr) + "\n" +
-		substituteDocAddress(modifyOrder, localAddr) + "\n" +
-		`for i in $(seq 1 200); do
-  n=$(sandman ps transform --addr "$ADDR" --json | jq '[.[] | select(.state=="success")] | length')
-  [ "$n" -ge 2 ] && break
-  sleep 0.2
-done
-[ "$n" -ge 2 ]
-` + substituteDocAddress(captureRerun, localAddr) + "\n" + substituteDocAddress(explainCompare, localAddr) + "\n"
-	out, errOut, err = runScenarioScript(t, projectDir, script, env)
-	if err != nil {
-		t.Fatalf("quickstart inspect/edit/compare failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-
-	addFailingQualityGate(t, filepath.Join(projectDir, "sandman.yaml"), qualityGate)
-	waitForJobState(t, projectDir, env, localAddr, "failure", 30*time.Second)
-
-	lines := strings.Split(substituteDocAddress(qualityPromotion, localAddr), "\n")
-	promoteIdx := -1
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "sandman promote plan") {
-			promoteIdx = i
-			break
-		}
-	}
-	if promoteIdx < 0 {
-		t.Fatalf("quickstart quality/promotion block no longer contains promote plan:\n%s", qualityPromotion)
-	}
-	failedScript := "set -euo pipefail\nADDR=" + localAddr + "\n" + strings.Join(lines[:promoteIdx], "\n") + "\nset +e\n" +
-		lines[promoteIdx] + "\ncode=$?\nset -e\n" + strings.Join(lines[promoteIdx+1:], "\n") + "\necho PROMOTE_EXIT=$code\nexit 0\n"
-	out, errOut, err = runScenarioScript(t, projectDir, failedScript, env)
-	if err != nil {
-		t.Fatalf("quickstart failed-quality promotion commands failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	requireContains(t, "quickstart blocked promotion", out, "applyable=false", "validation_failed", "PROMOTE_EXIT=1")
-
-	recoveryScript := "set -euo pipefail\n" + recovery + "\n" +
-		`for i in $(seq 1 200); do
-  n=$(sandman ps transform --addr "` + localAddr + `" --json | jq '[.[] | select(.state=="success")] | length')
-  [ "$n" -ge 3 ] && break
-  sleep 0.2
-done
-[ "$n" -ge 3 ]
-`
-	if out, errOut, err = runScenarioScript(t, projectDir, recoveryScript, env); err != nil {
-		t.Fatalf("quickstart recovery edit/rerun failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	verifyScript := "set -euo pipefail\nADDR=" + localAddr + "\n" + recoveryVerify + "\n"
-	out, errOut, err = runScenarioScript(t, projectDir, verifyScript, env)
-	if err != nil {
-		t.Fatalf("quickstart recovered-output verification failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	requireContains(t, "quickstart recovered output", out,
+	// ---- Quickstart: completed local walkthrough, failed gate, recovered ----
+	requireContains(t, "quickstart blocked promotion", walkthrough.PromoteOutput,
+		"applyable=false", "validation_failed", "PROMOTE_EXIT=1")
+	requireContains(t, "quickstart recovered output", walkthrough.RecoveredOutput,
 		`"rowsRead": 6`,
 		`"rowsWritten": 5`,
 		`"totalAmount": 282.5`,
@@ -217,29 +103,30 @@ done
 		"blocking=0",
 	)
 
-	// Capture every local commit identity (successes and the quarantined
-	// failure) so the remote checks can prove none is reused or visible there.
-	out = workflowMustCLI(t, projectDir, env, "ps", "transform", "--addr", localAddr, "--json")
-	var localJobs []struct {
-		State        string `json:"state"`
-		OutputCommit string `json:"outputCommit"`
+	// Capture every local commit identity (three successful revisions and the
+	// quarantined failure) so the remote checks can prove none is reused.
+	localCommits := map[string]bool{
+		walkthrough.FirstRevision:     true,
+		walkthrough.SecondRevision:    true,
+		walkthrough.FailedRevision:    true,
+		walkthrough.RecoveredRevision: true,
 	}
-	if err := json.Unmarshal([]byte(out), &localJobs); err != nil {
-		t.Fatalf("decode local ps json: %v\n%s", err, out)
-	}
-	localCommits := map[string]bool{}
 	localSuccessCommits := []string{}
-	for _, job := range localJobs {
-		if job.OutputCommit != "" {
-			localCommits[job.OutputCommit] = true
-			if job.State == "success" {
-				localSuccessCommits = append(localSuccessCommits, job.OutputCommit)
-			}
+	seenLocalSuccess := map[string]bool{}
+	for _, commit := range []string{walkthrough.FirstRevision, walkthrough.SecondRevision, walkthrough.RecoveredRevision} {
+		if commit == "" || seenLocalSuccess[commit] {
+			continue
 		}
+		seenLocalSuccess[commit] = true
+		localSuccessCommits = append(localSuccessCommits, commit)
 	}
 	if len(localSuccessCommits) < 3 {
-		t.Fatalf("quickstart local successful commits = %v, want at least 3", localSuccessCommits)
+		t.Fatalf("quickstart local successful commits = %v, want at least 3 distinct revisions", localSuccessCommits)
 	}
+	if walkthrough.FailedRevision == "" || localSuccessCommits[0] == walkthrough.FailedRevision {
+		t.Fatalf("quickstart failed revision %q invalid against successes %v", walkthrough.FailedRevision, localSuccessCommits)
+	}
+	var out, errOut string
 
 	// ---- Fresh second control plane with isolated state ----
 	prodRunDir := t.TempDir()
@@ -413,7 +300,5 @@ contexts:
 	}
 
 	// Both remote jobs succeeded; the local dev session is still independent.
-	if err := dev.cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Logf("signal local dev stop: %v", err)
-	}
+	walkthrough.StopLocalDev()
 }

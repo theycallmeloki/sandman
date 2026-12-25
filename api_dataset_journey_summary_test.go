@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/investigation"
 )
 
 func TestDatasetJourneySummaryMatchesStageEvidence(t *testing.T) {
@@ -138,7 +139,7 @@ func TestDatasetJourneySummaryOutcomeCasesDeriveFromStages(t *testing.T) {
 
 	// Clean successful investigation.
 	clean := doc(baseStages())
-	cleanSummary := journeySummaryFor(&clean, "passed")
+	cleanSummary := investigation.SummaryFor(&clean, "passed")
 	if cleanSummary.Outcome != client.DatasetJourneyStatusOK ||
 		!strings.Contains(cleanSummary.Headline, "All stages ok") ||
 		!strings.Contains(cleanSummary.Headline, journeyShortID(clean.Subject.Commit)) {
@@ -160,7 +161,7 @@ func TestDatasetJourneySummaryOutcomeCasesDeriveFromStages(t *testing.T) {
 	stages[7].Reasons = []client.DatasetJourneyReason{{Code: "promotion_blocked", Blocking: true, Message: "destination promotion plan is not applyable"}}
 	d := doc(stages)
 	d.Complete = false
-	summary := journeySummaryFor(&d, "failed")
+	summary := investigation.SummaryFor(&d, "failed")
 	if summary.Outcome != client.DatasetJourneyStatusBlocked || !strings.Contains(summary.Headline, "Blocked:") {
 		t.Fatalf("blocked summary = %+v", summary)
 	}
@@ -188,7 +189,7 @@ func TestDatasetJourneySummaryOutcomeCasesDeriveFromStages(t *testing.T) {
 	d.Gaps = append(d.Gaps, client.DatasetGap{Code: "current_head_moved", Subject: "data@master", Message: "current head differs"})
 	d.Complete = false
 	d.Truncated = true
-	summary = journeySummaryFor(&d, "passed")
+	summary = investigation.SummaryFor(&d, "passed")
 	if summary.Outcome != client.DatasetJourneyStatusUnknown || !strings.Contains(summary.Headline, "Investigation incomplete") {
 		t.Fatalf("incomplete summary = %+v", summary)
 	}
@@ -210,7 +211,7 @@ func TestDatasetJourneySummaryOutcomeCasesDeriveFromStages(t *testing.T) {
 	stages[5].Status = client.DatasetJourneyStatusAttention
 	stages[5].Reasons = []client.DatasetJourneyReason{{Code: "quality_warned", Blocking: false, Message: "non-blocking warnings"}}
 	attentionDoc := doc(stages)
-	summary = journeySummaryFor(&attentionDoc, "warned")
+	summary = investigation.SummaryFor(&attentionDoc, "warned")
 	if summary.Outcome != client.DatasetJourneyStatusAttention || !strings.Contains(summary.Headline, "Needs attention") {
 		t.Fatalf("attention summary = %+v", summary)
 	}
@@ -228,7 +229,7 @@ func TestDatasetJourneySummaryOutcomeCasesDeriveFromStages(t *testing.T) {
 	}
 	d = doc(stages)
 	d.Base = nil
-	summary = journeySummaryFor(&d, "")
+	summary = investigation.SummaryFor(&d, "")
 	if summary.Outcome != client.DatasetJourneyStatusNotApplicable {
 		t.Fatalf("not-applicable summary = %+v", summary)
 	}
@@ -514,7 +515,7 @@ func TestDatasetJourneyStageDefinitionDrivesOrderHistoricalSnapshotAndSummary(t 
 	}
 	// Summary outcome order and whatHappened selection follow the same
 	// definitions.
-	summary := journeySummaryFor(&out, "passed")
+	summary := investigation.SummaryFor(&out, "passed")
 	for _, def := range journeySummaryStageDefinitions() {
 		st := journeyStageByKey(&out, def.Key)
 		if st == nil || st.Summary == "" {
@@ -650,7 +651,7 @@ func TestDatasetJourneyThreeQuestionAssessmentMatchesStages(t *testing.T) {
 	stages[7].Counts = map[string]int64{"blocking": 2, "warnings": 0}
 	stages[7].Reasons = []client.DatasetJourneyReason{{Code: "promotion_blocked", Blocking: true, Message: "destination promotion plan is not applyable (2 blocking check(s))"}}
 	doc := summaryThreeQuestionDoc(stages)
-	summary := journeySummaryFor(&doc, "failed", journeySummaryFacts{CostAvailable: true})
+	summary := investigation.SummaryFor(&doc, "failed", investigation.SummaryFacts{CostAvailable: true})
 	if summary.Execution.Status != client.DatasetJourneyExecutionSucceeded || !summary.Execution.Succeeded ||
 		summary.Execution.FailedJobs != 0 || summary.Execution.SucceededJobs != 1 {
 		t.Fatalf("failed quality must not turn successful execution into failed: %+v", summary.Execution)
@@ -675,7 +676,7 @@ func TestDatasetJourneyThreeQuestionAssessmentMatchesStages(t *testing.T) {
 	stages[5].Summary = "quality outcome : 0 producer job(s), 0 report(s), 0 contract evaluation(s)"
 	stages[5].Reasons = []client.DatasetJourneyReason{{Code: "no_quality_policy", Blocking: false, Message: "no quality policy, contract, or producer quality evidence applies"}}
 	doc = summaryThreeQuestionDoc(stages)
-	summary = journeySummaryFor(&doc, "", journeySummaryFacts{CostAvailable: false, CostReason: "1 producer job(s) have no measured usage for a cost estimate"})
+	summary = investigation.SummaryFor(&doc, "", investigation.SummaryFacts{CostAvailable: false, CostReason: "1 producer job(s) have no measured usage for a cost estimate"})
 	if summary.Execution.Status != client.DatasetJourneyExecutionSucceeded {
 		t.Fatalf("execution = %+v, want succeeded", summary.Execution)
 	}
@@ -723,7 +724,7 @@ func TestDatasetJourneyThreeQuestionAssessmentMatchesStages(t *testing.T) {
 	}
 	doc.Truncated = true
 	doc.Complete = false
-	summary = journeySummaryFor(&doc, "", journeySummaryFacts{CostAvailable: true})
+	summary = investigation.SummaryFor(&doc, "", investigation.SummaryFacts{CostAvailable: true})
 	if summary.Execution.Status != client.DatasetJourneyExecutionFailed || summary.Execution.Succeeded ||
 		summary.Execution.FailedJobs != 1 || len(summary.Execution.Reasons) != 1 {
 		t.Fatalf("execution = %+v, want failed with stage reason", summary.Execution)
@@ -759,7 +760,7 @@ func TestDatasetJourneyThreeQuestionAssessmentMatchesStages(t *testing.T) {
 	doc.Base = nil
 	doc.Complete = false
 	doc.Gaps = []client.DatasetGap{{Code: "assessment_unavailable", Subject: "2222", Message: "assessment evidence is unavailable"}}
-	summary = journeySummaryFor(&doc, "", journeySummaryFacts{CostAvailable: false})
+	summary = investigation.SummaryFor(&doc, "", investigation.SummaryFacts{CostAvailable: false})
 	if summary.Execution.Status != client.DatasetJourneyExecutionNotApplicable || summary.Execution.Succeeded {
 		t.Fatalf("not-applicable execution = %+v", summary.Execution)
 	}
@@ -906,7 +907,7 @@ func TestDatasetJourneyIncidentSummaryContentUnknownsStalenessAndPinnedLink(t *t
 	}
 
 	// Unknown/gap evidence and missing reproducible/base identity stay explicit.
-	missing := journeyIncidentSummaryFor(&client.DatasetJourney{
+	missing := investigation.IncidentSummaryFor(&client.DatasetJourney{
 		SchemaVersion: client.DatasetJourneySchemaVersion,
 		Subject:       client.DatasetRevisionRef{Repo: "data", Ref: "master", Commit: "2222222222222222"},
 		Stages:        []client.DatasetJourneyStage{{Key: client.DatasetJourneyStageJob, Status: client.DatasetJourneyStatusUnknown, Summary: "producer evidence is unavailable"}},
@@ -992,14 +993,14 @@ func TestDatasetJourneySummaryAssessmentPreservesStageKeysAndSnapshotParity(t *t
 func TestDatasetJourneySummaryFactsForCompareCostAvailability(t *testing.T) {
 	compare := client.RevisionComparison{}
 	compare.Answers.Cost.Head = client.RevisionComparisonCostSide{Complete: true, Estimate: client.CostBreakdown{Total: client.CostLine{Available: true}}}
-	if facts := journeySummaryFactsForCompare(compare); !facts.CostAvailable || facts.CostReason != "" {
+	if facts := investigation.SummaryFactsForCompare(compare); !facts.CostAvailable || facts.CostReason != "" {
 		t.Fatalf("complete cost facts = %+v", facts)
 	}
 	compare.Answers.Cost.Head = client.RevisionComparisonCostSide{
 		Complete: true, Estimate: client.CostBreakdown{Total: client.CostLine{Available: false, Reason: "incomplete_estimate"}},
 		MissingUsageJobs: []string{"job-1"},
 	}
-	facts := journeySummaryFactsForCompare(compare)
+	facts := investigation.SummaryFactsForCompare(compare)
 	if facts.CostAvailable || !strings.Contains(facts.CostReason, "no measured usage") {
 		t.Fatalf("missing usage cost facts = %+v", facts)
 	}
@@ -1007,7 +1008,7 @@ func TestDatasetJourneySummaryFactsForCompareCostAvailability(t *testing.T) {
 		Complete:             false,
 		UnavailableProducers: []client.RevisionComparisonCostUnavailable{{Kind: "job", ID: "job-2", Reason: "usage_not_recorded"}},
 	}
-	facts = journeySummaryFactsForCompare(compare)
+	facts = investigation.SummaryFactsForCompare(compare)
 	if facts.CostAvailable || !strings.Contains(facts.CostReason, "usage_not_recorded") {
 		t.Fatalf("unavailable producer cost facts = %+v", facts)
 	}
@@ -1066,7 +1067,7 @@ func TestDatasetJourneyManualRevisionIncidentCauseIsLimitation(t *testing.T) {
 // promotion block, successful execution, manual/no producer, missing history,
 // and missing optional evidence.
 func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
-	makeIncident := func(mutate func([]client.DatasetJourneyStage), qualityOutcome string, facts journeySummaryFacts) *client.DatasetJourneyIncidentSummary {
+	makeIncident := func(mutate func([]client.DatasetJourneyStage), qualityOutcome string, facts investigation.SummaryFacts) *client.DatasetJourneyIncidentSummary {
 		stages := summaryThreeQuestionStages()
 		mutate(stages)
 		doc := summaryThreeQuestionDoc(stages)
@@ -1074,9 +1075,9 @@ func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
 		for _, st := range stages {
 			doc.Gaps = append(doc.Gaps, st.Gaps...)
 		}
-		summary := journeySummaryFor(&doc, qualityOutcome, facts)
+		summary := investigation.SummaryFor(&doc, qualityOutcome, facts)
 		doc.Summary = &summary
-		return journeyIncidentSummaryFor(&doc)
+		return investigation.IncidentSummaryFor(&doc)
 	}
 	const costReason = "1 producer job(s) have no measured usage for a cost estimate"
 
@@ -1085,7 +1086,7 @@ func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
 			st[2].Status = client.DatasetJourneyStatusBlocked
 			st[2].Counts = map[string]int64{"producers": 1, "failure": 1}
 			st[2].Reasons = []client.DatasetJourneyReason{{Code: "producer_job_failed", Blocking: true, Message: "producer job job-1 is failure"}}
-		}, "", journeySummaryFacts{CostAvailable: true})
+		}, "", investigation.SummaryFacts{CostAvailable: true})
 		if inc.CauseKind != client.DatasetJourneyCauseExecutionFailed || !strings.Contains(inc.Cause, "producer_job_failed") {
 			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
 		}
@@ -1094,7 +1095,7 @@ func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
 		inc := makeIncident(func(st []client.DatasetJourneyStage) {
 			st[5].Status = client.DatasetJourneyStatusBlocked
 			st[5].Reasons = []client.DatasetJourneyReason{{Code: "quality_failed", Blocking: true, Message: "quality reports or contract evaluations failed"}}
-		}, "failed", journeySummaryFacts{CostAvailable: true})
+		}, "failed", investigation.SummaryFacts{CostAvailable: true})
 		if inc.CauseKind != client.DatasetJourneyCauseQualityFailed || !strings.Contains(inc.Cause, "quality_failed") {
 			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
 		}
@@ -1104,7 +1105,7 @@ func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
 			st[7].Status = client.DatasetJourneyStatusBlocked
 			st[7].Counts = map[string]int64{"blocking": 1}
 			st[7].Reasons = []client.DatasetJourneyReason{{Code: "promotion_blocked", Blocking: true, Message: "destination promotion plan is not applyable (1 blocking check(s))"}}
-		}, "passed", journeySummaryFacts{CostAvailable: true})
+		}, "passed", investigation.SummaryFacts{CostAvailable: true})
 		if inc.CauseKind != client.DatasetJourneyCausePromotionBlocked || !strings.Contains(inc.Cause, "promotion_blocked") {
 			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
 		}
@@ -1113,7 +1114,7 @@ func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
 		inc := makeIncident(func(st []client.DatasetJourneyStage) {
 			st[5].Status = client.DatasetJourneyStatusNotApplicable
 			st[5].Reasons = []client.DatasetJourneyReason{{Code: "no_quality_policy", Blocking: false, Message: "no quality policy, contract, or producer quality evidence applies"}}
-		}, "", journeySummaryFacts{CostAvailable: false, CostReason: costReason})
+		}, "", investigation.SummaryFacts{CostAvailable: false, CostReason: costReason})
 		if inc.CauseKind != client.DatasetJourneyCauseNone || inc.Cause != "no execution failure identified" {
 			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
 		}
@@ -1143,7 +1144,7 @@ func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
 			}
 			st[2].Reasons = []client.DatasetJourneyReason{{Code: "no_producer_job", Blocking: false, Message: "revision has no managed producing job"}}
 			st[5].Reasons = []client.DatasetJourneyReason{{Code: "no_quality_policy", Blocking: false, Message: "no quality policy, contract, or producer quality evidence applies"}}
-		}, "", journeySummaryFacts{CostAvailable: false, CostReason: costReason})
+		}, "", investigation.SummaryFacts{CostAvailable: false, CostReason: costReason})
 		if inc.CauseKind != client.DatasetJourneyCauseNone || inc.Cause != "no execution failure identified" {
 			t.Fatalf("manual cause = %q kind=%q", inc.Cause, inc.CauseKind)
 		}
@@ -1156,7 +1157,7 @@ func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
 			st[2].Status = client.DatasetJourneyStatusUnknown
 			st[2].Counts = map[string]int64{}
 			st[2].Gaps = []client.DatasetGap{{Code: "provenance_unavailable", Subject: "2222222222222222", Message: "producer provenance evidence is unavailable"}}
-		}, "", journeySummaryFacts{CostAvailable: true})
+		}, "", investigation.SummaryFacts{CostAvailable: true})
 		// The stage gap makes the execution unknown; the cause stays unknown
 		// and the gap is also an explicit evidence limitation.
 		if inc.CauseKind != client.DatasetJourneyCauseUnknown || !strings.HasPrefix(inc.Cause, "unknown:") {
