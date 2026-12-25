@@ -271,7 +271,12 @@ units in [Service-managed installation](#service-managed-installation) and
 ### Plan, apply, and publish sample input
 
 Configure the `prod` context to point at that control plane (uncomment the
-seeded `prod` example in `.sandman/contexts.yaml` or add an entry), then run:
+seeded `prod` example in `.sandman/contexts.yaml` or add an entry). `apply`
+creates the declared repositories and pipelines on this control plane without
+copying local `dev` commits or history, so capture remote commit IDs for
+remote branches, promotion, and rollback; the
+[progression guide](progression-guide.md#2-distributed-progression-deploy-to-a-fresh-control-plane-and-publish-inputs)
+walks the complete project-side tutorial. Then run:
 
 ```sh
 sandman plan sandman.yaml --context prod

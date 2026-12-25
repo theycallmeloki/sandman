@@ -257,6 +257,8 @@ func TestDocumentedInvestigationWalkthrough(t *testing.T) {
 	block4 := walkthroughBlock(t, examples, "explain-compare", "sh")
 	block5 := walkthroughBlock(t, examples, "quality-promotion", "sh")
 	qualityGate := walkthroughBlock(t, examples, "quality-gate", "yaml")
+	recovery := walkthroughBlock(t, examples, "quality-recovery", "sh")
+	recoveryVerify := walkthroughBlock(t, examples, "quality-recovery-verify", "sh")
 
 	root := t.TempDir()
 	home := filepath.Join(t.TempDir(), "home")
@@ -378,6 +380,38 @@ done
 		"validation_failed",
 		"PROMOTE_EXIT=1",
 	)
+
+	// Run the documented quality correction, wait for the successful rerun,
+	// and verify the recovered output before deployment can continue.
+	recoveryScript := "set -euo pipefail\n" + recovery + "\n" +
+		`for i in $(seq 1 200); do
+  n=$(sandman ps transform --addr "` + addr + `" --json | jq '[.[] | select(.state=="success")] | length')
+  [ "$n" -ge 3 ] && break
+  sleep 0.2
+done
+[ "$n" -ge 3 ]
+`
+	if out, errOut, err = runScenarioScript(t, projectDir, recoveryScript, env); err != nil {
+		t.Fatalf("documented recovery edit/rerun failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
+	}
+	verifyScript := "set -euo pipefail\nADDR=" + addr + "\n" + recoveryVerify + "\n"
+	out, errOut, err = runScenarioScript(t, projectDir, verifyScript, env)
+	if err != nil {
+		t.Fatalf("documented recovered-output verification failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
+	}
+	requireContains(t, "documented recovered output", out,
+		`"rowsRead": 6`,
+		`"rowsWritten": 5`,
+		`"totalAmount": 282.5`,
+		"stage job",
+		"status=ok",
+		"stage quality",
+		"status=ok",
+		"stage promotion",
+		"status=attention",
+		"applyable=true",
+		"blocking=0",
+	)
 }
 
 func runScenarioScript(t *testing.T, dir, script string, env []string) (string, string, error) {
@@ -476,8 +510,10 @@ func walkthroughBlock(t *testing.T, examples map[string]walkthroughExample, id, 
 	return example.body
 }
 
+var docAddressRe = regexp.MustCompile(`ADDR=127\.0\.0\.1:[0-9]+`)
+
 func substituteDocAddress(block, addr string) string {
-	return strings.Replace(block, "ADDR=127.0.0.1:14242", "ADDR="+addr, 1)
+	return docAddressRe.ReplaceAllString(block, "ADDR="+addr)
 }
 
 func waitForJobState(t *testing.T, dir string, env []string, addr, state string, timeout time.Duration) {

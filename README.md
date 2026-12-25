@@ -33,8 +33,15 @@ sample pipeline in a container, and leaves a versioned `transform` commit with
 ## Installation
 
 Sandman is a single static Go binary; `init`, `validate`, and `dev` need no
-Sandman service or sudo (container steps still need a running Docker daemon).
-Download the release binary (`sandman-linux-amd64`, `sandman-linux-arm64`, `sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256` file into a fresh temporary directory, verify the checksum, put it on `PATH`, and run. Choose `VERSION` from the published core `vX.Y.Z` tags on the [Releases page](https://github.com/theycallmeloki/sandman/releases) (ignore `sdk-v*` SDK releases; `sandman update --check` reports the latest core release), without the leading `v`. The commands abort if either download fails or the checksum does not verify, so an existing `sandman` binary is replaced only after a verified download:
+Sandman service, and installing under `$HOME/.local/bin` needs no sudo
+(container steps still need a running Docker daemon). Download the prebuilt
+release binary for your platform (`sandman-linux-amd64`, `sandman-linux-arm64`,
+`sandman-darwin-amd64`, or `sandman-darwin-arm64`) and its matching `.sha256`
+file into a fresh temporary directory, verify it, and install it. Platform
+details, `VERSION` selection, source builds, and failure behavior are in
+[Installation](docs/getting-started/installation.md#install-the-binary); the
+commands below abort on a failed download or checksum and replace an existing
+binary only after verification:
 
 ```sh
 VERSION=x.y.z  # published release, no leading v
@@ -81,12 +88,14 @@ sandman dev
 sandman investigate transform@master --addr 127.0.0.1:14242
 ```
 
-Failed-quality investigation outcome (abbreviated; after adding a failing quality
-gate): `complete: false`, while `stage job`, `stage quality`, and `stage promotion`
-report `blocked` and missing evidence stays `unknown`, never `ok`.
+Successful transform outcome: the job completes with `clean.csv` and
+`summary.json` (`inputFiles: 1`, `rowsRead: 5`, `rowsWritten: 4`, `totalAmount: 272.5`),
+and `sandman investigate transform@master --addr 127.0.0.1:14242` reports
+`stage dataset` and `stage job` `ok`, `stage promotion` `ok` (`applyable=true`),
+and explicit `complete: false` gaps for missing quality and cost evidence.
 The [Quickstart](docs/getting-started/quickstart.md) walks the full project
-through inspection, edit/rerun, comparison, failed quality, and blocked
-promotion; see [Local workflows](docs/getting-started/local-workflows.md) and [Project definition](docs/guides/project-definition.md).
+through inspection, edit/rerun, comparison, failed quality, blocked promotion,
+recovery, and the recovered successful output; see [Local workflows](docs/getting-started/local-workflows.md) and [Project definition](docs/guides/project-definition.md).
 
 ## Inspect and investigate
 
@@ -96,16 +105,30 @@ promotion; see [Local workflows](docs/getting-started/local-workflows.md) and [P
 sandman investigate transform@master --addr 127.0.0.1:14242
 ```
 
-Representative failed-quality output (abbreviated):
+Successful first-run outcome (abbreviated): the transform has completed with
+two files (`clean.csv`, `summary.json`; 5 rows read, 4 written, total 272.5) from
+one input commit, and the investigation keeps explicit gaps for absent quality
+evidence and cost estimate:
 
 ```text
-complete: false truncated: false gaps: 2 stages: 9 (ok=5 attention=0 unknown=1 not_applicable=0 blocked=3)
-stage quality order=6 label="Quality assessment" status=blocked summary="quality outcome failed: 1 producer job(s), 1 report(s), 0 contract evaluation(s)"
-stage promotion order=8 label="Promotion eligibility" status=blocked summary="destination transform@master: applyable=false blocking=1 warnings=1"
-stage recovery_rollback order=9 label="Recovery and rollback" status=ok summary="1 failed producer(s); no replay action available"
+complete: false truncated: false gaps: 2 stages: 9 (ok=4 attention=0 unknown=2 not_applicable=3 blocked=0)
+stage dataset order=1 label="Dataset" status=ok truncated=false summary="transform@master has 2 files at commit <commit>"
+stage job order=3 label="Producing job" status=ok truncated=false summary="1 producer job(s): success=1 failed/killed=0"
+stage promotion order=8 label="Promotion eligibility" status=ok truncated=false summary="destination transform@master: applyable=true blocking=0 warnings=0"
 ```
 
-Full walkthrough: [Quickstart failed-quality step](docs/getting-started/quickstart.md#5-simulate-failed-quality-and-blocked-promotion). The same document is available with `--json` (`client.DatasetJourney`) and in the console at `#/investigate`; see [Dataset analysis](docs/guides/dataset-analysis.md), [Revision comparison and promotion](docs/guides/revision-comparison-and-promotion.md), and [Failure recovery](docs/guides/failure-recovery.md). Field contracts use three evidence honesty levels: **observed** (recorded job/manifest/quality facts), **inferred** (derived from recorded facts under a stated rule), and **unknown** (missing, truncated, or conflicting evidence, never a pass).
+Short failed-quality demonstration after adding a failing gate: `stage job`,
+`stage quality`, and `stage promotion` report `blocked`, while missing evidence
+stays `unknown`, never `ok`:
+
+```text
+stage quality order=6 label="Quality assessment" status=blocked summary="quality outcome failed: 1 producer job(s), 1 report(s), 0 contract evaluation(s)"
+stage promotion order=8 label="Promotion eligibility" status=blocked summary="destination transform@master: applyable=false blocking=1 warnings=1"
+```
+
+Worked failure output, recovery, and the recovered successful rerun are in the
+[Quickstart failed-quality step](docs/getting-started/quickstart.md#5-simulate-failed-quality-and-blocked-promotion)
+and [recovery step](docs/getting-started/quickstart.md#6-recover-and-confirm-a-promotable-revision). The same document is available with `--json` (`client.DatasetJourney`) and in the console at `#/investigate`; see [Dataset analysis](docs/guides/dataset-analysis.md), [Revision comparison and promotion](docs/guides/revision-comparison-and-promotion.md), and [Failure recovery](docs/guides/failure-recovery.md). Field contracts use three evidence honesty levels: **observed** (recorded job/manifest/quality facts), **inferred** (derived from recorded facts under a stated rule), and **unknown** (missing, truncated, or conflicting evidence, never a pass).
 
 ## Why Sandman
 

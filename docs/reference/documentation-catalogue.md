@@ -32,7 +32,7 @@ First-run installation, quickstarts, and local workflow paths.
 
 - [Installation and fleet setup](../getting-started/installation.md)
 - [Local project workflows](../getting-started/local-workflows.md) — Stable
-- [Progression guide: local run to promoted revision](../getting-started/progression-guide.md)
+- [Progression guide: from recovered local run to promoted distributed revision](../getting-started/progression-guide.md)
 - [Quickstart: run, inspect, and investigate a local project](../getting-started/quickstart.md) — Stable
 
 ## Concepts

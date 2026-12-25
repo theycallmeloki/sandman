@@ -24,6 +24,8 @@ sandman dev --once
 ```
 
 Edit `data/repository.json` and run `sandman dev` to watch and republish
-changes. Promote to another control plane with
+changes. Deploy the project to another control plane with
 `sandman plan sandman.yaml --context prod` and
 `sandman apply sandman.yaml --context prod` after adding a `prod` context.
+`apply` deploys the definition without uploading sample data; publish inputs
+explicitly with `sandman put` when the other plane should run the pipeline.
