@@ -214,6 +214,11 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
           const nextCompare = document.querySelector('[data-next-step="compare-changes"]');
           const qualityCard = document.querySelector('.journey-stages [data-stage="quality"]');
           const qualityText = qualityCard ? qualityCard.innerText.replace(/\\s+/g, " ").trim() : "";
+          const execEl = document.querySelector('[data-execution-status]');
+          const promEl = document.querySelector('[data-promotion-status]');
+          const evidEl = document.querySelector('[data-evidence-status]');
+          const incidentArea = document.querySelector('textarea[aria-label="incident investigation summary"]');
+          const copyIncidentBtn = document.querySelector('button[aria-label="Copy incident summary"]');
           const ready = location.hash === ${JSON.stringify(investigateHref)} &&
             cards.length === 9 &&
             cards.some((c) => c.dataset.stage === "dataset") &&
@@ -225,12 +230,20 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
             summaryBefore &&
             summaryText.includes("what happened") &&
             summaryText.includes("trust / quality") &&
+            summaryText.includes("execution") &&
+            summaryText.includes("promotion eligibility") &&
+            summaryText.includes("evidence completeness") &&
+            Boolean(execEl && promEl && evidEl && incidentArea && incidentArea.value && copyIncidentBtn) &&
             Boolean(shareInput && copyBtn && nextCompare);
           return {
             ready, stages: cards.map((c) => c.dataset.stage), hrefs, evidence: evidence.length,
-            modes: modes.slice(0, 12), text: text.slice(0, 500), summaryBefore, summaryText: summaryText.slice(0, 1200),
+            modes: modes.slice(0, 12), text: text.slice(0, 500), summaryBefore, summaryText: summaryText.slice(0, 1600),
             shareLink: shareInput ? shareInput.value : "", nextStep: nextCompare ? nextCompare.getAttribute("href") : "",
             qualityText,
+            executionStatus: execEl ? execEl.getAttribute("data-execution-status") || "" : "",
+            promotionStatus: promEl ? promEl.getAttribute("data-promotion-status") || "" : "",
+            evidenceStatus: evidEl ? evidEl.getAttribute("data-evidence-status") || "" : "",
+            incidentText: incidentArea ? incidentArea.value : "",
           };
         })()`,
       );
@@ -282,6 +295,65 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
   assertIncludes(investigation.summaryText, "trust / quality", "investigation summary trust/quality");
   assertIncludes(investigation.summaryText.toLowerCase(), "quality", "investigation summary quality fact");
   assertIncludes(investigation.summaryText, f.datasetRepo + "@" + f.datasetRef, "investigation summary subject");
+  // Successful-incomplete presentation: the producer execution succeeded while
+  // optional evidence (cost estimate and/or quality evidence) is explicitly
+  // incomplete; evidence never overrides the execution answer.
+  if (investigation.executionStatus !== "succeeded") {
+    throw new Error(`successful fixture execution status = ${JSON.stringify(investigation.executionStatus)}, want succeeded: ${investigation.summaryText}`);
+  }
+  assertIncludes(investigation.summaryText.toLowerCase(), "succeeded", "execution headline success");
+  if (investigation.evidenceStatus !== "incomplete") {
+    throw new Error(`fixture evidence status = ${JSON.stringify(investigation.evidenceStatus)}, want incomplete: ${investigation.summaryText}`);
+  }
+  assertIncludes(investigation.summaryText.toLowerCase(), "incomplete", "evidence completeness explicitly incomplete");
+  assertIncludes(investigation.summaryText.toLowerCase(), "missing evidence", "missing evidence items listed without overriding success");
+  if (!investigation.promotionStatus) {
+    throw new Error(`promotion eligibility status missing: ${investigation.summaryText}`);
+  }
+  assertIncludes(investigation.incidentText, "Sandman incident investigation summary", "incident summary heading");
+  assertIncludes(investigation.incidentText, "Dataset: " + f.datasetRepo + "@" + f.datasetRef, "incident summary dataset");
+  assertIncludes(investigation.incidentText, "Execution: succeeded", "incident summary execution");
+  assertIncludes(investigation.incidentText, "Cause: ", "incident summary cause");
+  assertIncludes(investigation.incidentText, "Output: ", "incident summary output");
+  assertIncludes(investigation.incidentText, "Promotion: ", "incident summary promotion");
+  assertIncludes(investigation.incidentText, "Previous: ", "incident summary previous");
+  assertIncludes(investigation.incidentText, "Evidence: incomplete", "incident summary evidence classification");
+  assertIncludes(investigation.incidentText, "Investigation link: " + baseURL + "/#/investigate/", "incident summary pinned link");
+  assertIncludes(investigation.incidentText, "Snapshot: available", "incident summary snapshot availability");
+  try {
+    await cdp.send("Browser.grantPermissions", {
+      origin: baseURL,
+      permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+    });
+  } catch {
+    // The copy action also falls back to selection/copy when clipboard
+    // permission is unavailable.
+  }
+  await clickSelector(cdp, sessionId, 'button[aria-label="Copy incident summary"]', "copy incident summary action");
+  const incidentCopyState = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const text = (document.querySelector('[data-investigation-summary]')?.innerText || "").replace(/\\s+/g, " ").trim();
+          const btn = document.querySelector('button[aria-label="Copy incident summary"]');
+          return {
+            ready: text.includes("copied incident summary"),
+            status: text.includes("copied incident summary") ? "copied" : (text.includes("copy unavailable") ? "unavailable" : "pending"),
+            btnText: btn ? btn.innerText.trim() : "",
+            tail: text.slice(-400),
+          };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "copy incident summary confirmation",
+  );
+  if (incidentCopyState.status !== "copied") {
+    throw new Error(`copy incident summary status = ${JSON.stringify(incidentCopyState)}, want copied`);
+  }
 
   // Next-step navigation from the summary opens the intended evidence.
   const expectedNextCompare = `#/datasets/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}/compare?base=${enc(fixture.baseDatasetCommit)}`;
@@ -619,3 +691,83 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
   };
 }
 
+
+// exerciseQualityFailureFlow seeds a failing dataset contract evaluation on
+// the fixture revision and asserts the three-question presentation keeps the
+// successful producer execution separate from the failed quality outcome and
+// exposes the failed-quality cause and inspect-quality next step (including in
+// the copyable incident summary).
+export async function exerciseQualityFailureFlow(cdp, sessionId, deadline, port, baseURL, fixture) {
+  const f = BROWSER_FIXTURE;
+  const contract = {
+    apiVersion: "sandman.contracts/v1",
+    kind: "DatasetContract",
+    name: "incident-quality",
+    format: { type: "csv" },
+    schema: { fields: [{ name: "id", type: "int64" }], primaryKey: ["id"] },
+    compatibility: { mode: "backward" },
+    expectations: { recordCount: { min: 1, max: 100 } },
+  };
+  await seedJSON(port, "PUT", "/api/v1/contracts/incident-quality", contract);
+  const evaluation = await seedJSON(port, "POST", "/api/v1/contracts/evaluate", {
+    repo: f.datasetRepo,
+    ref: fixture.datasetHead,
+    contract: "incident-quality@1",
+    evaluationTime: "2026-12-25T00:00:00Z",
+  });
+  if (!evaluation || !evaluation.outcome || !["fail", "failed"].includes(evaluation.outcome)) {
+    throw new Error(`failed-quality contract evaluation outcome = ${JSON.stringify(evaluation && evaluation.outcome)}, want failed: ${JSON.stringify(evaluation).slice(0, 500)}`);
+  }
+  const enc = encodeURIComponent;
+  const href = `#/investigate/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}?base=${enc(fixture.baseDatasetCommit)}`;
+  const nav = await cdp.send("Page.navigate", { url: baseURL + "/" + href }, sessionId);
+  if (nav.errorText) throw new Error(`failed-quality investigation navigation failed: ${nav.errorText}`);
+  const view = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const summary = document.querySelector('[data-investigation-summary]');
+          const summaryText = summary ? summary.innerText.replace(/\\s+/g, " ").trim() : "";
+          const execEl = document.querySelector('[data-execution-status]');
+          const evidEl = document.querySelector('[data-evidence-status]');
+          const next = document.querySelector('[data-next-step="inspect-quality"]');
+          const incidentArea = document.querySelector('textarea[aria-label="incident investigation summary"]');
+          const incidentText = incidentArea ? incidentArea.value : "";
+          const qualityCard = document.querySelector('.journey-stages [data-stage="quality"]');
+          const qualityText = qualityCard ? qualityCard.innerText.replace(/\\s+/g, " ").trim() : "";
+          const ready = location.hash === ${JSON.stringify(href)} &&
+            Boolean(summary && execEl && evidEl && next && incidentText) &&
+            execEl.getAttribute("data-execution-status") === "succeeded" &&
+            summaryText.includes("quality outcome failed") &&
+            incidentText.includes("Cause: [quality/quality_failed]");
+          return {
+            ready, summaryText: summaryText.slice(0, 1800), qualityText,
+            executionStatus: execEl ? execEl.getAttribute("data-execution-status") || "" : "",
+            evidenceStatus: evidEl ? evidEl.getAttribute("data-evidence-status") || "" : "",
+            nextHref: next ? next.getAttribute("href") || "" : "",
+            incidentText,
+          };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "failed-quality investigation presentation",
+  );
+  if (view.executionStatus !== "succeeded") {
+    throw new Error(`failed-quality view changed successful execution: ${view.summaryText}`);
+  }
+  assertIncludes(view.summaryText.toLowerCase(), "failed", "failed-quality summary outcome");
+  assertIncludes(view.summaryText, "quality outcome failed", "failed-quality fact visible");
+  assertIncludes(view.qualityText, "quality_failed", "failed-quality stage reason");
+  assertIncludes(view.nextHref, `/datasets/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}/quality`, "inspect-quality next step target");
+  assertIncludes(view.incidentText, "Execution: succeeded", "failed-quality incident execution");
+  assertIncludes(view.incidentText, "Cause: [quality/quality_failed] quality reports or contract evaluations failed", "failed-quality incident cause");
+  assertIncludes(view.incidentText, "Evidence: ", "failed-quality incident evidence classification");
+  assertIncludes(view.incidentText, "Investigation link: " + baseURL + "/#/investigate/", "failed-quality incident pinned link");
+  assertIncludes(view.incidentText, "Snapshot: available", "failed-quality incident snapshot availability");
+  const a11y = [await assertViewAccessibility(cdp, sessionId, "failed-quality investigation view")];
+  return { view, a11y };
+}

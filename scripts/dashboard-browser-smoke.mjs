@@ -56,7 +56,7 @@ import {
   waitForSpawn,
 } from "./browser/harness.mjs";
 import { BROWSER_FIXTURE } from "./browser/fixtures.mjs";
-import { exerciseDashboardFlow } from "./browser/investigation.mjs";
+import { exerciseDashboardFlow, exerciseQualityFailureFlow } from "./browser/investigation.mjs";
 import { exerciseRevisionComparisonFlow } from "./browser/comparison.mjs";
 import { exerciseRecoveryFlow } from "./browser/recovery.mjs";
 import { exercisePromotionFlow } from "./browser/promotion.mjs";
@@ -310,6 +310,9 @@ async function runSmoke(opts) {
     const keyboardResult = await runStep("keyboard navigation and accessibility", () =>
       exerciseKeyboardNavigationAndAccessibility(cdp, sessionId, deadline, baseURL),
     );
+    const qualityFailureResult = await runStep("failed-quality investigation presentation", () =>
+      exerciseQualityFailureFlow(cdp, sessionId, deadline, port, baseURL, flowResult.fixture),
+    );
     const a11yChecks = [
       ...flowResult.a11y,
       ...compareResult.a11y,
@@ -317,6 +320,7 @@ async function runSmoke(opts) {
       ...routeResult.a11y,
       ...promotionResult.a11y,
       ...keyboardResult.a11y,
+      ...qualityFailureResult.a11y,
     ];
 
     const unexpectedBlocked = state.blocked.filter((b) => b.url !== probeURL);
@@ -403,6 +407,11 @@ async function runSmoke(opts) {
       `browser-smoke: PASS keyboard/accessibility: ${keyboardResult.tabStops} bounded tab stop(s), ` +
         `tabs ${keyboardResult.tabs.join(" -> ")}, ${a11yChecks.length} accessible view checks ` +
         `(${a11yChecks.reduce((n, c) => n + c.controls, 0)} controls, ${a11yChecks.reduce((n, c) => n + c.tables, 0)} tables) (${elapsed} ms)`,
+    );
+    console.log(
+      `browser-smoke: PASS failed-quality investigation presentation: execution ${qualityFailureResult.view.executionStatus}, ` +
+        `evidence ${qualityFailureResult.view.evidenceStatus}, next ${qualityFailureResult.view.nextHref}, ` +
+        `incident summary with pinned link (${elapsed} ms)`,
     );
   } catch (err) {
     console.error(`browser-smoke: ${err instanceof SmokeEnvironmentError ? "" : "FAIL "}${err.message}`);

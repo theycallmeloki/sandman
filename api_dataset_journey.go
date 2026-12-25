@@ -447,9 +447,10 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 	if state.qerr == nil {
 		qualityOutcome = state.qualityDoc.Outcome
 	}
-	summary := journeySummaryFor(&out, qualityOutcome)
+	summary := journeySummaryFor(&out, qualityOutcome, journeySummaryFactsForCompare(state.compare))
 	out.Summary = &summary
 	out.Reproducible = journeyReproducibleFor(ctx, state, &out, pinnedSnapshot, p.snapshot, p.destinationCommit)
+	out.IncidentSummary = journeyIncidentSummaryFor(&out)
 	return out, nil
 }
 

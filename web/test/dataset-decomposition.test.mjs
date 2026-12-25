@@ -97,6 +97,12 @@ test("decomposed templates preserve dataset forms, routes, and tabs", () => {
   assert.match(summaryView, /summary\.dataChanged/);
   assert.match(summaryView, /summary\.trust/);
   assert.match(summaryView, /summary\.nextSteps/);
+  assert.match(summaryView, /summary\.execution/, "summary must render execution outcome separately");
+  assert.match(summaryView, /summary\.promotion/, "summary must render promotion eligibility separately");
+  assert.match(summaryView, /summary\.evidence/, "summary must render evidence completeness separately");
+  assert.match(summaryView, /Copy incident summary/, "summary must expose the copy incident summary action");
+  assert.match(summaryView, /journeyIncidentText\(/, "summary must use the server incident text with pinned link");
+  assert.match(read("web/views/DatasetInvestigation.js"), /JourneyReport/, "dataset investigation view must render the shared journey report");
   assert.doesNotMatch(summaryView, /v-html\s*=/);
   assert.match(sources["web/views/DatasetPromotion.js"], /promotionPlanPayload\(/);
   assert.match(sources["web/views/DatasetPromotion.js"], /promotionApplyPayload\(/);
