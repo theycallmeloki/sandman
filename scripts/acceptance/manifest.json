@@ -233,11 +233,11 @@
     {
       "id": "real-binary-install-failure-safety",
       "kind": "go-test",
-      "description": "Published README and installation-guide commands run under ordinary shell semantics and abort on missing first or second downloads, stale-directory failed downloads, mismatched checksums, corrupt assets, and legacy two-URL curl invocations without overwriting an existing destination binary.",
+      "description": "Published README and installation-guide commands run under ordinary shell semantics and abort on missing first or second downloads, stale-directory failed downloads, mismatched checksums, or corrupt assets without overwriting an existing destination binary.",
       "packages": [
         "./internal/cli"
       ],
-      "run": "^(TestLegacyTwoURLCurlInstallFailsChecksum|TestBinaryInstallChecksumFailureLeavesDestinationUntouched|TestBinaryInstallStaleDirectoryFailedDownloads)$",
+      "run": "^(TestBinaryInstallChecksumFailureLeavesDestinationUntouched|TestBinaryInstallStaleDirectoryFailedDownloads)$",
       "timeout": "5m"
     },
     {

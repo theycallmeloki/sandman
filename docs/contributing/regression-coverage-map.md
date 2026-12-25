@@ -271,3 +271,7 @@ callers and do not delete a test merely because it is cited more than once.
   `correctness-invariants.md`'s verifying-test list, this map, the relevant
   detail fixture map, and `Makefile`/CI together; run
   `scripts/check-test-inventory --check` when selector membership changes.
+  Selector groups in `scripts/test-inventory/selectors.json` are the primary
+  executable membership, guarantees hold only the small required release-critical
+  subset, and `scripts/test-inventory/baseline.json` is regenerated from the
+  selectors with `scripts/check-test-inventory --update` rather than edited.

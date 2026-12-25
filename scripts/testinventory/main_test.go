@@ -485,6 +485,81 @@ func TestGroupGuaranteeOmittedOrRenamedFailsClosed(t *testing.T) {
 	mustContain(t, stderr, identity(".", "TestBehaviorAlpha"))
 }
 
+func TestGuaranteeIncorrectSelectorMembershipFailsClosed(t *testing.T) {
+	root := newFixture(t)
+	man := fixtureManifest()
+	man.Selectors = append(man.Selectors, selectorSpec{
+		ID: "fixture-other",
+		After: &selectorExpr{
+			Selector: "make fixture-other",
+			Clauses:  []clause{{Packages: []string{"."}, Run: "^TestOtherBehavior$"}},
+		},
+	})
+	writeFixtureManifest(t, root, man)
+	if rc, _, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("initial update exited %d: %s", rc, stderr)
+	}
+
+	// The guarantee test exists in the live tree but is not selected by the
+	// guarantee's declared owner.
+	gm := fixtureGuarantees()
+	gm.Guarantees[0].Selector = "fixture-other"
+	writeFixtureGuarantees(t, root, gm)
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("misgrouped guarantee check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "release-critical guarantee")
+	mustContain(t, stderr, "fixture-guarantee")
+	mustContain(t, stderr, "not selected by selector")
+	mustContain(t, stderr, identity(".", "TestBehaviorAlpha"))
+}
+
+func TestGuaranteeEmptySelectionFailsClosed(t *testing.T) {
+	root := newFixture(t)
+	writeFixtureManifest(t, root, fixtureManifest())
+	if rc, _, stderr := runFixture(t, root, "--update"); rc != 0 {
+		t.Fatalf("initial update exited %d: %s", rc, stderr)
+	}
+	baselinePath := filepath.Join(root, defaultBaselinePath)
+	before := mustReadFile(t, baselinePath)
+
+	man := fixtureManifest()
+	man.Selectors[0].Before = nil
+	man.Selectors[0].After.Clauses[0].Run = "^TestNoLiveBehavior$"
+	writeFixtureManifest(t, root, man)
+	rc, _, stderr := runFixture(t, root, "--check")
+	if rc != 1 {
+		t.Fatalf("empty selection check exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "release-critical guarantee")
+	mustContain(t, stderr, "fixture-guarantee")
+	mustContain(t, stderr, "not selected by selector")
+	rc, _, stderr = runFixture(t, root, "--update")
+	if rc != 1 {
+		t.Fatalf("empty selection update exited %d, want 1; stderr:\n%s", rc, stderr)
+	}
+	mustContain(t, stderr, "refusing to update baseline while release-critical guarantees are uncovered")
+	if after := mustReadFile(t, baselinePath); !bytes.Equal(before, after) {
+		t.Fatalf("failed empty-selection update mutated baseline")
+	}
+}
+
+func TestGroupRunnerFailsClosedOnEmptyGroupClause(t *testing.T) {
+	root := newFixture(t)
+	man := fixtureGroupManifest()
+	man.Groups[0].Clauses[0].Tests = map[string][]string{".": {}}
+	man.Groups[0].Clauses[0].Benchmarks = nil
+	writeFixtureManifest(t, root, man)
+
+	var stdout, stderr bytes.Buffer
+	rc := runGroup(config{root: root, manifestPath: defaultManifestPath, goCmd: "go"}, "fixture-group", &stdout, &stderr)
+	if rc != 1 {
+		t.Fatalf("empty group clause exited %d, want 1; stderr:\n%s", rc, stderr.String())
+	}
+	mustContain(t, stderr.String(), "declares no tests or benchmarks")
+}
+
 func TestGroupRunnerFailsClosedOnMissingOrUnknownGroup(t *testing.T) {
 	root := newFixture(t)
 	man := fixtureGroupManifest()

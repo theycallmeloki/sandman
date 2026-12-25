@@ -35,8 +35,12 @@ remains the detailed fixture map for promotion, quality, recovery, revision
 assessment, and qualification surfaces. Release-critical mandatory tests for
 producer disposition, promotion parity, and recovery/backup eligibility are
 mapped in [`scripts/test-inventory/guarantees.json`](../../scripts/test-inventory/guarantees.json)
+as a small required subset of the owning selector groups in
+[`scripts/test-inventory/selectors.json`](../../scripts/test-inventory/selectors.json)
 and summarized with their enforcement wiring in
 [`release-qualification.md`](release-qualification.md#release-critical-guarantee-matrix).
+The committed inventory baseline is generated from the selectors with
+`scripts/check-test-inventory --update`.
 
 ## Commands
 

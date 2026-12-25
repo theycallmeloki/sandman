@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Deterministic self-test for scripts/check-binary-install-docs.sh.
 #
-# Runs the checker against the repository and against fixture copies with
-# release platform, asset naming, checksum, URL, and platform-metadata drift,
-# asserting each drift fails with the expected diagnostic.
+# Runs the checker against the repository, against a semantically equivalent
+# shell installation snippet (renamed temporary directory and equivalent
+# command spelling), and against fixture copies with release platform, asset
+# naming, checksum, URL, and platform-metadata drift, asserting each drift
+# fails with the expected diagnostic.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,6 +59,23 @@ if ! "$CHECKER" --root "$ROOT" >"$tmp/positive.out" 2>"$tmp/positive.err"; then
   exit 1
 fi
 
+# Positive: a semantically equivalent shell implementation with a renamed
+# temporary directory and equivalent flags still satisfies the metadata-only
+# checker.
+fixture="$tmp/equivalent"
+fresh "$fixture"
+for file in README.md docs/getting-started/installation.md; do
+  replace_file "$fixture/$file" 'tmp="$(mktemp -d' 'download_dir="$(mktemp -d'
+  replace_file "$fixture/$file" '"$tmp' '"$download_dir'
+  replace_file "$fixture/$file" 'curl -fsSL' 'curl --fail --silent --show-error --location'
+  replace_file "$fixture/$file" 'sha256sum -c' 'sha256sum --check'
+done
+if ! "$CHECKER" --root "$fixture" >"$tmp/equivalent.out" 2>"$tmp/equivalent.err"; then
+  echo "binary-install-docs-test: semantic-equivalent shell fixture unexpectedly failed" >&2
+  cat "$tmp/equivalent.err" >&2
+  exit 1
+fi
+
 # Negative fixture cases: each mutates one documented contract.
 # Format: name|file|old|new|expected stderr fragment
 cases=(
@@ -68,18 +87,15 @@ cases=(
   'install checksum contents drift|docs/getting-started/installation.md|digest of the bare asset filename|digest of the full path|checksum file contents'
   'install go version drift|docs/getting-started/installation.md|Go 1.26.5|Go 1.25.0|Go version'
   'install launchd path drift|docs/getting-started/installation.md|~/Library/LaunchAgents|~/.config/LaunchAgents|launchd agents directory'
+  'readme go version drift|README.md|Go 1.26.5|Go 1.25.0|Go version'
   'workflow platform drift|.github/workflows/release.yml|"linux arm64"|"linux riscv64"|asset table row for sandman-linux-riscv64'
+  'workflow platform loop drift|.github/workflows/release.yml|"linux amd64" "linux arm64" "darwin amd64" "darwin arm64"|"linux amd64" "linux arm64"|expected at least four release platforms'
   'workflow checksum drift|.github/workflows/release.yml|sha256sum sandman-$1-$2 > sandman-$1-$2.sha256|sha256sum sandman-$1-$2 > checksum-$1-$2.txt|release checksum records bare filename'
   'makefile asset naming drift|Makefile|asset="sandman-$$os-$$goarch"|asset="sandman-$$goarch-$$os"|Makefile: missing expected text (install-release asset naming)'
   'makefile launchd output drift|Makefile|dev.sandman.daemon.plist|dev.sandman.control.plist|Makefile: missing expected text (daemon plist output name)'
   'updater owner drift|update.go|updateOwner = "theycallmeloki"|updateOwner = "someoneelse"|release download base URL'
   'updater asset naming drift|update.go|"sandman-" + goos + "-" + goarch|"sandman-" + goarch + "-" + goos|update.go: missing expected text (updater asset naming)'
-  'readme fresh temp dir drift|README.md|mktemp -d|mktemp|install block missing fresh temporary directory'
-  'guide fresh temp dir drift|docs/getting-started/installation.md|mktemp -d|mktemp|install block missing fresh temporary directory'
-  'readme download target drift|README.md|-o "$tmp/$asset"|-O|download does not target fresh temporary directory'
-  'readme checksum temp dir drift|README.md|(cd "$tmp" && { sha256sum -c|(sha256sum -c|checksum verification does not use fresh temporary directory'
-  'readme install source drift|README.md|install -m 0755 "$tmp/$asset"|install -m 0755 "$asset"|install does not use verified temporary download'
-  'readme temp cleanup drift|README.md|rm -rf "$tmp"|rm -rf "$tmp.keep"|install block missing temporary directory cleanup'
+  'updater checksum asset naming drift|update.go|runtime.GOARCH+".sha256"|runtime.GOARCH+".sum"|update.go: missing expected text (updater checksum asset naming)'
   'readme curl bug prose drift|README.md|fresh temporary directory|fresh temporary directory. Each URL downloads separately|retains curl multi-URL bug explanation'
   'guide version guidance drift|docs/getting-started/installation.md|Releases page|release list|version selection guidance'
 )
@@ -116,23 +132,7 @@ if [ "$status" -ne 2 ] || ! grep -Fq 'missing required file: README.md' "$tmp/er
   failed=1
 fi
 
-# Download failure guard removal contains pipe characters, so apply it
-# directly instead of through the '|' delimited case table.
-fixture="$tmp/case"
-fresh "$fixture"
-replace_file "$fixture/README.md" \
-  $'curl -fsSL "$base/$asset" -o "$tmp/$asset" || \\' \
-  $'curl -fsSL "$base/$asset" -o "$tmp/$asset"'
-if "$CHECKER" --root "$fixture" >"$tmp/out" 2>"$tmp/err"; then
-  echo "binary-install-docs-test: case 'readme download failure abort drift' unexpectedly passed" >&2
-  failed=1
-elif ! grep -Fq -- 'download failure abort missing' "$tmp/err"; then
-  echo "binary-install-docs-test: case 'readme download failure abort drift' diagnostic mismatch; got:" >&2
-  cat "$tmp/err" >&2
-  failed=1
-fi
-
 if [ "$failed" -ne 0 ]; then
   exit 1
 fi
-printf 'binary install docs checker: %d drift cases rejected\n' "$(( ${#cases[@]} + 1 ))"
+printf 'binary install docs checker: %d drift cases rejected\n' "${#cases[@]}"

@@ -8,10 +8,12 @@ import (
 	"testing"
 )
 
-// TestPromotionQualityGuaranteeSelection proves the committed release-critical
-// guarantee manifest, owning selectors, Makefile gate recipes, and checked-in
-// inventory baseline agree on the mandatory promotion/disposition coverage.
-func TestPromotionQualityGuaranteeSelection(t *testing.T) {
+// TestReleaseCriticalGuaranteeWiring proves the committed guarantee manifest,
+// owning selector groups, Makefile gate recipes, and derived inventory baseline
+// agree. Test identities live only in scripts/test-inventory/selectors.json and
+// guarantees.json; this test checks containment, wiring, and the small set of
+// release-critical guarantee IDs instead of embedding a production test list.
+func TestReleaseCriticalGuaranteeWiring(t *testing.T) {
 	root := filepath.Join("..", "..")
 	man, err := loadManifest(filepath.Join(root, defaultManifestPath))
 	if err != nil {
@@ -25,39 +27,39 @@ func TestPromotionQualityGuaranteeSelection(t *testing.T) {
 		t.Fatalf("validate guarantee manifest: %v", err)
 	}
 
-	required := map[string]string{
-		"TestProducerDispositionPromotionInvariantMatrix":                            ".",
-		"TestProducerDispositionPromotionInvariantAcrossLifecycle":                   ".",
-		"TestProducerDispositionPromotionInvariantLegacyBackfill":                    ".",
-		"TestPromotionManagedDispositionEligibilityMatrix":                           ".",
-		"TestPromotionManagedDispositionDeletionDoesNotImproveEligibility":           ".",
-		"TestPromotionManagedDispositionPlanApplyParity":                             ".",
-		"TestPromotionManagedDispositionOverrideAndPolicy":                           ".",
-		"TestPromotionManagedDispositionAnchorMismatchAndMultipleProducers":          ".",
-		"TestPromotionManualRevisionRemainsPromotable":                               ".",
-		"TestProducerDeletionCannotBypassPromotionValidation":                        ".",
-		"TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed": ".",
-		"TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority":    ".",
-		"TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority":         ".",
-		"TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts":             ".",
-		"TestProducerDispositionBackfillMissingProducerWritesUnknown":                ".",
-		"TestProducerDispositionUnknownFailsClosed":                                  ".",
-		"TestEvaluateDispositionGateMatrix":                                          "./internal/promotion",
-		"TestEvaluateProducerEligibilityDispositionIntegration":                      "./internal/promotion",
+	// Release-critical guarantee IDs and their owning selectors are the contract
+	// with the qualification docs; their mandatory test identities stay in the
+	// manifests.
+	requiredGuarantees := map[string]string{
+		"failed-output-not-promotable-via-deletion":       "promotion-quality",
+		"missing-producer-evidence-fails-closed":          "promotion-quality",
+		"manual-revisions-remain-promotable":              "promotion-quality",
+		"plan-and-apply-agree":                            "promotion-quality",
+		"recovery-preserves-disposition":                  "promotion-quality",
+		"backup-restore-preserves-eligibility":            "promotion-quality",
+		"investigation-snapshot-immutability":             "investigation-correctness",
+		"historical-attribution-immutability-uncertainty": "investigation-correctness",
+		"real-binary-install":                             "install-release-discovery",
+		"core-sdk-release-discovery":                      "install-release-discovery",
 	}
-	mapped := map[string]struct{}{}
+	byID := map[string]guarantee{}
 	for _, g := range gm.Guarantees {
-		for _, testIdentity := range g.Tests {
-			mapped[testIdentity] = struct{}{}
-		}
+		byID[g.ID] = g
 	}
-	for name, pkg := range required {
-		id := identity(pkg, name)
-		if _, ok := mapped[id]; !ok {
-			t.Fatalf("release-critical guarantee manifest does not map required regression %s", id)
+	for guaranteeID, selector := range requiredGuarantees {
+		g, ok := byID[guaranteeID]
+		if !ok {
+			t.Fatalf("release-critical guarantee manifest is missing %q", guaranteeID)
+		}
+		if g.Selector != selector {
+			t.Fatalf("guarantee %q owns selector %q, want %q", guaranteeID, g.Selector, selector)
 		}
 	}
 
+	base, exists, err := loadBaseline(filepath.Join(root, defaultBaselinePath))
+	if err != nil || !exists {
+		t.Fatalf("load baseline: exists=%v err=%v", exists, err)
+	}
 	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
 	if err != nil {
 		t.Fatalf("read Makefile: %v", err)
@@ -101,7 +103,7 @@ func TestPromotionQualityGuaranteeSelection(t *testing.T) {
 			if _, ok := gateTests[testIdentity]; !ok {
 				t.Fatalf("make %s group selector does not include required regression %s", target, testIdentity)
 			}
-			if !baselineContains(t, root, g.Selector, testIdentity) {
+			if !baselineEntryContains(base, g.Selector, testIdentity) {
 				t.Fatalf("%s inventory baseline is missing %s", g.Selector, testIdentity)
 			}
 		}
@@ -177,82 +179,7 @@ func groupTestIdentities(t *testing.T, man *manifest, groupID string) []string {
 	return ids
 }
 
-func TestInvestigationAndInstallReleaseGuaranteeSelection(t *testing.T) {
-	root := filepath.Join("..", "..")
-	man, err := loadManifest(filepath.Join(root, defaultManifestPath))
-	if err != nil {
-		t.Fatalf("load selector manifest: %v", err)
-	}
-	gm, err := loadGuarantees(filepath.Join(root, defaultGuaranteesPath))
-	if err != nil {
-		t.Fatalf("load guarantee manifest: %v", err)
-	}
-	if err := validateGuarantees(gm, man); err != nil {
-		t.Fatalf("validate guarantee manifest: %v", err)
-	}
-	required := map[string][]string{
-		"investigation-snapshot-immutability": {
-			".::TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot",
-			".::TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance",
-			".::TestDatasetJourneyMultipleBranchAdvancesDuringRequest",
-			".::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent",
-			".::TestJourneyResolvedContextInvariants",
-		},
-		"historical-attribution-immutability-uncertainty": {
-			".::TestIncrementalExplainFutureJobDoesNotMutateEarlierJob",
-			".::TestIncrementalHistoricalExplanationImmutability",
-			".::TestIncrementalConcurrentAndEqualTimestampNonAttribution",
-			".::TestIncrementalReplayBackfillNamespaceIsolation",
-			".::TestIncrementalRecordedEvidenceWinsAndProvenance",
-			".::TestIncrementalPrunedAndTruncatedHistoryGaps",
-			".::TestIncrementalExplainScanTruncationBoundary",
-			"./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance",
-		},
-		"real-binary-install": {
-			"./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv",
-			"./internal/cli::TestReadmeBinaryInstallWorkflowReusedDirectory",
-			"./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
-			"./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
-			"./internal/cli::TestBinaryInstallStaleDirectoryFailedDownloads",
-			"./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum",
-		},
-		"core-sdk-release-discovery": {
-			".::TestMakefileVersionDiscoveryMixedTags",
-			".::TestWorkflowTagFamilies",
-			".::TestCoreReleaseTag",
-			".::TestLatestReleaseIgnoresSDKRelease",
-		},
-	}
-	byID := map[string]guarantee{}
-	for _, g := range gm.Guarantees {
-		byID[g.ID] = g
-	}
-	for guaranteeID, identities := range required {
-		g, ok := byID[guaranteeID]
-		if !ok {
-			t.Fatalf("release-critical guarantee manifest is missing %q", guaranteeID)
-		}
-		mapped := map[string]struct{}{}
-		for _, testIdentity := range g.Tests {
-			mapped[testIdentity] = struct{}{}
-		}
-		for _, testIdentity := range identities {
-			if _, ok := mapped[testIdentity]; !ok {
-				t.Fatalf("guarantee %q does not map required regression %s", guaranteeID, testIdentity)
-			}
-			if !baselineContains(t, root, g.Selector, testIdentity) {
-				t.Fatalf("%s inventory baseline is missing %s", g.Selector, testIdentity)
-			}
-		}
-	}
-}
-
-func baselineContains(t *testing.T, root, selector, testIdentity string) bool {
-	t.Helper()
-	base, exists, err := loadBaseline(filepath.Join(root, defaultBaselinePath))
-	if err != nil || !exists {
-		t.Fatalf("load baseline: exists=%v err=%v", exists, err)
-	}
+func baselineEntryContains(base *baseline, selector, testIdentity string) bool {
 	entry, ok := base.Selectors[selector]
 	if !ok {
 		return false

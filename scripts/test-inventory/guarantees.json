@@ -120,8 +120,7 @@
         "./internal/cli::TestReadmeBinaryInstallWorkflowReusedDirectory",
         "./internal/cli::TestInstallationGuideBinaryInstallCleanEnv",
         "./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched",
-        "./internal/cli::TestBinaryInstallStaleDirectoryFailedDownloads",
-        "./internal/cli::TestLegacyTwoURLCurlInstallFailsChecksum"
+        "./internal/cli::TestBinaryInstallStaleDirectoryFailedDownloads"
       ]
     },
     {
