@@ -1,0 +1,15 @@
+{
+  "format": "sandman-release-fixture",
+  "version": 1,
+  "tag": "v0.3.90",
+  "versionNumber": "0.3.90",
+  "releaseUrl": "https://github.com/theycallmeloki/sandman/releases/tag/v0.3.90",
+  "provenance": "Pinned from the deterministic linux-amd64 build used by the release workflow (GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags \"-X main.Version=0.3.90\"). VCS stamping is disabled in both release builds so the digest depends only on source/flags, not the commit containing this fixture; verified against the staged current release asset before publication.",
+  "assets": {
+    "linux-amd64": {
+      "asset": "sandman-linux-amd64",
+      "checksumAsset": "sandman-linux-amd64.sha256",
+      "sha256": "b2d2ad28d258f81e869c605b12226a0b79ff72b0323d455fd2809eef810b09c1"
+    }
+  }
+}
