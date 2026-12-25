@@ -212,8 +212,10 @@ branch).
 The eight answers, statuses, reasons, evidence targets, gaps, bounds, cost
 assumptions, and optional --destination promotion plan are identical to
 'sandman compare'. Use 'sandman compare <base> <head>' to compare two
-explicit revisions. --json emits the exact client.RevisionComparison
-document.`,
+explicit revisions. --record-path and --record-key add a bounded keyed CSV
+record comparison for one explicit file and header column (both required
+together; incomplete conditions are reported explicitly). --json emits the
+exact client.RevisionComparison document.`,
 		Args:          jsonArgs(&flags.asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,

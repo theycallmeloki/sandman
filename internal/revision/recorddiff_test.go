@@ -1,6 +1,7 @@
 package revision
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -308,6 +309,87 @@ func TestCompareCSVRecordsEncodingMalformedAndBOM(t *testing.T) {
 		fields["note"].Head == nil || *fields["note"].Head != "hello, world!" {
 		t.Fatalf("quoted field change = %+v", fields["note"])
 	}
+}
+
+func TestCompareCSVRecordsRowBoundPrecedesMalformedExtraRecord(t *testing.T) {
+	req := RecordDiffRequest{Path: "data.csv", Key: "id", MaxRows: 2}
+	base := foundCSV("id,value\n1,a\n2,b\n")
+	// The first record past MaxRows is malformed; the row bound must win so
+	// the valid two-row prefix is preserved as row_limit/truncated, not
+	// discarded as malformed_csv.
+	head := foundCSV("id,value\n1,a\n2,b\n3,c,extra\n")
+	got := CompareCSVRecords(req, base, head)
+	if got.Complete || !got.Truncated {
+		t.Fatalf("post-bound malformed result completeness = %+v", got)
+	}
+	if got.Counts.BaseRows != 2 || got.Counts.HeadRows != 2 || got.Counts.Unchanged != 2 ||
+		got.Counts.MalformedRows != 0 || len(got.Added) != 0 || len(got.Removed) != 0 || len(got.Modified) != 0 {
+		t.Fatalf("post-bound malformed counts/changes = %+v", got)
+	}
+	if len(got.Reasons) != 1 || got.Reasons[0].Code != "row_limit" ||
+		!strings.Contains(got.Reasons[0].Message, "extra rows were not read") {
+		t.Fatalf("post-bound malformed reasons = %+v", got.Reasons)
+	}
+
+	// Exact boundary remains complete, and a valid post-bound row also
+	// reports row_limit rather than a change.
+	got = CompareCSVRecords(req, base, foundCSV("id,value\n1,a\n2,b\n3,c\n"))
+	if got.Complete || !got.Truncated || len(got.Reasons) != 1 || got.Reasons[0].Code != "row_limit" ||
+		got.Counts.HeadRows != 2 || got.Counts.Unchanged != 2 {
+		t.Fatalf("post-bound valid row = %+v", got)
+	}
+	got = CompareCSVRecords(req, base, base)
+	if !got.Complete || got.Truncated || len(got.Reasons) != 0 || got.Counts.Unchanged != 2 {
+		t.Fatalf("exact row boundary = %+v", got)
+	}
+}
+
+func TestApplyRecordDiffEarlyReturnsEchoNormalizedBounds(t *testing.T) {
+	base := inputTestSide("base")
+	head := inputTestSide("head")
+	whatChanged := client.RevisionComparisonWhatChanged{
+		RevisionComparisonAnswer: client.RevisionComparisonAnswer{Complete: true},
+		RenameDetection:          "none",
+	}
+	req := RecordDiffRequest{Path: "data.csv", Key: "id", MaxRows: 5, MaxBytes: 100, MaxChanges: 3}
+	wantBounds := client.RecordDiffBounds{MaxRows: 5, MaxBytes: 100, MaxChanges: 3, MaxColumns: client.RecordDiffMaxColumns}
+
+	// No base revision.
+	got := ApplyRecordDiff(whatChanged, nil, head, req, nil)
+	if got.RecordDiff == nil || got.RecordDiff.Bounds != wantBounds ||
+		len(got.RecordDiff.Reasons) != 1 || got.RecordDiff.Reasons[0].Code != "no_base" {
+		t.Fatalf("no-base recordDiff = %+v", got.RecordDiff)
+	}
+	// No source.
+	got = ApplyRecordDiff(whatChanged, base, head, req, nil)
+	if got.RecordDiff == nil || got.RecordDiff.Bounds != wantBounds ||
+		len(got.RecordDiff.Reasons) != 1 || got.RecordDiff.Reasons[0].Code != "unavailable" {
+		t.Fatalf("no-source recordDiff = %+v", got.RecordDiff)
+	}
+	// Source error.
+	got = ApplyRecordDiff(whatChanged, base, head, req, fakeRecordDiffSource{err: errors.New("boom")})
+	if got.RecordDiff == nil || got.RecordDiff.Bounds != wantBounds ||
+		len(got.RecordDiff.Reasons) != 1 || got.RecordDiff.Reasons[0].Code != "unavailable" ||
+		!strings.Contains(got.RecordDiff.Reasons[0].Message, "boom") {
+		t.Fatalf("source-error recordDiff = %+v", got.RecordDiff)
+	}
+	// Invalid request still echoes clamped effective bounds.
+	invalidReq := RecordDiffRequest{Path: "../escape.csv", Key: "id", MaxRows: client.RecordDiffMaxRows + 10}
+	got = ApplyRecordDiff(whatChanged, base, head, invalidReq, nil)
+	wantInvalidBounds := client.RecordDiffBounds{
+		MaxRows: client.RecordDiffMaxRows, MaxBytes: client.RecordDiffDefaultMaxBytes,
+		MaxChanges: client.RecordDiffDefaultMaxChanges, MaxColumns: client.RecordDiffMaxColumns,
+	}
+	if got.RecordDiff == nil || got.RecordDiff.Bounds != wantInvalidBounds ||
+		len(got.RecordDiff.Reasons) != 1 || got.RecordDiff.Reasons[0].Code != "invalid_request" {
+		t.Fatalf("invalid-request recordDiff = %+v", got.RecordDiff)
+	}
+}
+
+type fakeRecordDiffSource struct{ err error }
+
+func (f fakeRecordDiffSource) RecordDiff(_, _, _, _ string, _ RecordDiffRequest) (client.RecordDiff, error) {
+	return client.RecordDiff{}, f.err
 }
 
 func TestCompareCSVRecordsFilePresenceAndRequestValidation(t *testing.T) {
