@@ -202,6 +202,25 @@ test("dataset page templates render no unsafe HTML and label every control", () 
   }
 });
 
+test("investigation summary exposes accessible three-question and incident summary controls", () => {
+  const src = read("web/views/InvestigationSummary.js");
+  const tpl = extractTemplates(src)[0];
+  assert.ok(tpl, "InvestigationSummary template missing");
+  const nodes = scanTemplate(tpl);
+  for (const status of ["execution.status", "promotion.status", "evidence.status"]) {
+    assert.ok(
+      nodes.some((n) => (attrValue(n.attrs, ":data-execution-status") || attrValue(n.attrs, ":data-promotion-status") || attrValue(n.attrs, ":data-evidence-status") || "") === status),
+      `summary missing status binding for ${status}`,
+    );
+  }
+  const incidentTextarea = nodes.find((n) => n.lower === "textarea" && attrValue(n.attrs, "aria-label") === "incident investigation summary");
+  assert.ok(incidentTextarea, "incident summary textarea missing accessible name");
+  assert.ok(incidentTextarea && insideTag(incidentTextarea, "label"), "incident summary textarea must be associated with its label");
+  const copyIncident = nodes.find((n) => n.lower === "evabutton" && attrValue(n.attrs, "aria-label") === "Copy incident summary");
+  assert.ok(copyIncident, "copy incident summary button missing accessible name");
+  assert.match(src, /navigator\.clipboard/, "copy incident summary must use clipboard with fallback");
+});
+
 test("dataset preview image guard excludes SVG and oversized raw images", () => {
   const previewSource = read("web/views/Dataset.js");
   assert.match(previewSource, /ct\s*!==\s*["']image\/svg\+xml["']/, "SVG must not render as active image content");

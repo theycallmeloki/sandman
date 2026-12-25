@@ -146,7 +146,25 @@ page APIs below add bounded, composable views over the same durable evidence.
   unavailable when no base resolved and comparison evidence is missing),
   `trust` (`complete`, `truncated`, `gaps`, `qualityStatus`, optional
   `qualityOutcome`, `message`), and `nextSteps[]` (`rel`, `label`, `href`,
-  optional `mode`, `stage`, `kind`). Every field is derived only from the
+  optional `mode`, `stage`, `kind`). Three additive answers keep execution,
+  destination promotion policy, and evidence completeness separate:
+  `execution` (`status` closed vocabulary `succeeded`, `failed`,
+  `in_progress`, `unknown`, `not_applicable`; `succeeded`; `message`; `stage`;
+  `producers`; `succeededJobs`; `failedJobs`; copied `reasons[]`/`gaps[]`)
+  comes only from the producing-job stage, so a failed quality finding never
+  turns a successful producer execution into failed; `promotion`
+  (`status` `eligible`, `blocked`, `unknown`; optional `destination`;
+  `message`; `stage`; `blocking`; `warnings`; copied `reasons[]`/`gaps[]`)
+  reports promotion eligibility under the current destination policy; and
+  `evidence` (`status` `complete`/`incomplete`; `complete`; `truncated`;
+  `gaps`; `qualityStatus`; `qualityPolicyConfigured`; `costAvailable`;
+  `message`; `items[]` of `{code, label, message, stage}`) lists missing
+  optional evidence explicitly, including `quality_policy_not_configured`,
+  `cost_estimate_unavailable`, each authoritative journey gap code, and
+  `evidence_truncated`. A successful execution with a missing quality policy
+  or unavailable cost estimate therefore reads as execution `succeeded` and
+  evidence `incomplete`, never as a failure or as complete/trusted evidence.
+  Every field is derived only from the
   assembled journey stages and the already-loaded quality assessment; no
   producer, history, or quality derivation is repeated. Next steps are
   emitted only when backed by existing stage evidence: `inspect-quality`
@@ -158,6 +176,24 @@ page APIs below add bounded, composable views over the same durable evidence.
   plus explicit live link). Unsupported actions are never fabricated. The CLI
   prints the summary block before the detailed stages; `--json` carries it as
   an additive key while preserving the stage document.
+- **Copyable incident investigation summary.** Top-level `incidentSummary`
+  reuses the authoritative `summary`, pinned `reproducible` identity/route,
+  stage facts, and evidence classification without a new endpoint, external
+  service, or persistent entity. Structured fields are `dataset`, `execution`,
+  `cause`, `output`, `promotion`, `previous`, `evidence`,
+  `investigationLink` (the pinned hash route, or `unavailable`),
+  `snapshotAvailable`, `snapshotStatus` (including matches/differs from a
+  shared snapshot when verified), optional `findingsSnapshot`, and the
+  plain-text `text`. `text` has one labelled line per field (`Dataset:`,
+  `Execution:`, `Cause:`, `Output:`, `Promotion:`, `Previous:`, `Evidence:`,
+  `Investigation link:`, `Snapshot:`) plus a read-only note; blocking causes
+  are copied verbatim from summary reasons, unknown/unavailable execution,
+  promotion, evidence, link, or snapshot state is named explicitly, live
+  destination movement is reported separately from the pinned snapshot, and
+  no remediation actions are inferred. The CLI renders the incident summary
+  in human output and `sandman investigate --incident` prints only the
+  copyable text; the investigation summary card exposes an accessible
+  **Copy incident summary** action and read-only incident text.
 - **Reproducible investigation link and command.** Top-level `reproducible`
   identifies the shareable investigation: `repo`, pinned `subjectCommit`,
   optional `comparisonBaseCommit`, `jobId`, `pipeline`, `destination`,

@@ -19,6 +19,9 @@ import {
   investigateComponentProps,
   journeyQueryPath,
   journeyStatusState,
+  journeyAnswerState,
+  journeyIncidentSummary,
+  journeyIncidentText,
   journeyObservedHeads,
   journeyHeadWarnings,
   journeySnapshotSummary,
@@ -87,6 +90,73 @@ test("journey query path carries optional focus, snapshot, and only positive bou
     "/datasets/journey?repo=data&ref=master&base=v1&destination=data%40prod&job=j1&pipeline=p&snapshot=abc123&jobsLimit=10&maxBytes=2048",
   );
   assert.equal(journeyQueryPath({ repo: "data", ref: "master", jobsLimit: -1, maxFiles: "not-a-number" }), "/datasets/journey?repo=data&ref=master");
+});
+
+test("three-question answer states keep success, failure, unknown, and incomplete distinct", () => {
+  assert.equal(journeyAnswerState("succeeded"), "success");
+  assert.equal(journeyAnswerState("eligible"), "success");
+  assert.equal(journeyAnswerState("complete"), "success");
+  assert.equal(journeyAnswerState("failed"), "failure");
+  assert.equal(journeyAnswerState("blocked"), "failure");
+  assert.equal(journeyAnswerState("incomplete"), "queued");
+  assert.equal(journeyAnswerState("in_progress"), "queued");
+  assert.equal(journeyAnswerState("unknown"), "skipped");
+  assert.equal(journeyAnswerState("not_applicable"), "stopped");
+});
+
+test("incident summary text is verbatim from the server and pins the investigation link", () => {
+  const route = "#/investigate/data/2222222222222222?base=1111111111111111&snapshot=abc123";
+  const incident = {
+    dataset: "data@master at commit 2222222222222222",
+    execution: "succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
+    cause: "no blocking cause reported; evidence incomplete",
+    output: "data@2222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base 1111111111111111",
+    promotion: "eligible for data@prod — eligible under destination policy: destination data@prod: applyable=true blocking=0 warnings=0",
+    previous: "data@main at commit 1111111111111111",
+    evidence: "incomplete — evidence incomplete: Quality policy not configured; Cost estimate unavailable",
+    investigationLink: route,
+    snapshotAvailable: true,
+    snapshotStatus: "available; matches shared snapshot",
+    findingsSnapshot: "abc123",
+    text: [
+      "Sandman incident investigation summary",
+      "Dataset: data@master at commit 2222222222222222",
+      "Execution: succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
+      "Cause: no blocking cause reported; evidence incomplete",
+      "Output: data@2222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base 1111111111111111",
+      "Promotion: eligible for data@prod — eligible under destination policy: destination data@prod: applyable=true blocking=0 warnings=0",
+      "Previous: data@main at commit 1111111111111111",
+      "Evidence: incomplete — evidence incomplete: Quality policy not configured; Cost estimate unavailable",
+      "Investigation link: " + route,
+      "Snapshot: available; matches shared snapshot (findings snapshot abc123)",
+      "Note: read-only summary copied from authoritative investigation stages; no actions were inferred.",
+    ].join("\n"),
+  };
+  const journey = { incidentSummary: incident };
+  const parsed = journeyIncidentSummary(journey);
+  assert.equal(parsed.investigationLink, route);
+  assert.equal(parsed.snapshotAvailable, true);
+  assert.equal(parsed.snapshotStatus, "available; matches shared snapshot");
+  assert.equal(parsed.text, incident.text);
+  assert.equal(journeyIncidentText(journey), incident.text);
+  const withOrigin = journeyIncidentText(journey, "http://127.0.0.1:14242/");
+  assert.ok(withOrigin.includes("Investigation link: http://127.0.0.1:14242/" + route), withOrigin);
+  assert.ok(withOrigin.includes("Evidence: incomplete — evidence incomplete: Quality policy not configured; Cost estimate unavailable"), withOrigin);
+  assert.equal(journeyIncidentSummary({}), null);
+  assert.equal(journeyIncidentText({}), "");
+  // Unavailable link/snapshot and unknown evidence stay explicit and verbatim.
+  const unavailable = {
+    incidentSummary: {
+      investigationLink: "unavailable",
+      snapshotAvailable: false,
+      snapshotStatus: "unavailable",
+      text: "Evidence: incomplete — evidence incomplete: Evidence gap (provenance_unavailable)\nInvestigation link: unavailable\nSnapshot: unavailable (findings snapshot is unavailable)",
+    },
+  };
+  const kept = journeyIncidentText(unavailable, "http://127.0.0.1:14242");
+  assert.equal(kept, unavailable.incidentSummary.text);
+  assert.ok(kept.includes("Investigation link: unavailable"));
+  assert.ok(kept.includes("Snapshot: unavailable"));
 });
 
 test("journey status vocabulary maps to Eva states and counts sort deterministically", () => {

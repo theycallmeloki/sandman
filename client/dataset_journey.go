@@ -239,6 +239,79 @@ type DatasetJourneySummaryNextStep struct {
 	Kind  string `json:"kind"`
 }
 
+// Three-question presentation vocabulary. Execution outcome answers whether
+// the producing execution succeeded; promotion eligibility answers whether
+// the revision may be promoted under the current destination policy; evidence
+// completeness answers whether optional/required evidence is present. They
+// are kept separate so a successful execution with incomplete evidence is
+// never presented as a failure or as complete.
+const (
+	DatasetJourneyExecutionSucceeded     = "succeeded"
+	DatasetJourneyExecutionFailed        = "failed"
+	DatasetJourneyExecutionInProgress    = "in_progress"
+	DatasetJourneyExecutionUnknown       = "unknown"
+	DatasetJourneyExecutionNotApplicable = "not_applicable"
+
+	DatasetJourneyPromotionEligible = "eligible"
+	DatasetJourneyPromotionBlocked  = "blocked"
+	DatasetJourneyPromotionUnknown  = "unknown"
+
+	DatasetJourneyEvidenceComplete   = "complete"
+	DatasetJourneyEvidenceIncomplete = "incomplete"
+)
+
+// DatasetJourneySummaryExecution is the execution outcome answer derived from
+// the authoritative producing-job stage. Reasons and gaps are copied verbatim.
+type DatasetJourneySummaryExecution struct {
+	Status        string                 `json:"status"`
+	Succeeded     bool                   `json:"succeeded"`
+	Message       string                 `json:"message"`
+	Stage         string                 `json:"stage"`
+	Producers     int64                  `json:"producers"`
+	SucceededJobs int64                  `json:"succeededJobs"`
+	FailedJobs    int64                  `json:"failedJobs"`
+	Reasons       []DatasetJourneyReason `json:"reasons"`
+	Gaps          []DatasetGap           `json:"gaps"`
+}
+
+// DatasetJourneySummaryPromotion is the promotion eligibility answer under
+// the current destination policy, derived from the promotion stage.
+type DatasetJourneySummaryPromotion struct {
+	Status      string                 `json:"status"`
+	Destination string                 `json:"destination,omitempty"`
+	Message     string                 `json:"message"`
+	Stage       string                 `json:"stage"`
+	Blocking    int64                  `json:"blocking"`
+	Warnings    int64                  `json:"warnings"`
+	Reasons     []DatasetJourneyReason `json:"reasons"`
+	Gaps        []DatasetGap           `json:"gaps"`
+}
+
+// DatasetJourneySummaryEvidenceItem is one explicit missing, unknown, or
+// truncated evidence item (for example quality policy not configured or cost
+// estimate unavailable). Items are never fabricated and unavailable evidence
+// is always named.
+type DatasetJourneySummaryEvidenceItem struct {
+	Code    string `json:"code"`
+	Label   string `json:"label"`
+	Message string `json:"message,omitempty"`
+	Stage   string `json:"stage,omitempty"`
+}
+
+// DatasetJourneySummaryEvidence is the evidence completeness answer derived
+// from the quality/comparison evidence and the journey gap/truncation rollup.
+type DatasetJourneySummaryEvidence struct {
+	Status                  string                              `json:"status"`
+	Complete                bool                                `json:"complete"`
+	Truncated               bool                                `json:"truncated"`
+	Gaps                    int                                 `json:"gaps"`
+	QualityStatus           string                              `json:"qualityStatus"`
+	QualityPolicyConfigured bool                                `json:"qualityPolicyConfigured"`
+	CostAvailable           bool                                `json:"costAvailable"`
+	Message                 string                              `json:"message"`
+	Items                   []DatasetJourneySummaryEvidenceItem `json:"items"`
+}
+
 // DatasetJourneySummary is the additive concise summary rendered at the top of
 // human investigation output. Every field is derived from the assembled
 // journey stages and authoritative assessments; it never replaces or alters
@@ -251,6 +324,28 @@ type DatasetJourneySummary struct {
 	DataChanged  DatasetJourneySummaryDataChanged `json:"dataChanged"`
 	Trust        DatasetJourneySummaryTrust       `json:"trust"`
 	NextSteps    []DatasetJourneySummaryNextStep  `json:"nextSteps"`
+	Execution    DatasetJourneySummaryExecution   `json:"execution"`
+	Promotion    DatasetJourneySummaryPromotion   `json:"promotion"`
+	Evidence     DatasetJourneySummaryEvidence    `json:"evidence"`
+}
+
+// DatasetJourneyIncidentSummary is the copyable plain-text incident
+// investigation summary plus its structured fields, derived only from the
+// authoritative summary, pinned reproducible identity, and evidence
+// classification. No external service or persistent entity is involved.
+type DatasetJourneyIncidentSummary struct {
+	Dataset           string `json:"dataset"`
+	Execution         string `json:"execution"`
+	Cause             string `json:"cause"`
+	Output            string `json:"output"`
+	Promotion         string `json:"promotion"`
+	Previous          string `json:"previous"`
+	Evidence          string `json:"evidence"`
+	InvestigationLink string `json:"investigationLink"`
+	SnapshotAvailable bool   `json:"snapshotAvailable"`
+	SnapshotStatus    string `json:"snapshotStatus"`
+	FindingsSnapshot  string `json:"findingsSnapshot,omitempty"`
+	Text              string `json:"text"`
 }
 
 // DatasetJourneyReproducible identifies the pinned reproduction of an
@@ -278,20 +373,21 @@ type DatasetJourneyReproducible struct {
 
 // DatasetJourney is the top-level deterministic investigation document.
 type DatasetJourney struct {
-	SchemaVersion int                         `json:"schemaVersion"`
-	Requested     *DatasetJourneyRequest      `json:"requested,omitempty"`
-	Subject       DatasetRevisionRef          `json:"subject"`
-	Base          *DatasetRevisionRef         `json:"base"`
-	Destination   *DatasetJourneyDestination  `json:"destination"`
-	Observed      *DatasetJourneyObserved     `json:"observed,omitempty"`
-	Navigation    *DatasetJourneyNavigation   `json:"navigation,omitempty"`
-	Focus         DatasetJourneyFocus         `json:"focus"`
-	Summary       *DatasetJourneySummary      `json:"summary,omitempty"`
-	Reproducible  *DatasetJourneyReproducible `json:"reproducible,omitempty"`
-	Stages        []DatasetJourneyStage       `json:"stages"`
-	Gaps          []DatasetGap                `json:"gaps"`
-	Truncated     bool                        `json:"truncated"`
-	Complete      bool                        `json:"complete"`
+	SchemaVersion   int                            `json:"schemaVersion"`
+	Requested       *DatasetJourneyRequest         `json:"requested,omitempty"`
+	Subject         DatasetRevisionRef             `json:"subject"`
+	Base            *DatasetRevisionRef            `json:"base"`
+	Destination     *DatasetJourneyDestination     `json:"destination"`
+	Observed        *DatasetJourneyObserved        `json:"observed,omitempty"`
+	Navigation      *DatasetJourneyNavigation      `json:"navigation,omitempty"`
+	Focus           DatasetJourneyFocus            `json:"focus"`
+	Summary         *DatasetJourneySummary         `json:"summary,omitempty"`
+	Reproducible    *DatasetJourneyReproducible    `json:"reproducible,omitempty"`
+	IncidentSummary *DatasetJourneyIncidentSummary `json:"incidentSummary,omitempty"`
+	Stages          []DatasetJourneyStage          `json:"stages"`
+	Gaps            []DatasetGap                   `json:"gaps"`
+	Truncated       bool                           `json:"truncated"`
+	Complete        bool                           `json:"complete"`
 }
 
 // DatasetJourney requests GET /api/v1/datasets/journey.

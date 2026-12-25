@@ -50,6 +50,12 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 				PromotionDestinationHead: "3333333333333333", PromotionDestinationHeadAvailable: true,
 			},
 			Focus: DatasetJourneyFocus{Stage: "dataset"},
+			IncidentSummary: &DatasetJourneyIncidentSummary{
+				Dataset: "data@master at commit 2222222222222222", Execution: "succeeded — producer job execution succeeded",
+				Cause: "no blocking cause reported", Evidence: "complete — evidence complete",
+				InvestigationLink: "#/investigate/data/2222222222222222", SnapshotAvailable: true, SnapshotStatus: "available",
+				Text: "Sandman incident investigation summary\nInvestigation link: #/investigate/data/2222222222222222",
+			},
 			Stages: []DatasetJourneyStage{{
 				Key: "dataset", Order: 1, Label: "Dataset", Status: DatasetJourneyStatusOK,
 				Summary: "ok", Counts: map[string]int64{"files": 1},
@@ -120,6 +126,11 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 	}
 	if DatasetJourneyLinkModeSnapshot != "snapshot" || DatasetJourneyLinkModeLive != "live" {
 		t.Fatal("navigation link mode vocabulary changed")
+	}
+	if doc.IncidentSummary == nil || !doc.IncidentSummary.SnapshotAvailable ||
+		doc.IncidentSummary.InvestigationLink != "#/investigate/data/2222222222222222" ||
+		!strings.Contains(doc.IncidentSummary.Text, "Sandman incident investigation summary") {
+		t.Fatalf("incident summary decode = %+v", doc.IncidentSummary)
 	}
 	if _, err := c.DatasetJourney(DatasetJourneyQuery{Repo: "data", Ref: "missing"}); err == nil {
 		t.Fatal("missing revision should error")

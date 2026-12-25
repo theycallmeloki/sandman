@@ -8,7 +8,15 @@ control-plane state:
 - `sandman investigate <repo@rev>` renders the fixed nine-stage dataset
   investigation journey (dataset, revision, job, inputs, pipeline, quality,
   comparison, promotion, recovery_rollback) with closed statuses, counts,
-  reasons, explicit gaps, evidence targets, and console links. `--base`,
+  reasons, explicit gaps, evidence targets, and console links. Its concise
+  summary keeps execution outcome (succeeded/failed), promotion eligibility
+  under the destination policy (eligible/blocked/unknown), and evidence
+  completeness (complete/incomplete with missing quality policy, cost
+  estimate, gaps, or truncation named) separate; `--incident` prints the
+  copyable incident investigation summary text (dataset, execution, cause,
+  output, promotion, previous, evidence, pinned investigation link, snapshot
+  availability) and human output includes it after the reproducible block.
+  `--base`,
   `--destination`, `--job`, and `--pipeline` select comparison/focus context;
   bounds follow the journey API (`--jobs-limit`, `--evaluations-limit`,
   `--max-files`, `--max-rows`, `--max-bytes`). `--json` emits

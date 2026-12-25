@@ -26,6 +26,7 @@ const (
 
 func newDatasetInvestigateCmd() *cobra.Command {
 	var asJSON bool
+	var incidentOnly bool
 	var base, destination, destinationCommit, job, pipeline, snapshot string
 	var jobsLimit, evaluationsLimit, maxFiles, maxRows, maxBytes int
 	cmd := &cobra.Command{
@@ -47,12 +48,14 @@ is true only when no stage reported a gap or truncation. Bounds follow the
 journey API defaults and caps; 0 selects the server default.
 
 Human output prints a concise summary (headline outcome, what happened, why,
-data changed, trust/quality, evidence-backed next steps) before the detailed
-stages, followed by the reproducible pinned route, CLI command, findings
-snapshot, and separate live destination observation. --snapshot verifies a
-shared findings snapshot digest without rejecting a mismatch, and
---destination-commit reports live destination movement against the captured
-head.`,
+data changed, trust/quality, three-question execution/promotion/evidence
+answers, evidence-backed next steps) before the detailed stages, followed by
+the reproducible pinned route, CLI command, findings snapshot, and separate
+live destination observation, plus the copyable incident investigation
+summary. --incident prints only that copyable incident summary text.
+--snapshot verifies a shared findings snapshot digest without rejecting a
+mismatch, and --destination-commit reports live destination movement against
+the captured head.`,
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -99,12 +102,20 @@ head.`,
 				if asJSON {
 					return writeVersionedJSON(cmd.OutOrStdout(), client.DatasetJourneySchemaVersion, res)
 				}
+				if incidentOnly {
+					if res.IncidentSummary == nil || strings.TrimSpace(res.IncidentSummary.Text) == "" {
+						return fmt.Errorf("investigate: incident summary is unavailable")
+					}
+					_, _ = io.WriteString(cmd.OutOrStdout(), redactText(strings.TrimRight(res.IncidentSummary.Text, "\n"))+"\n")
+					return nil
+				}
 				printDatasetJourney(cmd.OutOrStdout(), res)
 				return nil
 			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON investigation journey document")
+	cmd.Flags().BoolVar(&incidentOnly, "incident", false, "print only the copyable incident investigation summary text")
 	cmd.Flags().StringVar(&base, "base", "", "same-repository base revision to compare against")
 	cmd.Flags().StringVar(&destination, "destination", "", "promotion destination (<repo>@<branch> or branch)")
 	cmd.Flags().StringVar(&destinationCommit, "destination-commit", "", "expected destination branch head commit for live destination change indication")
@@ -236,6 +247,12 @@ func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	if r.Reproducible != nil {
 		renderDatasetJourneyReproducible(w, *r.Reproducible)
 	}
+	if r.IncidentSummary != nil && strings.TrimSpace(r.IncidentSummary.Text) != "" {
+		fmt.Fprintf(w, "incident_summary:\n")
+		for _, line := range strings.Split(strings.TrimRight(r.IncidentSummary.Text, "\n"), "\n") {
+			fmt.Fprintf(w, "  %s\n", line)
+		}
+	}
 	counts := map[string]int{}
 	for _, st := range r.Stages {
 		counts[st.Status]++
@@ -306,6 +323,26 @@ func renderDatasetJourneySummary(w io.Writer, s client.DatasetJourneySummary) {
 	trust := s.Trust
 	fmt.Fprintf(w, "  trust_quality: complete=%t truncated=%t gaps=%d qualityStatus=%s qualityOutcome=%s message=%q\n",
 		trust.Complete, trust.Truncated, trust.Gaps, trust.QualityStatus, firstNonEmptyCLI(trust.QualityOutcome, "unknown"), trust.Message)
+	exec := s.Execution
+	fmt.Fprintf(w, "  execution: status=%s succeeded=%t producers=%d succeededJobs=%d failedJobs=%d message=%q\n",
+		firstNonEmptyCLI(exec.Status, "unknown"), exec.Succeeded, exec.Producers, exec.SucceededJobs, exec.FailedJobs, exec.Message)
+	promo := s.Promotion
+	fmt.Fprintf(w, "  promotion: status=%s destination=%s blocking=%d warnings=%d message=%q\n",
+		firstNonEmptyCLI(promo.Status, "unknown"), firstNonEmptyCLI(promo.Destination, "none"), promo.Blocking, promo.Warnings, promo.Message)
+	evidence := s.Evidence
+	fmt.Fprintf(w, "  evidence: status=%s complete=%t truncated=%t gaps=%d qualityPolicyConfigured=%t costAvailable=%t message=%q\n",
+		firstNonEmptyCLI(evidence.Status, "unknown"), evidence.Complete, evidence.Truncated, evidence.Gaps,
+		evidence.QualityPolicyConfigured, evidence.CostAvailable, evidence.Message)
+	if len(evidence.Items) > 0 {
+		fmt.Fprintf(w, "%s\n", "    evidence_items:")
+		for _, item := range evidence.Items {
+			stage := item.Stage
+			if stage == "" {
+				stage = "journey"
+			}
+			fmt.Fprintf(w, "      - [%s] %s: %s (stage=%s)\n", item.Code, item.Label, item.Message, stage)
+		}
+	}
 	if len(s.NextSteps) > 0 {
 		fmt.Fprintf(w, "%s\n", "  next_steps:")
 		for _, step := range s.NextSteps {

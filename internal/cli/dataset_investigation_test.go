@@ -65,6 +65,52 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 				NextSteps: []client.DatasetJourneySummaryNextStep{{
 					Rel: "inspect-quality", Label: "Inspect failed quality check", Href: "#/datasets/data/c222222222222222/quality", Mode: client.DatasetJourneyLinkModeSnapshot, Stage: "quality", Kind: "link",
 				}},
+				Execution: client.DatasetJourneySummaryExecution{
+					Status: client.DatasetJourneyExecutionSucceeded, Succeeded: true,
+					Message: "producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
+					Stage:   client.DatasetJourneyStageJob, Producers: 1, SucceededJobs: 1,
+					Reasons: []client.DatasetJourneyReason{{Code: "producer_job_succeeded", Blocking: false, Message: "producer job job-1 is success"}},
+					Gaps:    []client.DatasetGap{},
+				},
+				Promotion: client.DatasetJourneySummaryPromotion{
+					Status: client.DatasetJourneyPromotionBlocked, Destination: "data@prod",
+					Message: "destination promotion plan is not applyable (1 blocking check(s))",
+					Stage:   client.DatasetJourneyStagePromotion, Blocking: 1, Warnings: 0,
+					Reasons: []client.DatasetJourneyReason{{Code: "promotion_blocked", Blocking: true, Message: "destination promotion plan is not applyable (1 blocking check(s))"}},
+					Gaps:    []client.DatasetGap{},
+				},
+				Evidence: client.DatasetJourneySummaryEvidence{
+					Status: client.DatasetJourneyEvidenceIncomplete, Complete: false, Truncated: true, Gaps: 1,
+					QualityStatus: "blocked", QualityPolicyConfigured: true, CostAvailable: false,
+					Message: "evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+					Items: []client.DatasetJourneySummaryEvidenceItem{
+						{Code: "cost_estimate_unavailable", Label: "Cost estimate unavailable", Message: "1 producer job(s) have no measured usage for a cost estimate", Stage: client.DatasetJourneyStageComparison},
+						{Code: "files_truncated", Label: "Evidence gap (files_truncated)", Message: "data@master: listing bounded", Stage: client.DatasetJourneyStageDataset},
+						{Code: "evidence_truncated", Label: "Evidence truncated", Message: "stage(s) hit a bound: dataset"},
+					},
+				},
+			},
+			IncidentSummary: &client.DatasetJourneyIncidentSummary{
+				Dataset: "data@master at commit c222222222222222", Execution: "succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
+				Cause:     "[quality/quality_failed] quality reports or contract evaluations failed",
+				Output:    "data@c222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base c111111111111111",
+				Promotion: "blocked for data@prod — destination promotion plan is not applyable (1 blocking check(s))",
+				Previous:  "data@v1 at commit c111111111111111", Evidence: "incomplete — evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+				InvestigationLink: "#/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+				SnapshotAvailable: true, SnapshotStatus: "available", FindingsSnapshot: "abc123",
+				Text: strings.Join([]string{
+					"Sandman incident investigation summary",
+					"Dataset: data@master at commit c222222222222222",
+					"Execution: succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
+					"Cause: [quality/quality_failed] quality reports or contract evaluations failed",
+					"Output: data@c222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base c111111111111111",
+					"Promotion: blocked for data@prod — destination promotion plan is not applyable (1 blocking check(s))",
+					"Previous: data@v1 at commit c111111111111111",
+					"Evidence: incomplete — evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+					"Investigation link: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+					"Snapshot: available (findings snapshot abc123)",
+					"Note: read-only summary copied from authoritative investigation stages; no actions were inferred.",
+				}, "\n"),
 			},
 			Reproducible: &client.DatasetJourneyReproducible{
 				Repo: "data", SubjectCommit: "c222222222222222", ComparisonBaseCommit: "c111111111111111",
@@ -119,7 +165,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	}
 	raw := decodeJSONObject(t, "investigate", out)
 	assertSchemaVersion(t, "investigate", raw, client.DatasetJourneySchemaVersion)
-	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "destination", "navigation", "focus", "summary", "reproducible", "stages", "gaps", "truncated", "complete")
+	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "destination", "navigation", "focus", "summary", "reproducible", "incidentSummary", "stages", "gaps", "truncated", "complete")
 	for k, want := range map[string]string{
 		"repo": "data", "ref": "master", "base": "v1", "destination": "data@prod", "destinationCommit": "c333333333333333", "job": "job-1", "pipeline": "pipe",
 		"snapshot":  "abc123",
@@ -144,6 +190,19 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"- [quality] quality_failed blocking=true: quality reports or contract evaluations failed",
 		"data_changed: available=true changedFiles=2 files=2 bytes=12 base=c111111111111111 message=\"2 changed file(s) vs c111…1111\"",
 		"trust_quality: complete=false truncated=true gaps=1 qualityStatus=blocked qualityOutcome=failed",
+		"execution: status=succeeded succeeded=true producers=1 succeededJobs=1 failedJobs=0 message=\"producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)\"",
+		"promotion: status=blocked destination=data@prod blocking=1 warnings=0 message=\"destination promotion plan is not applyable (1 blocking check(s))\"",
+		"evidence: status=incomplete complete=false truncated=true gaps=1 qualityPolicyConfigured=true costAvailable=false message=\"evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated\"",
+		"- [cost_estimate_unavailable] Cost estimate unavailable: 1 producer job(s) have no measured usage for a cost estimate (stage=comparison)",
+		"- [files_truncated] Evidence gap (files_truncated): data@master: listing bounded (stage=dataset)",
+		"incident_summary:",
+		"Sandman incident investigation summary",
+		"Dataset: data@master at commit c222222222222222",
+		"Execution: succeeded — producer job execution succeeded",
+		"Cause: [quality/quality_failed] quality reports or contract evaluations failed",
+		"Evidence: incomplete — evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+		"Investigation link: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+		"Snapshot: available (findings snapshot abc123)",
 		"next_steps:",
 		"- [inspect-quality] Inspect failed quality check -> #/datasets/data/c222222222222222/quality (stage=quality kind=link mode=snapshot)",
 		"reproducible:",
@@ -177,6 +236,27 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		t.Fatalf("summary must render before detailed stages:\n%s", human)
 	}
 
+	incidentOut, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--incident")
+	if err != nil || errOut != "" {
+		t.Fatalf("investigate --incident: %v stderr=%s", err, errOut)
+	}
+	if strings.Contains(incidentOut, "summary:\n") || strings.Contains(incidentOut, "stage dataset ") {
+		t.Fatalf("--incident must print only the copyable incident summary:\n%s", incidentOut)
+	}
+	for _, want := range []string{
+		"Sandman incident investigation summary",
+		"Dataset: data@master at commit c222222222222222",
+		"Execution: succeeded — producer job execution succeeded",
+		"Promotion: blocked for data@prod",
+		"Evidence: incomplete",
+		"Investigation link: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+		"Snapshot: available (findings snapshot abc123)",
+	} {
+		if !strings.Contains(incidentOut, want) {
+			t.Fatalf("--incident output missing %q:\n%s", want, incidentOut)
+		}
+	}
+
 	verified, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--snapshot", "abc123")
 	if err != nil || errOut != "" {
 		t.Fatalf("investigate snapshot verify: %v stderr=%s", err, errOut)
@@ -202,6 +282,23 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	}
 	if strings.Contains(authed, "alice") || strings.Contains(authed, "super-secret") {
 		t.Fatalf("credentials leaked into generated command:\n%s", authed)
+	}
+}
+
+func TestDatasetInvestigateIncidentFlagUnavailableError(t *testing.T) {
+	lastQuery := map[string]string{}
+	srv := datasetJourneyTestServer(t, lastQuery)
+	oldAddr := addr
+	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	SetAuth("", "")
+	t.Cleanup(func() { SetAddr(oldAddr) })
+	// The fixture server returns an incident summary, so the flag succeeds.
+	out, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--incident")
+	if err != nil || errOut != "" {
+		t.Fatalf("investigate --incident: %v stderr=%s", err, errOut)
+	}
+	if !strings.Contains(out, "Sandman incident investigation summary") {
+		t.Fatalf("incident output = %q", out)
 	}
 }
 

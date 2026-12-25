@@ -249,6 +249,63 @@ export function investigationShareLink(journey, originAndPath = "") {
   return base ? base + "/" + rep.route : rep.route;
 }
 
+// journeyAnswerState maps the three-question answer vocabulary (execution,
+// promotion eligibility, evidence completeness) onto Eva states without
+// conflating incomplete evidence or unknown answers with success.
+export function journeyAnswerState(status) {
+  switch (String(status || "")) {
+    case "succeeded":
+    case "eligible":
+    case "complete":
+      return "success";
+    case "failed":
+    case "blocked":
+      return "failure";
+    case "in_progress":
+    case "incomplete":
+      return "queued";
+    case "not_applicable":
+      return "stopped";
+    default:
+      return "skipped";
+  }
+}
+
+// journeyIncidentSummary exposes the server-derived copyable incident summary
+// fields verbatim. The browser never recomputes cause/evidence facts or
+// fabricates fields when the server omitted the additive object.
+export function journeyIncidentSummary(journey) {
+  const raw = journey && journey.incidentSummary && typeof journey.incidentSummary === "object" ? journey.incidentSummary : null;
+  if (!raw) return null;
+  return {
+    dataset: String(raw.dataset || ""),
+    execution: String(raw.execution || ""),
+    cause: String(raw.cause || ""),
+    output: String(raw.output || ""),
+    promotion: String(raw.promotion || ""),
+    previous: String(raw.previous || ""),
+    evidence: String(raw.evidence || ""),
+    investigationLink: String(raw.investigationLink || ""),
+    snapshotAvailable: raw.snapshotAvailable === true,
+    snapshotStatus: String(raw.snapshotStatus || ""),
+    findingsSnapshot: String(raw.findingsSnapshot || ""),
+    text: String(raw.text || ""),
+  };
+}
+
+// journeyIncidentText returns the copyable incident summary text. When a
+// dashboard origin is known, the pinned investigation link is made absolute so
+// pasted text resolves against the same control plane; every other field stays
+// verbatim from the server.
+export function journeyIncidentText(journey, originAndPath = "") {
+  const inc = journeyIncidentSummary(journey);
+  if (!inc || !inc.text) return "";
+  const base = String(originAndPath || "").replace(/[#?].*$/, "").replace(/\/+$/, "");
+  if (!base || !inc.investigationLink || inc.investigationLink === "unavailable") return inc.text;
+  const pinned = base + "/" + inc.investigationLink.replace(/^\/+/, "");
+  return inc.text.split("Investigation link: " + inc.investigationLink).join("Investigation link: " + pinned);
+}
+
 // journeyStatusState maps the closed journey status vocabulary onto the Eva
 // status states/tone vocabulary without inventing a passing state.
 export function journeyStatusState(status) {

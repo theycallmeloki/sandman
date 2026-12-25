@@ -21,10 +21,48 @@ import (
 
 const journeySummaryWhyLimit = 8
 
+// journeySummaryFacts carries the optional evidence facts already loaded for
+// the request (currently the comparison cost estimate). They are additive
+// inputs copied from existing authoritative documents; nothing is re-derived
+// from producer/history stores here.
+type journeySummaryFacts struct {
+	CostAvailable bool
+	CostReason    string
+}
+
+// journeySummaryFactsForCompare extracts the cost-estimate availability fact
+// from the already-assembled revision comparison. An incomplete estimate or
+// missing producer usage is explicitly unavailable, never a fabricated zero.
+func journeySummaryFactsForCompare(compare client.RevisionComparison) journeySummaryFacts {
+	cost := compare.Answers.Cost
+	head := cost.Head
+	available := head.Complete && head.Estimate.Total.Available &&
+		len(head.MissingUsageJobs) == 0 && len(head.UnavailableProducers) == 0
+	reason := ""
+	if !head.Estimate.Total.Available {
+		reason = head.Estimate.Total.Reason
+	}
+	if len(head.MissingUsageJobs) > 0 {
+		reason = fmt.Sprintf("%d producer job(s) have no measured usage for a cost estimate", len(head.MissingUsageJobs))
+	}
+	if len(head.UnavailableProducers) > 0 {
+		reason = fmt.Sprintf("%d producer(s) have unavailable cost evidence: %s",
+			len(head.UnavailableProducers), head.UnavailableProducers[0].Reason)
+	}
+	if reason == "" && !available {
+		reason = "cost estimate evidence is unavailable or incomplete"
+	}
+	return journeySummaryFacts{CostAvailable: available, CostReason: reason}
+}
+
 // journeySummaryFor builds the concise summary from the finalized stage
 // evidence. Quality outcome is taken from the authoritative quality assessment
 // when available; everything else comes from the stage documents themselves.
-func journeySummaryFor(out *client.DatasetJourney, qualityOutcome string) client.DatasetJourneySummary {
+func journeySummaryFor(out *client.DatasetJourney, qualityOutcome string, facts ...journeySummaryFacts) client.DatasetJourneySummary {
+	var extra journeySummaryFacts
+	if len(facts) > 0 {
+		extra = facts[0]
+	}
 	byKey := map[string]client.DatasetJourneyStage{}
 	for _, st := range out.Stages {
 		byKey[st.Key] = st
@@ -52,7 +90,295 @@ func journeySummaryFor(out *client.DatasetJourney, qualityOutcome string) client
 		DataChanged:  changed,
 		Trust:        trust,
 		NextSteps:    journeySummaryNextSteps(out, byKey, changed),
+		Execution:    journeySummaryExecutionFor(byKey),
+		Promotion:    journeySummaryPromotionFor(out, byKey),
+		Evidence:     journeySummaryEvidenceFor(out, byKey, quality, extra),
 	}
+}
+
+// journeySummaryExecutionFor derives the execution outcome from the
+// authoritative producing-job stage only. Quality failure is a separate
+// quality finding and never turns a succeeded execution into failed.
+func journeySummaryExecutionFor(byKey map[string]client.DatasetJourneyStage) client.DatasetJourneySummaryExecution {
+	out := client.DatasetJourneySummaryExecution{
+		Status:  client.DatasetJourneyExecutionUnknown,
+		Stage:   client.DatasetJourneyStageJob,
+		Reasons: []client.DatasetJourneyReason{},
+		Gaps:    []client.DatasetGap{},
+		Message: "producer execution evidence is unavailable",
+	}
+	st, ok := byKey[client.DatasetJourneyStageJob]
+	if !ok {
+		return out
+	}
+	out.Reasons = append(out.Reasons, st.Reasons...)
+	out.Gaps = append(out.Gaps, st.Gaps...)
+	out.Producers = st.Counts["producers"]
+	out.SucceededJobs = st.Counts[stateSuccess]
+	out.FailedJobs = st.Counts[stateFailure] + st.Counts[stateKilled]
+
+	failedMsg := ""
+	inProgressMsg := ""
+	hasFailure := false
+	hasInProgress := false
+	for _, r := range st.Reasons {
+		switch r.Code {
+		case "producer_job_failed":
+			hasFailure = true
+			if failedMsg == "" {
+				failedMsg = r.Message
+			}
+		case "producer_job_in_progress":
+			hasInProgress = true
+			if inProgressMsg == "" {
+				inProgressMsg = r.Message
+			}
+		}
+	}
+	firstGap := ""
+	if len(st.Gaps) > 0 {
+		firstGap = st.Gaps[0].Message
+	}
+	switch {
+	case hasFailure || st.Status == client.DatasetJourneyStatusBlocked:
+		out.Status = client.DatasetJourneyExecutionFailed
+		out.Message = firstNonEmptyString(failedMsg, st.Summary, "producer job execution failed")
+	case hasInProgress || st.Status == client.DatasetJourneyStatusAttention:
+		out.Status = client.DatasetJourneyExecutionInProgress
+		out.Message = firstNonEmptyString(inProgressMsg, st.Summary, "producer job execution is in progress")
+	case st.Status == client.DatasetJourneyStatusUnknown:
+		out.Status = client.DatasetJourneyExecutionUnknown
+		out.Message = firstNonEmptyString(firstGap, st.Summary, "producer execution evidence is unavailable")
+	case st.Status == client.DatasetJourneyStatusNotApplicable:
+		out.Status = client.DatasetJourneyExecutionNotApplicable
+		out.Message = firstNonEmptyString(st.Summary, "no managed producing job applies")
+	case out.FailedJobs > 0:
+		out.Status = client.DatasetJourneyExecutionFailed
+		out.Message = firstNonEmptyString(failedMsg, st.Summary, "producer job execution failed")
+	case st.Status == client.DatasetJourneyStatusOK && out.Producers == 0 && len(st.Gaps) > 0:
+		out.Status = client.DatasetJourneyExecutionUnknown
+		out.Message = firstNonEmptyString(firstGap, st.Summary, "producer execution evidence is unavailable")
+	default:
+		out.Status = client.DatasetJourneyExecutionSucceeded
+		out.Succeeded = true
+		if st.Summary != "" {
+			out.Message = "producer job execution succeeded (" + st.Summary + ")"
+		} else {
+			out.Message = "producer job execution succeeded"
+		}
+	}
+	return out
+}
+
+// journeySummaryPromotionFor derives promotion eligibility under the current
+// destination policy from the promotion stage, separate from execution and
+// evidence completeness.
+func journeySummaryPromotionFor(out *client.DatasetJourney, byKey map[string]client.DatasetJourneyStage) client.DatasetJourneySummaryPromotion {
+	promo := client.DatasetJourneySummaryPromotion{
+		Status:  client.DatasetJourneyPromotionUnknown,
+		Stage:   client.DatasetJourneyStagePromotion,
+		Reasons: []client.DatasetJourneyReason{},
+		Gaps:    []client.DatasetGap{},
+		Message: "promotion eligibility evidence is unavailable",
+	}
+	if out != nil {
+		if out.Destination != nil && out.Destination.Ref != "" {
+			promo.Destination = out.Destination.Ref
+		} else if out.Navigation != nil && out.Navigation.PromotionDestination != "" {
+			promo.Destination = out.Navigation.PromotionDestination
+		}
+	}
+	st, ok := byKey[client.DatasetJourneyStagePromotion]
+	if !ok {
+		return promo
+	}
+	promo.Reasons = append(promo.Reasons, st.Reasons...)
+	promo.Gaps = append(promo.Gaps, st.Gaps...)
+	promo.Blocking = st.Counts["blocking"]
+	promo.Warnings = st.Counts["warnings"]
+	blockedMsg := ""
+	for _, r := range st.Reasons {
+		if r.Code == "promotion_blocked" && r.Message != "" {
+			blockedMsg = r.Message
+			break
+		}
+	}
+	firstGap := ""
+	if len(st.Gaps) > 0 {
+		firstGap = st.Gaps[0].Message
+	}
+	switch st.Status {
+	case client.DatasetJourneyStatusBlocked:
+		promo.Status = client.DatasetJourneyPromotionBlocked
+		promo.Message = firstNonEmptyString(blockedMsg, st.Summary, "destination promotion policy blocks this revision")
+	case client.DatasetJourneyStatusUnknown, client.DatasetJourneyStatusNotApplicable:
+		promo.Status = client.DatasetJourneyPromotionUnknown
+		promo.Message = firstNonEmptyString(firstGap, st.Summary, "destination promotion policy evidence is unavailable")
+	case client.DatasetJourneyStatusAttention:
+		if st.Counts["blocking"] > 0 || blockedMsg != "" {
+			promo.Status = client.DatasetJourneyPromotionBlocked
+			promo.Message = firstNonEmptyString(blockedMsg, st.Summary, "destination promotion policy blocks this revision")
+		} else {
+			promo.Status = client.DatasetJourneyPromotionEligible
+			promo.Message = "eligible under destination policy"
+			if st.Summary != "" {
+				promo.Message += ": " + st.Summary
+			}
+		}
+	default:
+		if len(st.Gaps) > 0 && st.Counts["applyable"] == 0 {
+			promo.Status = client.DatasetJourneyPromotionUnknown
+			promo.Message = firstNonEmptyString(firstGap, st.Summary, "destination promotion policy evidence is unavailable")
+			break
+		}
+		promo.Status = client.DatasetJourneyPromotionEligible
+		promo.Message = "eligible under destination policy"
+		if st.Summary != "" {
+			promo.Message += ": " + st.Summary
+		}
+	}
+	return promo
+}
+
+// journeySummaryEvidenceFor derives evidence completeness from the quality
+// stage, cost-estimate fact, and the journey gap/truncation rollup. Missing
+// optional evidence is listed explicitly and never hidden behind a
+// successful execution outcome.
+func journeySummaryEvidenceFor(out *client.DatasetJourney, byKey map[string]client.DatasetJourneyStage, quality client.DatasetJourneyStage, facts journeySummaryFacts) client.DatasetJourneySummaryEvidence {
+	ev := client.DatasetJourneySummaryEvidence{
+		Status:                  client.DatasetJourneyEvidenceComplete,
+		Complete:                true,
+		Truncated:               out.Truncated,
+		Gaps:                    len(out.Gaps),
+		QualityStatus:           quality.Status,
+		QualityPolicyConfigured: true,
+		CostAvailable:           facts.CostAvailable,
+		Items:                   []client.DatasetJourneySummaryEvidenceItem{},
+	}
+	add := func(item client.DatasetJourneySummaryEvidenceItem) {
+		if item.Code == "" {
+			return
+		}
+		ev.Items = append(ev.Items, item)
+	}
+	noQualityPolicy := false
+	if qst, ok := byKey[client.DatasetJourneyStageQuality]; ok {
+		for _, r := range qst.Reasons {
+			if r.Code == "no_quality_policy" {
+				noQualityPolicy = true
+				add(client.DatasetJourneySummaryEvidenceItem{
+					Code: "quality_policy_not_configured", Label: "Quality policy not configured",
+					Message: r.Message, Stage: client.DatasetJourneyStageQuality,
+				})
+				break
+			}
+		}
+		if qst.Status == client.DatasetJourneyStatusUnknown {
+			msg := ""
+			if len(qst.Gaps) > 0 {
+				msg = qst.Gaps[0].Message
+			}
+			if msg == "" {
+				msg = qst.Summary
+			}
+			add(client.DatasetJourneySummaryEvidenceItem{
+				Code: "quality_evidence_unavailable", Label: "Quality evidence unavailable",
+				Message: msg, Stage: client.DatasetJourneyStageQuality,
+			})
+		}
+	} else {
+		add(client.DatasetJourneySummaryEvidenceItem{
+			Code: "quality_evidence_unavailable", Label: "Quality evidence unavailable",
+			Message: "quality stage evidence is missing", Stage: client.DatasetJourneyStageQuality,
+		})
+	}
+	ev.QualityPolicyConfigured = !noQualityPolicy
+	if !facts.CostAvailable {
+		add(client.DatasetJourneySummaryEvidenceItem{
+			Code: "cost_estimate_unavailable", Label: "Cost estimate unavailable",
+			Message: firstNonEmptyString(facts.CostReason, "cost estimate evidence is unavailable"),
+			Stage:   client.DatasetJourneyStageComparison,
+		})
+	}
+	stageForKey := func(code string) string {
+		if code == "" {
+			return ""
+		}
+		for _, def := range journeyStageDefinitions {
+			st, ok := byKey[def.Key]
+			if !ok {
+				continue
+			}
+			for _, g := range st.Gaps {
+				if g.Code == code {
+					return def.Key
+				}
+			}
+		}
+		return ""
+	}
+	for _, g := range out.Gaps {
+		msg := g.Message
+		if g.Subject != "" && !strings.Contains(msg, g.Subject) {
+			msg = g.Subject + ": " + msg
+		}
+		add(client.DatasetJourneySummaryEvidenceItem{
+			Code: g.Code, Label: "Evidence gap (" + g.Code + ")",
+			Message: msg, Stage: stageForKey(g.Code),
+		})
+	}
+	if out.Truncated {
+		truncatedStages := make([]string, 0, len(out.Stages))
+		for _, def := range journeyStageDefinitions {
+			if st, ok := byKey[def.Key]; ok && st.Truncated {
+				truncatedStages = append(truncatedStages, def.Key)
+			}
+		}
+		msg := "one or more stages hit a bound"
+		if len(truncatedStages) > 0 {
+			msg = "stage(s) hit a bound: " + strings.Join(truncatedStages, ", ")
+		}
+		add(client.DatasetJourneySummaryEvidenceItem{
+			Code: "evidence_truncated", Label: "Evidence truncated", Message: msg,
+		})
+	}
+	for _, def := range journeyStageDefinitions {
+		st, ok := byKey[def.Key]
+		if !ok || st.Status != client.DatasetJourneyStatusUnknown || len(st.Gaps) > 0 {
+			continue
+		}
+		add(client.DatasetJourneySummaryEvidenceItem{
+			Code: "stage_evidence_unknown", Label: "Stage evidence unknown",
+			Message: firstNonEmptyString(st.Summary, "stage evidence is unavailable"), Stage: def.Key,
+		})
+	}
+	if !out.Complete && len(out.Gaps) == 0 && !out.Truncated {
+		add(client.DatasetJourneySummaryEvidenceItem{
+			Code: "investigation_incomplete", Label: "Investigation incomplete",
+			Message: "the investigation is not complete",
+		})
+	}
+	if len(ev.Items) > 0 {
+		ev.Status = client.DatasetJourneyEvidenceIncomplete
+		ev.Complete = false
+		labels := make([]string, 0, len(ev.Items))
+		for _, item := range ev.Items {
+			labels = append(labels, item.Label)
+		}
+		ev.Message = "evidence incomplete: " + strings.Join(labels, "; ")
+	} else {
+		ev.Message = fmt.Sprintf("evidence complete: no missing optional evidence, gaps, or truncation; quality %s; cost estimate available", quality.Status)
+	}
+	return ev
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // journeySummaryOutcome applies the closed stage status precedence
