@@ -134,15 +134,7 @@ check_readme_text() {
   esac
 }
 
-# Public install docs describe the current safe sequence, not the old curl
-# multi-URL failure mode.
-for f in "$readme" "$install_doc"; do
-  if grep -Eqi 'multiple URLs|writes only the first|Each URL downloads separately' "$root/$f"; then
-    err "$f" "retains curl multi-URL bug explanation"
-  fi
-done
-
-has_fixed "$install_doc" 'Releases page' "version selection guidance"
+# Version selection guidance names the published core/SDK release tag forms.
 has_fixed "$install_doc" 'sdk-v*' "version selection guidance"
 
 for asset in "${expected_assets[@]}"; do
@@ -160,7 +152,6 @@ for asset in "${expected_assets[@]}"; do
   has_fixed "$install_doc" "\`$asset\`" "asset mention ($asset)"
   has_fixed "$install_doc" "\`$asset.sha256\`" "checksum mention ($asset)"
 done
-has_fixed "$install_doc" 'Each `.sha256` file contains the SHA-256 digest of the bare asset filename' "checksum file contents"
 has_fixed "$install_doc" "$base_url" "release download base URL"
 has_fixed "$install_doc" '$base/$asset.sha256' "release checksum download"
 has_fixed "$install_doc" "Go $go_version" "source build Go version"

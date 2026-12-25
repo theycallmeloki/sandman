@@ -19,6 +19,15 @@ import (
 	"sandman/internal/revision"
 )
 
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // journeyState is the request-scoped fact set shared by every stage builder:
 // resolved subject/base snapshots, overview, comparison, quality document,
 // producer provenance/jobs, focus selection, and destination plan.

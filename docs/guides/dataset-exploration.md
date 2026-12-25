@@ -82,9 +82,12 @@ successful while evidence completeness is honestly incomplete; a failed
 quality finding is shown separately from the successful execution outcome.
 Next steps appear only when supported by existing stage evidence, and the
 detailed stages, gaps, evidence targets, and JSON document remain available
-unchanged. The CLI prints the same summary block before the stages
-(`sandman investigate <repo@rev>`); `--json` carries it as an additive
-`summary` key with `execution`, `promotion`, and `evidence`.
+unchanged. The CLI prints the same summary block with the reproducible identity and one
+compact line per stage by default (`sandman investigate <repo@rev>`);
+`--detail` prints the full detailed stages, navigation/focus identity, and
+copyable incident summary, `--incident` prints only the incident summary, and
+`--json` carries the summary as an additive `summary` key with `execution`,
+`promotion`, and `evidence`.
 
 Each investigation also exposes a reproducible identity pinned to immutable
 commits: subject commit, comparison base commit, focus job/pipeline,

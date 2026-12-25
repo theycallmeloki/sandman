@@ -4,8 +4,9 @@ package cli
 // walkthrough checks. The scenario drives one customer-orders project through
 // snapshot, explanation, comparison, failed quality, blocked promotion, and
 // recovery evidence; the walkthrough test extracts the shell blocks from
-// docs/getting-started/quickstart.md and executes them against the real CLI
-// with only the loopback address substituted and watcher waits inserted.
+// docs/getting-started/quickstart.md via the completed local walkthrough
+// fixture and executes them against the real CLI with only the loopback
+// address substituted and watcher waits inserted.
 
 import (
 	"bytes"
@@ -234,103 +235,18 @@ func TestInvestigationScenarioCustomerOrders(t *testing.T) {
 }
 
 // TestDocumentedInvestigationWalkthrough executes the quickstart shell blocks
-// against a live dev session, asserting documented command outcomes without
-// pinning exact prose. The test substitutes only the ephemeral loopback
-// address and inserts watcher waits between edit and inspection steps.
+// through the completed local walkthrough fixture, asserting documented
+// command outcomes without pinning exact prose.
 func TestDocumentedInvestigationWalkthrough(t *testing.T) {
-	requireScenarioTools(t)
-	for _, tool := range []string{"bash", "jq", "perl"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s is required to execute the documented walkthrough commands", tool)
-		}
+	walkthrough := runCompletedLocalWalkthrough(t)
+	if walkthrough.FirstRevision == walkthrough.SecondRevision || walkthrough.SecondRevision == walkthrough.RecoveredRevision {
+		t.Fatalf("walkthrough revisions did not advance independently: first=%s second=%s recovered=%s",
+			walkthrough.FirstRevision, walkthrough.SecondRevision, walkthrough.RecoveredRevision)
 	}
-	repoRoot := moduleRoot()
-	docBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "getting-started", "quickstart.md"))
-	if err != nil {
-		t.Fatalf("read quickstart: %v", err)
+	if walkthrough.FailedJob == "" || walkthrough.FailedRevision == "" {
+		t.Fatalf("walkthrough missing failed job/revision: job=%q revision=%q", walkthrough.FailedJob, walkthrough.FailedRevision)
 	}
-	examples := parseWalkthroughExamples(t, string(docBytes))
-	block1 := walkthroughBlock(t, examples, "generate-run", "sh")
-	block2 := walkthroughBlock(t, examples, "inspect-first", "sh")
-	block3Edit := walkthroughBlock(t, examples, "modify-order", "sh")
-	block3Capture := walkthroughBlock(t, examples, "capture-rerun", "sh")
-	block4 := walkthroughBlock(t, examples, "explain-compare", "sh")
-	block5 := walkthroughBlock(t, examples, "quality-promotion", "sh")
-	qualityGate := walkthroughBlock(t, examples, "quality-gate", "yaml")
-	recovery := walkthroughBlock(t, examples, "quality-recovery", "sh")
-	recoveryVerify := walkthroughBlock(t, examples, "quality-recovery-verify", "sh")
-
-	root := t.TempDir()
-	home := filepath.Join(t.TempDir(), "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	hostState := filepath.Join(t.TempDir(), "host-state")
-	fakeBin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fakeBin, "docker"), []byte(workflowFakeDocker), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	binDir := filepath.Dir(binPath)
-	env := cleanSandmanEnv(
-		"HOME="+home,
-		"PATH="+binDir+string(os.PathListSeparator)+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"SANDMAN_STATE="+hostState,
-		"DOCKER_HOST=unix://"+filepath.Join(t.TempDir(), "no-real-docker.sock"),
-	)
-
-	// Execute the documented generate/validate commands, skipping only the
-	// long-running `sandman dev` line that the harness starts in-process.
-	initScript := "set -e\n"
-	var sawDev bool
-	for _, line := range strings.Split(block1, "\n") {
-		if strings.TrimSpace(line) == "sandman dev" {
-			sawDev = true
-			continue
-		}
-		initScript += line + "\n"
-	}
-	if !sawDev {
-		t.Fatal("quickstart generate/run block no longer documents sandman dev")
-	}
-	out, errOut, err := runBashScript(t, root, initScript, env)
-	if err != nil {
-		t.Fatalf("documented generate/run commands failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	projectDir := filepath.Join(root, "python-etl-demo")
-
-	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "no-real-docker.sock"))
-	dev := startDevHelper(t, projectDir, filepath.Join(projectDir, "sandman.yaml"), "--port", "0", "--json")
-	ready := dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 20*time.Second)
-	addr := eventStr(ready, "address")
-	if !strings.HasPrefix(addr, "127.0.0.1:") {
-		t.Fatalf("ready event missing loopback address: %v", ready)
-	}
-	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 10*time.Second)
-	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 10*time.Second)
-	dev.waitEvent(func(ev map[string]any) bool {
-		return ev["event"] == "job" && eventStr(ev, "job", "state") == "success"
-	}, 30*time.Second)
-
-	// Execute blocks 2 -> 3 -> wait for the watcher rerun -> 4 -> 5 in one
-	// shell so the documented JOB/COMMIT variables carry across steps.
-	script := "set -euo pipefail\n"
-	script += substituteDocAddress(block2, addr) + "\n"
-	script += substituteDocAddress(block3Edit, addr) + "\n"
-	script += `for i in $(seq 1 200); do
-  n=$(sandman ps transform --addr "$ADDR" --json | jq '[.[] | select(.state=="success")] | length')
-  [ "$n" -ge 2 ] && break
-  sleep 0.2
-done
-[ "$n" -ge 2 ]
-`
-	script += substituteDocAddress(block3Capture, addr) + "\n"
-	script += substituteDocAddress(block4, addr) + "\n"
-	out, errOut, err = runScenarioScript(t, projectDir, script, env)
-	if err != nil {
-		t.Fatalf("documented inspect/edit/rerun/explain/compare commands failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	requireContains(t, "documented inspect/rerun output", out,
+	requireContains(t, "documented inspect/rerun output", walkthrough.InspectRerunOutput,
 		"investigate: transform@master",
 		"complete: false",
 		`"rowsWritten": 5`,
@@ -342,35 +258,7 @@ done
 		"modified=2",
 		"cost: status=unknown",
 	)
-
-	// The quality step documents a YAML edit; apply the same edit and wait for
-	// the watcher's failing job before executing the final shell block.
-	addFailingQualityGate(t, filepath.Join(projectDir, "sandman.yaml"), qualityGate)
-	waitForJobState(t, projectDir, env, addr, "failure", 30*time.Second)
-
-	lines := strings.Split(substituteDocAddress(block5, addr), "\n")
-	promoteIdx := -1
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "sandman promote plan") {
-			promoteIdx = i
-			break
-		}
-	}
-	if promoteIdx < 0 {
-		t.Fatalf("quality/promotion example no longer contains promote plan:\n%s", block5)
-	}
-	before := strings.Join(lines[:promoteIdx], "\n")
-	after := strings.Join(lines[promoteIdx+1:], "\n")
-	script = "set -euo pipefail\nADDR=" + addr + "\n" + before + "\nset +e\n" + lines[promoteIdx] + "\ncode=$?\nset -e\n"
-	if strings.TrimSpace(after) != "" {
-		script += after + "\n"
-	}
-	script += "echo PROMOTE_EXIT=$code\nexit 0\n"
-	out, errOut, err = runScenarioScript(t, projectDir, script, env)
-	if err != nil {
-		t.Fatalf("documented failed-quality/promotion commands failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	requireContains(t, "documented failed quality output", out,
+	requireContains(t, "documented failed quality output", walkthrough.PromoteOutput,
 		"state: failure",
 		"promotion: blocked",
 		"stage quality",
@@ -380,26 +268,7 @@ done
 		"validation_failed",
 		"PROMOTE_EXIT=1",
 	)
-
-	// Run the documented quality correction, wait for the successful rerun,
-	// and verify the recovered output before deployment can continue.
-	recoveryScript := "set -euo pipefail\n" + recovery + "\n" +
-		`for i in $(seq 1 200); do
-  n=$(sandman ps transform --addr "` + addr + `" --json | jq '[.[] | select(.state=="success")] | length')
-  [ "$n" -ge 3 ] && break
-  sleep 0.2
-done
-[ "$n" -ge 3 ]
-`
-	if out, errOut, err = runScenarioScript(t, projectDir, recoveryScript, env); err != nil {
-		t.Fatalf("documented recovery edit/rerun failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	verifyScript := "set -euo pipefail\nADDR=" + addr + "\n" + recoveryVerify + "\n"
-	out, errOut, err = runScenarioScript(t, projectDir, verifyScript, env)
-	if err != nil {
-		t.Fatalf("documented recovered-output verification failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
-	}
-	requireContains(t, "documented recovered output", out,
+	requireContains(t, "documented recovered output", walkthrough.RecoveredOutput,
 		`"rowsRead": 6`,
 		`"rowsWritten": 5`,
 		`"totalAmount": 282.5`,

@@ -70,6 +70,14 @@ for file in README.md docs/getting-started/installation.md; do
   replace_file "$fixture/$file" 'curl -fsSL' 'curl --fail --silent --show-error --location'
   replace_file "$fixture/$file" 'sha256sum -c' 'sha256sum --check'
 done
+# Semantically equivalent prose (different wording for version selection and
+# checksum contents, and a different explanation of download failures) still
+# satisfies the metadata-only checker.
+replace_file "$fixture/docs/getting-started/installation.md" 'Releases page' 'releases list'
+replace_file "$fixture/docs/getting-started/installation.md" \
+  'Each `.sha256` file contains the SHA-256 digest of the bare asset filename, so' \
+  'Every checksum file records the digest for its bare asset filename, so'
+replace_file "$fixture/README.md" 'fresh temporary directory' 'fresh temporary directory. Each URL downloads separately'
 if ! "$CHECKER" --root "$fixture" >"$tmp/equivalent.out" 2>"$tmp/equivalent.err"; then
   echo "binary-install-docs-test: semantic-equivalent shell fixture unexpectedly failed" >&2
   cat "$tmp/equivalent.err" >&2
@@ -84,7 +92,6 @@ cases=(
   'readme checksum metadata drift|README.md|.sha256|.sha|release checksum asset'
   'install table checksum drift|docs/getting-started/installation.md|`sandman-linux-arm64.sha256`|`sandman-linux-arm64.sha256sum`|docs/getting-started/installation.md: missing expected pattern (asset table row for sandman-linux-arm64)'
   'install base url drift|docs/getting-started/installation.md|github.com/theycallmeloki/sandman|github.com/example/sandman|release download base URL'
-  'install checksum contents drift|docs/getting-started/installation.md|digest of the bare asset filename|digest of the full path|checksum file contents'
   'install go version drift|docs/getting-started/installation.md|Go 1.26.5|Go 1.25.0|Go version'
   'install launchd path drift|docs/getting-started/installation.md|~/Library/LaunchAgents|~/.config/LaunchAgents|launchd agents directory'
   'readme go version drift|README.md|Go 1.26.5|Go 1.25.0|Go version'
@@ -96,8 +103,7 @@ cases=(
   'updater owner drift|update.go|updateOwner = "theycallmeloki"|updateOwner = "someoneelse"|release download base URL'
   'updater asset naming drift|update.go|"sandman-" + goos + "-" + goarch|"sandman-" + goarch + "-" + goos|update.go: missing expected text (updater asset naming)'
   'updater checksum asset naming drift|update.go|runtime.GOARCH+".sha256"|runtime.GOARCH+".sum"|update.go: missing expected text (updater checksum asset naming)'
-  'readme curl bug prose drift|README.md|fresh temporary directory|fresh temporary directory. Each URL downloads separately|retains curl multi-URL bug explanation'
-  'guide version guidance drift|docs/getting-started/installation.md|Releases page|release list|version selection guidance'
+  'guide sdk release guidance drift|docs/getting-started/installation.md|sdk-v*|sdk-*|version selection guidance'
 )
 
 failed=0

@@ -12,12 +12,14 @@ control-plane state:
   summary keeps execution outcome (succeeded/failed), promotion eligibility
   under the destination policy (eligible/blocked/unknown), and evidence
   completeness (complete/incomplete with missing quality policy, cost
-  estimate, gaps, or truncation named) separate; `--incident` prints the
-  copyable incident investigation summary text (dataset, execution, cause and
-  cause kind, explicit evidence limitations, output, promotion,
-  parent/comparison-base relationship, evidence, pinned investigation link or
-  command fallback, snapshot availability) and human output includes it after
-  the reproducible block. Manual/successful executions report no execution
+  estimate, gaps, or truncation named) separate. Default human output is
+  concise: the summary, reproducible block, completeness line, and one compact
+  line per stage. `--detail` adds the navigation/focus identity, full stage
+  counts/reasons/gaps/evidence/links, and the copyable incident investigation
+  summary text (dataset, execution, cause and cause kind, explicit evidence
+  limitations, output, promotion, parent/comparison-base relationship,
+  evidence, pinned investigation link or command fallback, snapshot
+  availability); `--incident` prints only that incident text. Manual/successful executions report no execution
   failure identified; missing optional evidence is a limitation, not a cause.
   `--base`,
   `--destination`, `--job`, and `--pipeline` select comparison/focus context;

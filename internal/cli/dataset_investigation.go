@@ -27,6 +27,7 @@ const (
 func newDatasetInvestigateCmd() *cobra.Command {
 	var asJSON bool
 	var incidentOnly bool
+	var detailed bool
 	var base, destination, destinationCommit, job, pipeline, snapshot string
 	var jobsLimit, evaluationsLimit, maxFiles, maxRows, maxBytes int
 	cmd := &cobra.Command{
@@ -47,15 +48,16 @@ work. Every stage lists its gaps and truncation; the top-level complete flag
 is true only when no stage reported a gap or truncation. Bounds follow the
 journey API defaults and caps; 0 selects the server default.
 
-Human output prints a concise summary (headline outcome, what happened, why,
-data changed, trust/quality, three-question execution/promotion/evidence
-answers, evidence-backed next steps) before the detailed stages, followed by
-the reproducible pinned route, CLI command, findings snapshot, and separate
-live destination observation, plus the copyable incident investigation
-summary. --incident prints only that copyable incident summary text.
---snapshot verifies a shared findings snapshot digest without rejecting a
-mismatch, and --destination-commit reports live destination movement against
-the captured head.`,
+Default human output is concise: the summary (headline outcome, what happened,
+why, data changed, trust/quality, three-question execution/promotion/evidence
+answers, evidence-backed next steps), the reproducible pinned route, CLI
+command, findings snapshot, separate live destination observation, and one
+compact line per stage. --detail adds the navigation/focus/base/destination
+identity, full per-stage counts/reasons/gaps/evidence/links, and the copyable
+incident investigation summary; --incident prints only that copyable incident
+summary text. --snapshot verifies a shared findings snapshot digest without
+rejecting a mismatch, and --destination-commit reports live destination
+movement against the captured head.`,
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(1)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -110,13 +112,18 @@ the captured head.`,
 					_, _ = io.WriteString(cmd.OutOrStdout(), redactText(strings.TrimRight(res.IncidentSummary.Text, "\n"))+"\n")
 					return nil
 				}
-				printDatasetJourney(cmd.OutOrStdout(), res)
+				if detailed {
+					printDatasetJourney(cmd.OutOrStdout(), res)
+				} else {
+					printDatasetJourneyConcise(cmd.OutOrStdout(), res)
+				}
 				return nil
 			})
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON investigation journey document")
 	cmd.Flags().BoolVar(&incidentOnly, "incident", false, "print only the copyable incident investigation summary text")
+	cmd.Flags().BoolVar(&detailed, "detail", false, "include navigation/focus identity, full stage details, and the copyable incident summary")
 	cmd.Flags().StringVar(&base, "base", "", "same-repository base revision to compare against")
 	cmd.Flags().StringVar(&destination, "destination", "", "promotion destination (<repo>@<branch> or branch)")
 	cmd.Flags().StringVar(&destinationCommit, "destination-commit", "", "expected destination branch head commit for live destination change indication")
@@ -266,6 +273,59 @@ func printDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	var b strings.Builder
 	renderDatasetJourney(&b, r)
 	_, _ = io.WriteString(w, redactText(b.String()))
+}
+
+func printDatasetJourneyConcise(w io.Writer, r client.DatasetJourney) {
+	var b strings.Builder
+	renderDatasetJourneyConcise(&b, r)
+	_, _ = io.WriteString(w, redactText(b.String()))
+}
+
+// renderDatasetJourneyConcise prints the default concise human view: the
+// structured summary, reproducible identity, completeness line, and one
+// compact line per stage. Detail, navigation identity, and the copyable
+// incident summary stay available via --detail/--incident/--json.
+func renderDatasetJourneyConcise(w io.Writer, r client.DatasetJourney) {
+	fmt.Fprintf(w, "investigate: %s\n", cliRevisionLabel(r.Subject))
+	if r.Summary != nil {
+		renderDatasetJourneySummary(w, *r.Summary)
+	}
+	if r.Reproducible != nil {
+		renderDatasetJourneyReproducible(w, *r.Reproducible)
+	}
+	counts := map[string]int{}
+	for _, st := range r.Stages {
+		counts[st.Status]++
+	}
+	fmt.Fprintf(w, "complete: %t truncated: %t gaps: %d stages: %d (ok=%d attention=%d unknown=%d not_applicable=%d blocked=%d)\n",
+		r.Complete, r.Truncated, len(r.Gaps), len(r.Stages),
+		counts[client.DatasetJourneyStatusOK], counts[client.DatasetJourneyStatusAttention],
+		counts[client.DatasetJourneyStatusUnknown], counts[client.DatasetJourneyStatusNotApplicable],
+		counts[client.DatasetJourneyStatusBlocked])
+	for _, st := range r.Stages {
+		fmt.Fprintf(w, "stage %s status=%s", st.Key, st.Status)
+		if st.Truncated {
+			fmt.Fprintf(w, " truncated=true")
+		}
+		if st.Summary != "" {
+			fmt.Fprintf(w, " summary=%q", st.Summary)
+		}
+		if len(st.Reasons) > 0 {
+			codes := make([]string, 0, len(st.Reasons))
+			for _, reason := range st.Reasons {
+				codes = append(codes, reason.Code)
+			}
+			fmt.Fprintf(w, " reasons=%s", strings.Join(codes, ","))
+		}
+		if len(st.Gaps) > 0 {
+			codes := make([]string, 0, len(st.Gaps))
+			for _, g := range st.Gaps {
+				codes = append(codes, g.Code)
+			}
+			fmt.Fprintf(w, " gaps=%s", strings.Join(codes, ","))
+		}
+		fmt.Fprintf(w, "\n")
+	}
 }
 
 func firstNonEmptyCLI(values ...string) string {
