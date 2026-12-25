@@ -44,6 +44,13 @@ type RevisionComparisonQuery struct {
 	MaxRows     int
 	MaxBytes    int
 	Assumptions CostAssumptionsInput
+	// Optional bounded keyed CSV record comparison for one explicit path
+	// and key column; omitted fields leave the comparison JSON unchanged.
+	RecordPath       string
+	RecordKey        string
+	RecordMaxRows    int
+	RecordMaxBytes   int
+	RecordMaxChanges int
 }
 
 // RevisionComparisonBounds echoes the effective bounds used by one comparison.
@@ -127,6 +134,9 @@ type RevisionComparisonWhatChanged struct {
 	RevisionComparisonAnswer
 	RenameDetection string             `json:"renameDetection"`
 	Summary         DatasetDiffSummary `json:"summary"`
+	// RecordDiff is present only when the caller explicitly requested a
+	// keyed CSV record comparison with recordPath and recordKey.
+	RecordDiff *RecordDiff `json:"recordDiff,omitempty"`
 }
 
 // ---- Q2 inputs ----
@@ -558,6 +568,7 @@ func (c *Client) RevisionCompare(q RevisionComparisonQuery) (RevisionComparison,
 	if q.MaxBytes > 0 {
 		v.Set("maxBytes", strconv.Itoa(q.MaxBytes))
 	}
+	setRecordDiffQuery(v, q.RecordPath, q.RecordKey, q.RecordMaxRows, q.RecordMaxBytes, q.RecordMaxChanges)
 	setCostAssumptionQuery(v, q.Assumptions)
 	var out RevisionComparison
 	err := c.do("GET", "/api/v1/datasets/compare?"+v.Encode(), nil, &out)

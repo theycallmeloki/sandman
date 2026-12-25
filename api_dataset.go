@@ -60,9 +60,20 @@ func (d *daemon) datasetDiffH(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	recordReq, recordRequested, err := parseRecordDiffQuery(q)
+	if err != nil {
+		return err
+	}
 	out, err := d.datasetDiff(fromRepo, fromRef, toRepo, toRef, limit, offset)
 	if err != nil {
 		return err
+	}
+	if recordRequested {
+		rd, err := d.recordDiffForCommits(out.From.Repo, out.From.Commit, out.To.Repo, out.To.Commit, recordReq)
+		if err != nil {
+			return err
+		}
+		out.RecordDiff = &rd
 	}
 	writeJSON(w, out)
 	return nil

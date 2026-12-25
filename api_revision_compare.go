@@ -37,6 +37,9 @@ type revisionComparisonParams struct {
 	maxRows     int
 	maxBytes    int
 	assumptions client.CostAssumptions
+	// recordDiff optionally requests the additive bounded keyed CSV record
+	// comparison for one explicit path/key; nil leaves the document unchanged.
+	recordDiff *revision.RecordDiffRequest
 	// resolved pins an already resolved head/base pair. When set, the
 	// comparison uses it directly and never re-resolves requested refs.
 	resolved *revision.ResolvedPair
@@ -72,6 +75,10 @@ func (d *daemon) revisionCompareH(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	recordReq, recordRequested, err := parseRecordDiffQuery(q)
+	if err != nil {
+		return err
+	}
 	in, err := parseCostAssumptionsQuery(q)
 	if err != nil {
 		return err
@@ -90,6 +97,7 @@ func (d *daemon) revisionCompareH(w http.ResponseWriter, r *http.Request) error 
 		maxRows:     maxRows,
 		maxBytes:    maxBytes,
 		assumptions: assumptions,
+		recordDiff:  recordDiffRequestPtr(recordRequested, recordReq),
 	})
 	if err != nil {
 		return err
@@ -110,6 +118,7 @@ func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionCom
 		MaxBytes:                p.maxBytes,
 		QualityEvaluationsLimit: comparisonQualityEvaluationsLimit,
 		Assumptions:             p.assumptions,
+		RecordDiff:              p.recordDiff,
 		ResolvedDestination:     p.resolvedDestination,
 	}
 	ports := revision.ComparePorts{
@@ -122,11 +131,20 @@ func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionCom
 		Cost:        revisionComparisonCostPort{d: d},
 		Impact:      revisionComparisonImpactSource{d: d},
 		Destination: revisionComparisonDestinationPlanner{d: d},
+		RecordDiff:  revisionComparisonRecordSource{d: d},
 	}
 	if p.resolved != nil {
 		return revision.CompareResolved(params, *p.resolved, ports)
 	}
 	return revision.Compare(params, ports)
+}
+
+func recordDiffRequestPtr(requested bool, req revision.RecordDiffRequest) *revision.RecordDiffRequest {
+	if !requested {
+		return nil
+	}
+	out := req
+	return &out
 }
 
 // ---- revision resolution and side-loading adapters ----

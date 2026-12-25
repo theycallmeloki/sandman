@@ -223,8 +223,8 @@ func TestStatusDeployedInSync(t *testing.T) {
 		ps.Health.Queued != 0 || ps.Health.Running != 0 || ps.Health.Failed != 0 {
 		t.Fatalf("pipeline health = %+v", ps.Health)
 	}
-	if length := len(sf.queries); length != 2 {
-		t.Fatalf("job queries = %d, want 2 bounded queries", length)
+	if length := len(sf.queries); length != 4 {
+		t.Fatalf("job queries = %d, want 4 bounded queries (queued, failed, last run, output)", length)
 	}
 	for _, q := range sf.queries {
 		if q.Pipeline != "train" {
@@ -418,5 +418,194 @@ func TestStatusProjectErrors(t *testing.T) {
 	if rep.Valid || len(rep.Diagnostics) != 1 || rep.Diagnostics[0].Code != "io" ||
 		!strings.Contains(rep.Diagnostics[0].Message, "cannot read project file") {
 		t.Fatalf("missing file report = %+v", rep)
+	}
+}
+
+type statusErrorFake struct {
+	*statusFake
+	explainErr   error
+	queryErrPipe string
+	queryErrOn   bool
+}
+
+func (s *statusErrorFake) ExplainPipeline(name string) (client.ExplainPipeline, error) {
+	if s.explainErr != nil {
+		return client.ExplainPipeline{}, s.explainErr
+	}
+	return s.statusFake.ExplainPipeline(name)
+}
+
+func (s *statusErrorFake) QueryJobs(q client.JobQuery) (client.JobPage, error) {
+	if s.queryErrOn && q.Pipeline == s.queryErrPipe && len(q.States) == 1 && q.States[0] == "success" {
+		return client.JobPage{}, errors.New("job index unavailable")
+	}
+	return s.statusFake.QueryJobs(q)
+}
+
+func TestStatusOperationalInSyncConfigurationIsNotDataSuccess(t *testing.T) {
+	p := mustParseProject(t, testProjectYAML("python train.py", false))
+	sf := newStatusFake()
+	deployStatusProject(t, p, sf.fakeLive)
+
+	rep, err := StatusLive(sf, p, "sandman.yaml")
+	if err != nil {
+		t.Fatalf("StatusLive: %v", err)
+	}
+	if !rep.Operational.Configuration.DefinitionInSync ||
+		rep.Operational.Configuration.State != StatusInSync ||
+		rep.Operational.Configuration.DeployedPipelines != 1 ||
+		rep.Operational.Configuration.TotalPipelines != 1 {
+		t.Fatalf("operational configuration = %+v", rep.Operational.Configuration)
+	}
+	if rep.Operational.Data.State != OperationalDataNoData ||
+		rep.Operational.Data.PipelinesWithOutput != 0 ||
+		rep.Operational.Data.PipelinesFailing != 0 {
+		t.Fatalf("operational data = %+v, want no-data", rep.Operational.Data)
+	}
+	op := rep.Operational.Pipelines[0]
+	if op.Name != "train" || !op.DefinitionSync.Deployed ||
+		op.DefinitionSync.State != StatusInSync || op.DefinitionSync.Change != ActionNoop ||
+		len(op.DefinitionSync.ChangedFields) != 0 {
+		t.Fatalf("operational definition sync = %+v", op.DefinitionSync)
+	}
+	if !op.WorkersKnown || len(op.EligibleWorkers) != 0 || len(op.AvailableWorkers) != 0 {
+		t.Fatalf("operational workers = %+v, want evaluated with no eligible/available workers", op)
+	}
+	if !op.Inputs.Known || !op.Inputs.Ready || op.Inputs.Total != 0 || op.Inputs.ReadyCount != 0 {
+		t.Fatalf("operational inputs = %+v", op.Inputs)
+	}
+	if !op.LastRunKnown || op.LastRun != nil {
+		t.Fatalf("operational last run = known=%t run=%+v, want known no runs", op.LastRunKnown, op.LastRun)
+	}
+	if !op.Output.Known || op.Output.Available || op.Output.Commit != "" {
+		t.Fatalf("operational output = %+v, want known unavailable", op.Output)
+	}
+	if op.Promotion.Known || op.Promotion.Eligible {
+		t.Fatalf("operational promotion = %+v, want unknown", op.Promotion)
+	}
+}
+
+func TestStatusOperationalCompositionMatchesSourceEvidence(t *testing.T) {
+	p := mustParseProject(t, testProjectYAML("python train.py", false))
+	sf := newStatusFake()
+	deployStatusProject(t, p, sf.fakeLive)
+
+	quality := &client.JobQuality{State: client.QualityStatePassed, Policy: client.QualityPolicyFail, Passed: true}
+	cur := sf.pipelines["train"]
+	cur.Info.LastQuality = quality
+	sf.pipelines["train"] = cur
+	sf.explains["train"] = client.ExplainPipeline{
+		Name:    "train",
+		State:   "running",
+		Ready:   false,
+		Version: 1,
+		Inputs: []client.ExplainPipelineInput{
+			{Name: "raw_files", Key: "raw_files", Repo: "raw-data", Branch: "master", Status: "ready", Ready: true},
+			{Name: "extra", Key: "extra", Repo: "raw-extra", Branch: "master", Status: "unfinished", Ready: false},
+		},
+		Workers:          []client.ExplainWorkerEval{},
+		EligibleWorkers:  []string{"w-eligible"},
+		AvailableWorkers: []string{},
+		WaitingReasons:   []string{"unavailable worker: no ready host"},
+	}
+	sf.jobs = []client.Job{
+		{ID: "j-success", Pipeline: "train", State: "success",
+			Started: "2026-01-01T00:00:01Z", Finished: "2026-01-01T00:00:02Z",
+			OutputCommit: "commit-1"},
+		{ID: "j-fail", Pipeline: "train", State: "failure", Reason: "boom",
+			Started: "2026-01-01T00:00:03Z", Finished: "2026-01-01T00:00:04Z",
+			Outcome: &client.JobOutcome{Execution: "failed"}},
+	}
+	sf.jobExplains["j-success"] = client.ExplainJob{
+		ID: "j-success", Pipeline: "train", State: "success",
+		Assessment: &client.AssessmentSummary{
+			Available:          true,
+			ID:                 "assessment-1",
+			AssessmentHash:     "hash-1",
+			Classification:     "production_ready",
+			ProductionEligible: true,
+		},
+	}
+	sf.jobExplains["j-fail"] = client.ExplainJob{
+		ID: "j-fail", Pipeline: "train", State: "failure", Outcome: "failed", Reason: "boom",
+		Started: "2026-01-01T00:00:03Z", Finished: "2026-01-01T00:00:04Z",
+	}
+
+	rep, err := StatusLive(sf, p, "sandman.yaml")
+	if err != nil {
+		t.Fatalf("StatusLive: %v", err)
+	}
+	if rep.Status != StatusFailed {
+		t.Fatalf("status = %q, want failed (failed job exists)", rep.Status)
+	}
+	op := rep.Operational.Pipelines[0]
+	if !op.WorkersKnown ||
+		!reflect.DeepEqual(op.EligibleWorkers, []string{"w-eligible"}) ||
+		len(op.AvailableWorkers) != 0 {
+		t.Fatalf("operational workers = %+v", op)
+	}
+	if !op.Inputs.Known || op.Inputs.Ready || op.Inputs.Total != 2 || op.Inputs.ReadyCount != 1 ||
+		len(op.Inputs.Items) != 2 || op.Inputs.Items[0].Name != "raw_files" || !op.Inputs.Items[0].Ready ||
+		op.Inputs.Items[1].Status != "unfinished" || op.Inputs.Items[1].Ready {
+		t.Fatalf("operational inputs = %+v", op.Inputs)
+	}
+	if op.Quality != quality || op.Quality.State != client.QualityStatePassed {
+		t.Fatalf("operational quality = %+v, want same live quality %+v", op.Quality, quality)
+	}
+	wantRun := &OperationalLastRun{
+		JobID: "j-fail", State: "failure", Outcome: "failed", Reason: "boom",
+		Started: "2026-01-01T00:00:03Z", Finished: "2026-01-01T00:00:04Z",
+	}
+	if !op.LastRunKnown || !reflect.DeepEqual(op.LastRun, wantRun) {
+		t.Fatalf("operational last run = known=%t %+v, want %+v", op.LastRunKnown, op.LastRun, wantRun)
+	}
+	if !op.Output.Known || !op.Output.Available || op.Output.Commit != "commit-1" ||
+		op.Output.LastSuccessAt != "2026-01-01T00:00:02Z" {
+		t.Fatalf("operational output = %+v", op.Output)
+	}
+	wantPromotion := OperationalPromotion{
+		Known: true, Eligible: true, Classification: "production_ready",
+		AssessmentID: "assessment-1", AssessmentHash: "hash-1",
+	}
+	if !reflect.DeepEqual(op.Promotion, wantPromotion) {
+		t.Fatalf("operational promotion = %+v, want %+v", op.Promotion, wantPromotion)
+	}
+	if rep.Operational.Data.State != OperationalDataFailing ||
+		rep.Operational.Data.PipelinesWithOutput != 1 ||
+		rep.Operational.Data.PipelinesFailing != 1 {
+		t.Fatalf("operational data = %+v, want failing with output", rep.Operational.Data)
+	}
+	if rep.Operational.Configuration.State != StatusInSync || !rep.Operational.Configuration.DefinitionInSync {
+		t.Fatalf("operational configuration = %+v, want in-sync", rep.Operational.Configuration)
+	}
+}
+
+func TestStatusOperationalUnknownEvidenceNotReportedAsSuccess(t *testing.T) {
+	p := mustParseProject(t, testProjectYAML("python train.py", false))
+	base := newStatusFake()
+	deployStatusProject(t, p, base.fakeLive)
+	sf := &statusErrorFake{
+		statusFake:   base,
+		explainErr:   errors.New("explain unavailable"),
+		queryErrPipe: "train",
+		queryErrOn:   true,
+	}
+
+	rep, err := StatusLive(sf, p, "sandman.yaml")
+	if err != nil {
+		t.Fatalf("StatusLive: %v", err)
+	}
+	op := rep.Operational.Pipelines[0]
+	if op.WorkersKnown || op.Inputs.Known {
+		t.Fatalf("explain failure must leave workers/inputs unknown: %+v", op)
+	}
+	if op.Output.Known || op.Output.Available {
+		t.Fatalf("output query failure must leave output unknown: %+v", op.Output)
+	}
+	if rep.Operational.Data.State != OperationalDataUnknown {
+		t.Fatalf("operational data = %+v, want unknown", rep.Operational.Data)
+	}
+	if rep.Operational.Configuration.DefinitionInSync != true {
+		t.Fatalf("operational configuration = %+v, want definition in sync", rep.Operational.Configuration)
 	}
 }

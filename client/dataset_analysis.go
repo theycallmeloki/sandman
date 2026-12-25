@@ -66,17 +66,26 @@ type DatasetDiff struct {
 	Offset          int                 `json:"offset"`
 	HasMore         bool                `json:"hasMore"`
 	NextOffset      *int                `json:"nextOffset,omitempty"`
+	// RecordDiff is present only when the caller explicitly requested a
+	// keyed CSV record comparison with recordPath and recordKey.
+	RecordDiff *RecordDiff `json:"recordDiff,omitempty"`
 }
 
 // DatasetDiffQuery selects two revisions to compare and one bounded page
-// of changes.
+// of changes. Optional Record* fields request the additive bounded keyed CSV
+// record comparison for one explicit path and key column.
 type DatasetDiffQuery struct {
-	FromRepo string
-	FromRef  string
-	ToRepo   string
-	ToRef    string
-	Limit    int
-	Offset   int
+	FromRepo         string
+	FromRef          string
+	ToRepo           string
+	ToRef            string
+	Limit            int
+	Offset           int
+	RecordPath       string
+	RecordKey        string
+	RecordMaxRows    int
+	RecordMaxBytes   int
+	RecordMaxChanges int
 }
 
 // DatasetDiff requests GET /api/v1/datasets/diff.
@@ -92,9 +101,28 @@ func (c *Client) DatasetDiff(q DatasetDiffQuery) (DatasetDiff, error) {
 	if q.Offset > 0 {
 		v.Set("offset", strconv.Itoa(q.Offset))
 	}
+	setRecordDiffQuery(v, q.RecordPath, q.RecordKey, q.RecordMaxRows, q.RecordMaxBytes, q.RecordMaxChanges)
 	var out DatasetDiff
 	err := c.do("GET", "/api/v1/datasets/diff?"+v.Encode(), nil, &out)
 	return out, err
+}
+
+func setRecordDiffQuery(v url.Values, path, key string, maxRows, maxBytes, maxChanges int) {
+	if path != "" {
+		v.Set("recordPath", path)
+	}
+	if key != "" {
+		v.Set("recordKey", key)
+	}
+	if maxRows > 0 {
+		v.Set("recordMaxRows", strconv.Itoa(maxRows))
+	}
+	if maxBytes > 0 {
+		v.Set("recordMaxBytes", strconv.Itoa(maxBytes))
+	}
+	if maxChanges > 0 {
+		v.Set("recordMaxChanges", strconv.Itoa(maxChanges))
+	}
 }
 
 // LineageGap reports one piece of provenance evidence that could not be

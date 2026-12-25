@@ -426,7 +426,7 @@ func TestJSONContractProjectShapes(t *testing.T) {
 	raw = decodeJSONObject(t, "status", out)
 	assertSchemaVersion(t, "status", raw, ProjectStatusSchemaVersion)
 	assertKeys(t, "status", raw,
-		"schemaVersion", "file", "project", "status", "repos", "pipelines", "drift",
+		"schemaVersion", "file", "project", "status", "operational", "repos", "pipelines", "drift",
 		"jobs", "transactions")
 }
 

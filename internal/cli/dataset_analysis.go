@@ -68,6 +68,8 @@ func uint64Value(p *uint64) uint64 {
 func newDatasetDiffCmd() *cobra.Command {
 	var asJSON bool
 	var limit, offset int
+	var recordPath, recordKey string
+	var recordMaxRows, recordMaxBytes, recordMaxChanges int
 	cmd := &cobra.Command{
 		Use:   "diff <repo@v1> <repo@v2>",
 		Short: "compare two dataset revisions (added/modified/deleted paths, sizes, hashes)",
@@ -79,7 +81,15 @@ deterministically as a deleted path plus an added path.
 
 Changes are sorted by path and paginated (default --limit 200, capped at
 1000 by the server). Use --offset to walk later pages; JSON output carries
-total, limit, offset, hasMore, and nextOffset.`,
+total, limit, offset, hasMore, and nextOffset.
+
+Optional --record-path and --record-key request an additive bounded keyed CSV
+record comparison for one explicit file path and header column; both are
+required together. Small rows/bytes/columns are bounded (0 uses the server
+default; caps apply), duplicate/missing keys and truncation are reported as
+explicit incomplete reasons, and keys/additions/removals/changes are sorted
+deterministically. This is a single-file record comparison, not a query or
+analytics engine.`,
 		Args:          jsonArgs(&asJSON, cobra.ExactArgs(2)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -90,6 +100,26 @@ total, limit, offset, hasMore, and nextOffset.`,
 				}
 				if offset < 0 {
 					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("diff: --offset must not be negative"), false)
+				}
+				if recordPath == "" && recordKey == "" {
+					if recordMaxRows != 0 || recordMaxBytes != 0 || recordMaxChanges != 0 {
+						return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("diff: --record-max-* flags require --record-path and --record-key"), false)
+					}
+				}
+				if (recordPath == "") != (recordKey == "") {
+					return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("diff: --record-path and --record-key must be provided together"), false)
+				}
+				for _, c := range []struct {
+					name  string
+					value int
+				}{
+					{"--record-max-rows", recordMaxRows},
+					{"--record-max-bytes", recordMaxBytes},
+					{"--record-max-changes", recordMaxChanges},
+				} {
+					if c.value < 0 {
+						return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0, fmt.Errorf("diff: %s must not be negative", c.name), false)
+					}
 				}
 				fromRepo, fromRef, err := parseDatasetRevisionArg(args[0])
 				if err != nil {
@@ -103,6 +133,9 @@ total, limit, offset, hasMore, and nextOffset.`,
 					FromRepo: fromRepo, FromRef: fromRef,
 					ToRepo: toRepo, ToRef: toRef,
 					Limit: limit, Offset: offset,
+					RecordPath: recordPath, RecordKey: recordKey,
+					RecordMaxRows: recordMaxRows, RecordMaxBytes: recordMaxBytes,
+					RecordMaxChanges: recordMaxChanges,
 				})
 				if err != nil {
 					return fmt.Errorf("diff: %w", err)
@@ -118,6 +151,11 @@ total, limit, offset, hasMore, and nextOffset.`,
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the stable JSON diff document")
 	cmd.Flags().IntVar(&limit, "limit", cliDatasetDefaultDiffLimit, "maximum changes to show (0 uses the server default; capped at 1000)")
 	cmd.Flags().IntVar(&offset, "offset", 0, "number of changes to skip")
+	cmd.Flags().StringVar(&recordPath, "record-path", "", "explicit CSV path in both revisions for bounded keyed record comparison")
+	cmd.Flags().StringVar(&recordKey, "record-key", "", "explicit CSV header column used as the record key (required with --record-path)")
+	cmd.Flags().IntVar(&recordMaxRows, "record-max-rows", 0, "maximum CSV data rows read per side (0 uses the server default; capped at 5000)")
+	cmd.Flags().IntVar(&recordMaxBytes, "record-max-bytes", 0, "maximum CSV bytes read per side (0 uses the server default; capped at 4 MiB)")
+	cmd.Flags().IntVar(&recordMaxChanges, "record-max-changes", 0, "maximum added/removed/modified entries listed (0 uses the server default; capped at 200)")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
 }
@@ -136,6 +174,9 @@ func renderDatasetDiff(w io.Writer, r client.DatasetDiff) {
 		r.Summary.TotalChanges, r.Summary.Added, r.Summary.Modified, r.Summary.Deleted, r.Summary.Unchanged)
 	if len(r.Changes) == 0 {
 		fmt.Fprintf(w, "%s\n", "no changes")
+		if r.RecordDiff != nil {
+			renderRecordDiff(w, *r.RecordDiff, "")
+		}
 		return
 	}
 	for _, ch := range r.Changes {
@@ -150,6 +191,9 @@ func renderDatasetDiff(w io.Writer, r client.DatasetDiff) {
 		default:
 			fmt.Fprintf(w, "? %s status=%s\n", ch.Path, ch.Status)
 		}
+	}
+	if r.RecordDiff != nil {
+		renderRecordDiff(w, *r.RecordDiff, "")
 	}
 	start := r.Offset + 1
 	end := r.Offset + len(r.Changes)

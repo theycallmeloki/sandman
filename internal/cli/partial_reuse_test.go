@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sandman/client"
 )
 
 // TestDocumentedPartialReuseFollowup executes the optional monthly exercise
@@ -351,6 +353,63 @@ func TestPartialReuseFourMonthlyOrders(t *testing.T) {
 		if strings.Contains(out, unchanged) {
 			t.Fatalf("diff unexpectedly lists unchanged %s:\n%s", unchanged, out)
 		}
+	}
+
+	// Bounded keyed record comparison over the modified monthly CSV through
+	// the existing comparison and diff surfaces: only order 4002 changed
+	// amount 30.00 -> 35.00.
+	out = workflowMustCLI(t, proj, env, "compare", "transform@"+commit1, "transform@"+commit2,
+		"--record-path", "clean/orders/march.csv", "--record-key", "order_id", "--addr", addr)
+	requireContains(t, "march record diff compare", out,
+		"record diff: path=clean/orders/march.csv key=order_id complete=true truncated=false",
+		"counts: baseRows=2 headRows=2 added=0 removed=0 modified=1 unchanged=1 duplicateKeys=0 missingKeyValues=0",
+		"modified: key=4002 changed=1",
+		`amount: "30.00" -> "35.00"`,
+		"largest changes: 4002(1)",
+	)
+	out = workflowMustCLI(t, proj, env, "diff", "transform@"+commit1, "transform@"+commit2,
+		"--record-path", "clean/orders/march.csv", "--record-key", "order_id", "--addr", addr)
+	requireContains(t, "march record diff diff", out,
+		"record diff: path=clean/orders/march.csv key=order_id complete=true truncated=false",
+		"modified: key=4002 changed=1",
+		`amount: "30.00" -> "35.00"`,
+	)
+	out = workflowMustCLI(t, proj, env, "compare", "transform@"+commit1, "transform@"+commit2,
+		"--record-path", "clean/orders/march.csv", "--record-key", "order_id", "--addr", addr, "--json")
+	var recordCompare struct {
+		Answers struct {
+			WhatChanged struct {
+				RecordDiff *client.RecordDiff `json:"recordDiff"`
+			} `json:"whatChanged"`
+		} `json:"answers"`
+	}
+	if err := json.Unmarshal([]byte(out), &recordCompare); err != nil {
+		t.Fatalf("decode compare record json: %v\n%s", err, out)
+	}
+	rd := recordCompare.Answers.WhatChanged.RecordDiff
+	if rd == nil || rd.Path != "clean/orders/march.csv" || rd.KeyColumn != "order_id" ||
+		!rd.Complete || rd.Truncated || rd.Counts.BaseRows != 2 || rd.Counts.HeadRows != 2 ||
+		rd.Counts.Modified != 1 || rd.Counts.Added != 0 || rd.Counts.Removed != 0 ||
+		rd.Counts.Unchanged != 1 || len(rd.Modified) != 1 || rd.Modified[0].Key != "4002" ||
+		len(rd.Modified[0].ChangedFields) != 1 || rd.Modified[0].ChangedFields[0].Field != "amount" ||
+		rd.Modified[0].ChangedFields[0].Base == nil || *rd.Modified[0].ChangedFields[0].Base != "30.00" ||
+		rd.Modified[0].ChangedFields[0].Head == nil || *rd.Modified[0].ChangedFields[0].Head != "35.00" ||
+		len(rd.LargestChanges) != 1 || rd.LargestChanges[0].Key != "4002" {
+		t.Fatalf("monthly orders recordDiff = %+v", rd)
+	}
+
+	out = workflowMustCLI(t, proj, env, "diff", "transform@"+commit1, "transform@"+commit2,
+		"--record-path", "clean/orders/march.csv", "--record-key", "order_id", "--addr", addr, "--json")
+	var recordDiffJSON struct {
+		RecordDiff *client.RecordDiff `json:"recordDiff"`
+	}
+	if err := json.Unmarshal([]byte(out), &recordDiffJSON); err != nil {
+		t.Fatalf("decode diff record json: %v\n%s", err, out)
+	}
+	if recordDiffJSON.RecordDiff == nil || !recordDiffJSON.RecordDiff.Complete ||
+		recordDiffJSON.RecordDiff.Counts.Modified != 1 || len(recordDiffJSON.RecordDiff.Modified) != 1 ||
+		recordDiffJSON.RecordDiff.Modified[0].Key != "4002" {
+		t.Fatalf("monthly orders diff recordDiff = %+v", recordDiffJSON.RecordDiff)
 	}
 
 	out = workflowMustCLI(t, proj, env, "trace", "transform@master:clean/orders/march.csv", "--addr", addr)
