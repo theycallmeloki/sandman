@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -316,6 +317,39 @@ func isSorted(xs []string) bool {
 		}
 	}
 	return true
+}
+
+// TestGeneratedReadmesDistinguishDeploymentFromPromotion guards the generated
+// project READMEs against describing deployment to another control plane as
+// revision promotion. Promotion moves a dataset branch pointer in one
+// repository; apply deploys the project definition to a control plane.
+func TestGeneratedReadmesDistinguishDeploymentFromPromotion(t *testing.T) {
+	oldPromotionWording := regexp.MustCompile(`(?i)promot\w*\b[^\n.]{0,80}control plane`)
+	deployWording := regexp.MustCompile(`(?i)deploy\w*\b[^\n.]{0,80}control plane`)
+	for _, tmpl := range Names() {
+		t.Run(tmpl, func(t *testing.T) {
+			scaffold, err := Build(tmpl, tmpl+"-demo")
+			if err != nil {
+				t.Fatalf("build %s: %v", tmpl, err)
+			}
+			readme := string(scaffold.Files["README.md"])
+			if loc := oldPromotionWording.FindString(readme); loc != "" {
+				t.Fatalf("%s generated README still describes control-plane deployment as promotion: %q", tmpl, loc)
+			}
+			if !deployWording.MatchString(readme) {
+				t.Fatalf("%s generated README does not describe deploying the project to another control plane", tmpl)
+			}
+			for _, want := range []string{
+				"sandman plan sandman.yaml --context prod",
+				"sandman apply sandman.yaml --context prod",
+				"sandman put",
+			} {
+				if !strings.Contains(readme, want) {
+					t.Fatalf("%s generated README missing %q", tmpl, want)
+				}
+			}
+		})
+	}
 }
 
 func TestDeriveProjectName(t *testing.T) {

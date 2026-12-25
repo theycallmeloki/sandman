@@ -8,6 +8,7 @@ package cli
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,140 @@ done
 		"summary/orders/march.json",
 		"datum: orders/march.csv outcome=success",
 		"datum input orders/march.csv",
+	)
+}
+
+// TestDocumentedPartialReuseSessionTransition verifies the documented session
+// handoff from the quickstart project to the optional monthly project: the
+// first dev session owns the default 14242 port, Ctrl-C releases it, the new
+// project is created from the parent directory, and the new session uses the
+// distinct documented 14244 port (new banner address) for the partial-reuse
+// follow-up.
+func TestDocumentedPartialReuseSessionTransition(t *testing.T) {
+	requireScenarioTools(t)
+	for _, tool := range []string{"bash", "jq", "perl"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is required to execute the documented partial-reuse commands", tool)
+		}
+	}
+	for _, addr := range []string{"127.0.0.1:14242", "127.0.0.1:14244"} {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Skipf("documented loopback address %s is not free: %v", addr, err)
+		}
+		_ = ln.Close()
+	}
+
+	repoRoot := moduleRoot()
+	docBytes, err := os.ReadFile(filepath.Join(repoRoot, "docs", "getting-started", "quickstart.md"))
+	if err != nil {
+		t.Fatalf("read quickstart: %v", err)
+	}
+	examples := parseWalkthroughExamples(t, string(docBytes))
+	setup := walkthroughBlock(t, examples, "partial-reuse-setup", "sh")
+	before := walkthroughBlock(t, examples, "partial-reuse-before", "sh")
+	edit := walkthroughBlock(t, examples, "partial-reuse-edit", "sh")
+	observe := walkthroughBlock(t, examples, "partial-reuse-observe", "sh")
+
+	root := t.TempDir()
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hostState := filepath.Join(t.TempDir(), "host-state")
+	fakeBin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fakeBin, "docker"), []byte(workflowFakeDocker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binDir := filepath.Dir(binPath)
+	env := cleanSandmanEnv(
+		"HOME="+home,
+		"PATH="+binDir+string(os.PathListSeparator)+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"SANDMAN_STATE="+hostState,
+		"DOCKER_HOST=unix://"+filepath.Join(t.TempDir(), "no-real-docker.sock"),
+	)
+
+	// The walkthrough project starts first and owns the default port.
+	out, errOut, code := workflowRunCLI(t, root, env, "init", "python-etl", "python-etl-demo")
+	if code != 0 || errOut != "" {
+		t.Fatalf("init walkthrough project exit=%d stderr=%q\nstdout=%s", code, errOut, out)
+	}
+	firstDir := filepath.Join(root, "python-etl-demo")
+	firstDev := startWorkflowDev(t, firstDir, env)
+	if _, ok := firstDev.waitFor(func(line string) bool {
+		return strings.Contains(line, "context: dev (127.0.0.1:14242)")
+	}, 30*time.Second); !ok {
+		t.Fatalf("first dev session did not announce 127.0.0.1:14242\nstdout:\n%s\nstderr:\n%s", firstDev.output(), firstDev.stderr.String())
+	}
+	if _, ok := firstDev.waitFor(func(line string) bool {
+		return strings.Contains(line, " transform success ")
+	}, 30*time.Second); !ok {
+		t.Fatalf("first dev session did not complete transform\nstdout:\n%s\nstderr:\n%s", firstDev.output(), firstDev.stderr.String())
+	}
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:14242", time.Second)
+	if err != nil {
+		t.Fatalf("first dev session does not own 127.0.0.1:14242: %v", err)
+	}
+	_ = conn.Close()
+
+	// Stop the previous dev session and verify the port is released.
+	if err := firstDev.stop(os.Interrupt, 20*time.Second); err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok || ee.ExitCode() != 130 {
+			t.Fatalf("stop first dev session: %v\nstdout:\n%s\nstderr:\n%s", err, firstDev.output(), firstDev.stderr.String())
+		}
+	}
+	workflowAssertPortFree(t, "127.0.0.1:14242")
+
+	// Documented transition: return to the parent directory and create the
+	// monthly project as a sibling, not inside the walkthrough project.
+	if out, errOut, err := runScenarioScript(t, firstDir, "set -e\ncd ..\n"+setup, env); err != nil {
+		t.Fatalf("documented partial-reuse transition failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
+	}
+	partialDir := filepath.Join(root, "python-etl-partial")
+	if _, err := os.Stat(filepath.Join(partialDir, "sandman.yaml")); err != nil {
+		t.Fatalf("monthly project was not created as a sibling: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(firstDir, "python-etl-partial")); !os.IsNotExist(err) {
+		t.Fatalf("monthly project was created inside the walkthrough project: %v", err)
+	}
+
+	// Start the new session on the documented distinct port and new address.
+	newDev := startWorkflowDev(t, partialDir, env, "--port", "14244")
+	if _, ok := newDev.waitFor(func(line string) bool {
+		return strings.Contains(line, "context: dev (127.0.0.1:14244)")
+	}, 30*time.Second); !ok {
+		t.Fatalf("new dev session did not announce 127.0.0.1:14244\nstdout:\n%s\nstderr:\n%s", newDev.output(), newDev.stderr.String())
+	}
+	if strings.Contains(newDev.output(), "context: dev (127.0.0.1:14242)") {
+		t.Fatalf("new dev session reused the old 14242 address:\n%s", newDev.output())
+	}
+	if _, ok := newDev.waitFor(func(line string) bool {
+		return strings.Contains(line, " transform success ")
+	}, 30*time.Second); !ok {
+		t.Fatalf("monthly dev session did not complete first transform\nstdout:\n%s\nstderr:\n%s", newDev.output(), newDev.stderr.String())
+	}
+
+	// Execute the documented partial-reuse follow-up against the new address.
+	script := "set -euo pipefail\n" + before + "\n" + edit + "\n" +
+		`for i in $(seq 1 200); do
+  n=$(sandman ps transform --addr "$ADDR" --json | jq '[.[] | select(.state=="success")] | length')
+  [ "$n" -ge 2 ] && break
+  sleep 0.2
+done
+[ "$n" -ge 2 ]
+` + observe + "\n"
+	out, errOut, err = runScenarioScript(t, partialDir, script, env)
+	if err != nil {
+		t.Fatalf("documented partial-reuse follow-up after transition failed: %v\nstdout=%s\nstderr=%s", err, out, errOut)
+	}
+	requireContains(t, "partial-reuse transition follow-up", out,
+		`"totalAmount": 245`,
+		"counts: total=4 processed=1 recovered=0 failed=0 skipped=3 remaining=0",
+		"cache_miss_input_changed=1",
+		"live_dedup_hit=3",
+		"clean/orders/march.csv",
+		"summary/orders/march.json",
 	)
 }
 

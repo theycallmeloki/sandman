@@ -374,14 +374,14 @@ type workflowDevProc struct {
 	waitErr error
 }
 
-func startWorkflowDev(t *testing.T, dir string, env []string) *workflowDevProc {
+func startWorkflowDev(t *testing.T, dir string, env []string, args ...string) *workflowDevProc {
 	t.Helper()
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("dev stdout pipe: %v", err)
 	}
 	stderr := &workflowSyncBuffer{}
-	cmd := exec.Command(binPath, "dev")
+	cmd := exec.Command(binPath, append([]string{"dev"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdout = pw

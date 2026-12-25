@@ -28,7 +28,12 @@ is added. Local and remote switching never edits `sandman.yaml`.
 Sample data is bootstrap input for local `dev` only. `plan` and `apply`
 never upload sample data to any control plane, including `dev` and `prod`.
 Publishing inputs to another control plane is an explicit data transfer such
-as `sandman put`.
+as `sandman put`. Each control plane owns its own repositories and commit
+history: local `dev` commits are not valid on a second control plane, and
+`put` transfers file contents as new commits rather than importing local
+history. The [progression guide](progression-guide.md#local-vs-distributed-ownership)
+contrasts local promotion in the existing dev repository with remote
+publication, promotion, and rollback.
 
 ## Templates and `sandman init`
 
@@ -59,7 +64,8 @@ the [workspace model](../concepts/workspace-model.md).
 `sandman promote` is dataset promotion within one repository; it is distinct
 from deploying a project to another control plane with
 `sandman apply --context <name>` and from publishing input data with
-`sandman put`. See [promotion.md](../guides/promotion.md).
+`sandman put`. See [promotion.md](../guides/promotion.md) and the
+[progression guide](progression-guide.md#local-vs-distributed-ownership).
 
 ## `plan`, `apply`, and `status`
 
@@ -77,6 +83,9 @@ remote endpoints private, `plan`/`apply` to a context, explicitly publishing
 sample data with `sandman put`, verifying remote execution, and clean
 shutdown are owned by
 [installation.md](installation.md#deploy-a-project-to-a-distributed-control-plane).
+The [progression guide](progression-guide.md#2-distributed-progression-deploy-to-a-fresh-control-plane-and-publish-inputs)
+walks that project-side flow from the recovered quickstart state to two
+remote revisions, remote promotion, and remote rollback.
 Moving an existing project to a second checkout and remote control plane,
 including secret requirements, image/placement checks, data paths, conflicts,
 and output verification, is documented in

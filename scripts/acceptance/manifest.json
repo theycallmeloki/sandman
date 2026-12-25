@@ -22,10 +22,12 @@
       "question": "Can a local project be checked out elsewhere and moved to a remote authenticated control plane without losing identity, data, or leaking secrets?",
       "docs": [
         "docs/guides/project-definition.md",
-        "docs/getting-started/local-workflows.md"
+        "docs/getting-started/local-workflows.md",
+        "docs/getting-started/progression-guide.md"
       ],
       "checks": [
-        "project-portability-journey"
+        "project-portability-journey",
+        "quickstart-recovery-to-distributed"
       ]
     },
     {
@@ -56,7 +58,8 @@
       "checks": [
         "dev-once-rerun-and-clean",
         "dev-watch-edit-rerun",
-        "partial-reuse-monthly-orders"
+        "partial-reuse-monthly-orders",
+        "partial-reuse-session-transition"
       ]
     },
     {
@@ -308,12 +311,22 @@
     {
       "id": "quickstart-investigation-walkthrough",
       "kind": "go-test",
-      "description": "Documented quickstart shell commands execute end to end: generate, run, inspect, modify/rerun, explain repeated work, compare revisions, failed quality, and blocked promotion.",
+      "description": "Documented quickstart shell commands execute end to end: generate, run, inspect, modify/rerun, explain repeated work, compare revisions, failed quality, blocked promotion, quality correction, successful rerun, and recovered-output confirmation.",
       "packages": [
         "./internal/cli"
       ],
       "run": "^TestDocumentedInvestigationWalkthrough$",
       "timeout": "5m"
+    },
+    {
+      "id": "quickstart-recovery-to-distributed",
+      "kind": "go-test",
+      "description": "Documented quickstart on-disk state through recovery deploys to a fresh empty second control plane, publishes inputs explicitly, runs two successful remote revisions with captured remote commit IDs, and promotes and rolls back remote revisions without reusing local commits.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestQuickstartRecoveryToFreshDistributedPlane$",
+      "timeout": "10m"
     },
     {
       "id": "root-help-examples-with-prerequisites",
@@ -374,6 +387,16 @@
       ],
       "run": "^(TestPartialReuseFourMonthlyOrders|TestDocumentedPartialReuseFollowup)$",
       "timeout": "5m"
+    },
+    {
+      "id": "partial-reuse-session-transition",
+      "kind": "go-test",
+      "description": "The documented monthly partial-reuse handoff stops the previous dev session and releases port 14242, creates the new project from the parent directory, announces the new 14244 banner address, and completes the partial-reuse follow-up.",
+      "packages": [
+        "./internal/cli"
+      ],
+      "run": "^TestDocumentedPartialReuseSessionTransition$",
+      "timeout": "10m"
     },
     {
       "id": "failure-recovery-cross-surface",

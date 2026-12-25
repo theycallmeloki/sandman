@@ -1,13 +1,14 @@
 # Quickstart: run, inspect, and investigate a local project
 
-Status: Stable — local-first walkthrough from an empty directory through a completed run, revision comparison, failed quality, and blocked promotion.
+Status: Stable — local-first walkthrough from an empty directory through a completed run, revision comparison, failed quality, blocked promotion, recovery, and successful rerun.
 
 This walkthrough is one continuous story over the `python-etl` customer-orders
 sample: generate a project, run it locally, inspect the output, modify an
 order, rerun, explain the repeated work, compare revisions, add a failing
-quality gate, and inspect the blocked promotion and recovery options. For the
-run-once form (`sandman init` -> `sandman validate` -> `sandman dev --once`)
-and the two-journey overview, see
+quality gate, inspect the blocked promotion, then correct the quality
+expectation, rerun successfully, and confirm the recovered output before
+continuing to deployment. For the run-once form (`sandman init` ->
+`sandman validate` -> `sandman dev --once`) and the two-journey overview, see
 [README: Run your first pipeline](../../README.md#run-your-first-pipeline).
 
 ## Prerequisites
@@ -182,16 +183,75 @@ Expected outcomes:
   `blocking: validation_failed: required validation checks failed
   (minFiles, producer:<job-id>)` and `classification=quality_rejected`;
   the failed revision cannot become promotable by accident. This walkthrough
-  does not rewrite history or apply the blocked plan; recover by fixing the
-  quality expectation or input, rerunning, and reviewing a fresh plan.
+  does not rewrite history or apply the blocked plan; the next section
+  corrects the quality expectation, reruns, and confirms the successful output
+  before continuing to deployment.
+
+## 6. Recover and confirm a promotable revision
+
+The failed revision from step 5 stays quarantined and the blocked plan is not
+applied. Correct the quality expectation to match the two-file output and let
+the dev watcher compare the rerun against a passing gate. In `sandman.yaml`,
+change `minFiles: 3` to `minFiles: 2` wherever you added the gate:
+
+<!-- walkthrough: quality-recovery -->
+```sh
+perl -pi -e 's/minFiles: 3/minFiles: 2/' sandman.yaml
+```
+
+The watcher validates and applies the updated pipeline version, then runs a
+new `transform` job for the unchanged input head. If it has not applied the
+change, run `sandman apply sandman.yaml --context dev` explicitly. Wait for the
+new success line in terminal 1:
+
+```text
+job <job-id> transform success output=<recovered-commit>
+```
+
+Capture the recovered successful output and confirm it before continuing:
+
+<!-- walkthrough: quality-recovery-verify -->
+```sh
+RECOVERED=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
+sandman get "transform@$RECOVERED:summary.json" --addr "$ADDR"
+sandman investigate "transform@$RECOVERED" --addr "$ADDR"
+```
+
+Expected outcomes:
+
+- `get` prints the successful rerun summary: `inputFiles: 1`, `rowsRead: 6`,
+  `rowsWritten: 5`, `totalAmount: 282.5`.
+- `investigate` reports `stage job` and `stage quality` as `ok` (the
+  `minFiles: 2` gate passes) and `stage promotion` as `attention` with
+  `applyable=true` and `blocking=0`, plus one non-blocking warning for the
+  retained abandoned output; missing cost evidence still appears as explicit
+  gaps rather than `ok`.
+- `transform@master` now points at this recovered successful commit, with a
+  quality-passing `sandman.yaml`; the failed revision and its quarantined
+  output remain preserved for audit.
+
+Only after this recovered output is confirmed, continue to deployment:
+[progression-guide.md](progression-guide.md#2-distributed-progression-deploy-to-a-fresh-control-plane-and-publish-inputs)
+separates the local progression in the existing dev repository from deploying
+the project to a fresh distributed control plane, publishing inputs explicitly,
+and promoting or rolling back remote revisions.
 
 ## Optional: partial reuse across monthly orders
 
 The template also ships optional monthly fixtures under `data/orders/`
 (`january.csv`, `february.csv`, `march.csv`, `april.csv`). The default
-`/*.csv` glob ignores them, so the walkthrough above is unchanged. To process
-them as four independent datums in a fresh project, point the input glob at
-`/orders/*.csv`:
+`/*.csv` glob ignores them, so the walkthrough above is unchanged.
+
+Each `sandman dev` session owns the loopback port it binds and the isolated
+state directory of the project it started in (`.sandman/dev/`); it does not
+serve the sibling project. Before starting the optional monthly project:
+
+1. Stop the `python-etl-demo` session with Ctrl-C in terminal 1 and wait for
+   its cleanup line (`cleanup: daemonStopped=true workerStopped=true`) so the
+   default `14242` port is released.
+2. Return to the parent directory (`cd ..`) so the new project is created
+   beside `python-etl-demo`, not inside it.
+3. Create the project and point its input glob at `/orders/*.csv`:
 
 <!-- walkthrough: partial-reuse-setup -->
 ```sh
@@ -201,15 +261,21 @@ perl -pi -e 's#glob: "/\*\.csv"#glob: "/orders/*.csv"#' sandman.yaml
 sandman validate sandman.yaml
 ```
 
-Start `sandman dev` in terminal 1. The first job runs four datums and writes
-`clean/orders/<month>.csv` plus `summary/orders/<month>.json` for each month;
-for example `summary/orders/january.json` reports `inputFiles: 1`,
-`rowsRead: 2`, `rowsWritten: 2`, and `totalAmount: 155.5`. In terminal 2,
-capture the first revision, edit only March, and inspect the next run:
+4. Start the new session with `sandman dev --port 14244` in terminal 1 and
+   use its new banner address `127.0.0.1:14244` in terminal 2 (or pass
+   `--port 0` and copy the ephemeral address from the banner). Using a
+   distinct port makes the new address explicit and avoids accidentally
+   querying an old daemon if a previous session is still stopping.
+
+The first job runs four datums and writes `clean/orders/<month>.csv` plus
+`summary/orders/<month>.json` for each month; for example
+`summary/orders/january.json` reports `inputFiles: 1`, `rowsRead: 2`,
+`rowsWritten: 2`, and `totalAmount: 155.5`. In terminal 2, capture the first
+revision, edit only March, and inspect the next run:
 
 <!-- walkthrough: partial-reuse-before -->
 ```sh
-ADDR=127.0.0.1:14242
+ADDR=127.0.0.1:14244
 COMMIT1=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
 ```
 
@@ -271,7 +337,8 @@ covered by the acceptance tests wired into `scripts/acceptance/manifest.json`.
   (contexts, bindings), and [troubleshooting.md](../operations/troubleshooting.md)
   (symptom fixes); [local-workflows.md](local-workflows.md) maps them.
 - **Guided progression:** [progression-guide.md](progression-guide.md) continues
-  from this completed quickstart to workers, deployment, promotion, and rollback.
+  from this recovered quickstart state to local versus distributed progression,
+  explicit input transfer, remote promotion, and rollback.
 - **Project and JSON contracts:** [project-definition.md](../guides/project-definition.md)
   defines `sandman.yaml`; [json-contracts.md](../reference/json-contracts.md)
   defines JSON output, error envelopes, and exit codes.
