@@ -41,7 +41,7 @@ What each deterministic starter does:
   and `summary/<relative-path without .csv>.json` so datum outputs never
   merge, and editing only `data/orders/march.csv` reruns one datum while the
   other three are reused. See the
-  [optional quickstart follow-up](../getting-started/quickstart.md#optional-partial-reuse-across-monthly-orders).
+  [optional monthly partial-reuse exercise](#optional-monthly-partial-reuse-exercise).
 - **`document-ocr` (`ocr`)**: parses P2 ASCII PGM images from `documents`,
   counts dark pixels, and writes `ocr.json` (document metadata, dark-pixel
   counts, ASCII rendering rows) plus `ocr.txt` (header plus deterministic
@@ -83,6 +83,93 @@ Shared contract for all six templates:
 Templates that later need GPUs add a resource profile with `requests.gpu`
 and run a GPU worker; that is an extension, not part of the default
 quickstart.
+
+## Optional monthly partial-reuse exercise
+
+This is the authoritative home for the optional `python-etl` monthly exercise
+introduced by the [quickstart](../getting-started/quickstart.md#optional-partial-reuse-across-monthly-orders);
+the generated project README also carries a self-contained copy so a project
+works without the repository docs. The template ships optional monthly
+fixtures under `data/orders/` (`january.csv`, `february.csv`, `march.csv`,
+`april.csv`). The default `/*.csv` glob ignores them, so the main walkthrough
+and default first run are unchanged.
+
+Each `sandman dev` session owns the loopback port it binds and the isolated
+state directory of the project it started in (`.sandman/dev/`); it does not
+serve the sibling project. Before starting this exercise, use the
+[quickstart tutorial dependencies](../getting-started/quickstart.md#prerequisites)
+and:
+
+1. Stop the `python-etl-demo` session with Ctrl-C in terminal 1 and wait for
+   its cleanup line (`cleanup: daemonStopped=true workerStopped=true`) so the
+   default `14242` port is released.
+2. Return to the parent directory (`cd ..`) so the new project is created
+   beside `python-etl-demo`, not inside it.
+3. Create the project and point its input glob at `/orders/*.csv`:
+
+<!-- walkthrough: partial-reuse-setup -->
+```sh
+sandman init python-etl python-etl-partial
+cd python-etl-partial
+perl -pi -e 's#glob: "/\*\.csv"#glob: "/orders/*.csv"#' sandman.yaml
+sandman validate sandman.yaml
+```
+
+4. Start the new session with `sandman dev --port 14244` in terminal 1 and
+   use its new banner address `127.0.0.1:14244` in terminal 2 (or pass
+   `--port 0` and copy the ephemeral address from the banner). Using a
+   distinct port makes the new address explicit and avoids accidentally
+   querying an old daemon if a previous session is still stopping.
+
+The first job runs four datums and writes `clean/orders/<month>.csv` plus
+`summary/orders/<month>.json` for each month; for example
+`summary/orders/january.json` reports `inputFiles: 1`, `rowsRead: 2`,
+`rowsWritten: 2`, and `totalAmount: 155.5`. In terminal 2, capture the first
+revision, edit only March, and inspect the next run:
+
+<!-- walkthrough: partial-reuse-before -->
+```sh
+ADDR=127.0.0.1:14244
+COMMIT1=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
+```
+
+<!-- walkthrough: partial-reuse-edit -->
+```sh
+perl -pi -e 's/4002,globex,30\.00,pending/4002,globex,35.00,pending/' data/orders/march.csv
+```
+
+Wait for the next `job ... transform success` line, then:
+
+<!-- walkthrough: partial-reuse-observe -->
+```sh
+JOB2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].id')
+COMMIT2=$(sandman ps transform --addr "$ADDR" --json | jq -r '[.[] | select(.state=="success")] | sort_by(.finished) | .[-1].outputCommit')
+sandman get transform@master:summary/orders/march.json --addr "$ADDR"
+sandman explain job "$JOB2" --addr "$ADDR"
+sandman compare "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
+sandman diff "transform@$COMMIT1" "transform@$COMMIT2" --addr "$ADDR"
+sandman trace transform@master:clean/orders/march.csv --addr "$ADDR"
+```
+
+Expected outcomes:
+
+- `summary/orders/march.json` has `inputFiles: 1`, `rowsRead: 2`,
+  `rowsWritten: 2`, and `totalAmount: 245`; January, February, and April
+  summaries are unchanged.
+- `explain job` reports `counts: total=4 processed=1 recovered=0 failed=0
+  skipped=3 remaining=0` and `by reason:` includes
+  `cache_miss_input_changed=1`; January, February, and April are `skipped`
+  with `live_dedup_hit`, while March is `processed` with
+  `cache_miss_input_changed` and `provenance=observed`.
+- `compare` reports `changes: status=changed` with `modified=2` and
+  `unchanged=6`, and `inputs: status=changed`. `diff` lists only
+  `clean/orders/march.csv` and `summary/orders/march.json`.
+- `trace transform@master:clean/orders/march.csv` names datum and input
+  `orders/march.csv`, plus the job that produced the March outputs.
+
+Afterward, stop the `python-etl-partial` dev session with Ctrl-C so port
+`14244` is released; remove `.sandman/dev/` (or use `sandman dev --clean`) if
+you want a fresh local history for the exercise.
 
 ## `sandman init`
 

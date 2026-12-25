@@ -8,7 +8,51 @@ plan/apply/status contracts are in
 [project-definition.md](../guides/project-definition.md); shared JSON rules
 and error envelopes are in [json-contracts.md](json-contracts.md); the
 distributed deployment walkthrough is in
-[installation.md](../getting-started/installation.md#deploy-a-project-to-a-distributed-control-plane).
+[installation.md](../getting-started/installation.md#deploy-a-project-to-a-distributed-control-plane);
+the project-side progression is in
+[progression-guide.md](../getting-started/progression-guide.md).
+
+## Connection and auth model
+
+This is the single authoritative description of how CLI commands choose a
+control plane endpoint and credentials:
+
+- **Default address.** Without an address flag or selected context, commands
+  target `127.0.0.1:4242` (the local daemon default).
+- **Explicit address and auth.** `--addr host:port` selects the control plane;
+  `--auth-user` with `--auth-password`/`--auth-password-file` enables HTTP
+  Basic Auth, and `--auth-token`/`--auth-token-file` selects a Bearer token.
+  Explicit flags override the corresponding `SANDMAN_ADDR` and
+  `SANDMAN_AUTH_*` environment values per field; environment values override
+  the default address. Basic Auth takes precedence if both Basic and Bearer
+  credentials are configured. Address values are `host:port` only, with no
+  scheme, path, query, fragment, or userinfo.
+- **Named contexts.** `--context <name>` (or `--environment <name>` through
+  workspace bindings) selects one entry from the project-local contexts file.
+  That entry is the single source of address, expected project, and auth;
+  ambient `SANDMAN_ADDR`/`SANDMAN_AUTH_*` are ignored, except that the
+  context's own `authPasswordEnv` names the password variable to read.
+  `plan`, `apply`, `status`, and the helper commands `secret`, `put`, `get`,
+  `ls`, `cat`, `logs`, `pipeline extract`, and `explain` all accept
+  `--context`; `sandman dev` does not and always uses its isolated local
+  environment.
+- **Project-relative resolution.** Contexts are never user-global. For
+  `plan`/`apply`/`status`, `--contexts-file` defaults to `.sandman/contexts.yaml`
+  beside the project file; for helper commands (including `put`), it defaults
+  to `./.sandman/contexts.yaml` beside `./sandman.yaml` in the current checkout
+  directory, and the project assertion is skipped when no valid `sandman.yaml`
+  is present. Relative `authPasswordFile` paths resolve against the contexts
+  file's directory.
+- **Precedence when both forms are supplied.** Contexts and explicit
+  address/auth flags are mutually exclusive: combining `--context` or
+  `--environment` with `--addr`, `--auth-user`, `--auth-password`, or
+  `--auth-password-file` (in either the leading or after-verb position) fails
+  as `usage_error` (exit `2`) before any network request. `--contexts-file`
+  without `--context` or `--environment` is also a usage error. Supplying both
+  `--context` and `--environment` requires them to resolve to the same bound
+  context, otherwise the command fails with
+  `conflicting_environment_selection` (`usage_error`, exit `2`). There is no
+  silent winner between a context and an explicit address/auth flag.
 
 ## Deployment contexts (`--context`)
 
