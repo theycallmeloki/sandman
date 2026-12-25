@@ -49,12 +49,20 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 				PromotionDestination: "data@master", PromotionDestinationCommit: "2222222222222222",
 				PromotionDestinationHead: "3333333333333333", PromotionDestinationHeadAvailable: true,
 			},
-			Focus: DatasetJourneyFocus{Stage: "dataset"},
+			BaseRelationship: &DatasetJourneyBaseRelationship{
+				Kind: DatasetJourneyBaseRelationshipComparisonBase, Label: DatasetJourneyBaseRelationshipLabelComparisonBase,
+				Source: "explicit", Repo: "data", Ref: "master", Commit: "1111111111111111",
+			},
+			Focus: DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "p", Available: false, Historical: true, UnavailableReason: "producer record unavailable"},
 			IncidentSummary: &DatasetJourneyIncidentSummary{
 				Dataset: "data@master at commit 2222222222222222", Execution: "succeeded — producer job execution succeeded",
-				Cause: "no blocking cause reported", Evidence: "complete — evidence complete",
+				CauseKind: DatasetJourneyCauseNone, Cause: "no execution failure identified",
+				Limitations: []string{"Quality policy not configured"}, Output: "data@2222222222222222",
+				Promotion: "eligible", BaseRelationship: DatasetJourneyBaseRelationshipComparisonBase,
+				BaseLabel: DatasetJourneyBaseRelationshipLabelComparisonBase, Base: "data at commit 1111111111111111",
+				Evidence:          "incomplete — Quality policy not configured",
 				InvestigationLink: "#/investigate/data/2222222222222222", SnapshotAvailable: true, SnapshotStatus: "available",
-				Text: "Sandman incident investigation summary\nInvestigation link: #/investigate/data/2222222222222222",
+				Text: "Sandman incident investigation summary\nComparison base: data at commit 1111111111111111\nInvestigation link: #/investigate/data/2222222222222222",
 			},
 			Stages: []DatasetJourneyStage{{
 				Key: "dataset", Order: 1, Label: "Dataset", Status: DatasetJourneyStatusOK,
@@ -129,8 +137,18 @@ func TestDatasetJourneyClientQueryAndJSONShape(t *testing.T) {
 	}
 	if doc.IncidentSummary == nil || !doc.IncidentSummary.SnapshotAvailable ||
 		doc.IncidentSummary.InvestigationLink != "#/investigate/data/2222222222222222" ||
+		doc.IncidentSummary.CauseKind != DatasetJourneyCauseNone ||
+		doc.IncidentSummary.BaseLabel != DatasetJourneyBaseRelationshipLabelComparisonBase ||
+		len(doc.IncidentSummary.Limitations) != 1 ||
 		!strings.Contains(doc.IncidentSummary.Text, "Sandman incident investigation summary") {
 		t.Fatalf("incident summary decode = %+v", doc.IncidentSummary)
+	}
+	if doc.BaseRelationship == nil || doc.BaseRelationship.Kind != DatasetJourneyBaseRelationshipComparisonBase ||
+		doc.BaseRelationship.Label != DatasetJourneyBaseRelationshipLabelComparisonBase {
+		t.Fatalf("base relationship decode = %+v", doc.BaseRelationship)
+	}
+	if doc.Focus.Stage != "job" || doc.Focus.Available || !doc.Focus.Historical || doc.Focus.UnavailableReason == "" {
+		t.Fatalf("focus decode = %+v", doc.Focus)
 	}
 	if _, err := c.DatasetJourney(DatasetJourneyQuery{Repo: "data", Ref: "missing"}); err == nil {
 		t.Fatal("missing revision should error")

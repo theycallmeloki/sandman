@@ -41,6 +41,10 @@ type journeyParams struct {
 	// connectionAddr is the effective control-plane address supplied by the
 	// CLI/browser connection (request Host), never credentials.
 	connectionAddr string
+	// dashboardOrigin is the sanitized http(s) origin derived from the request
+	// connection when known; it is used only to render absolute copyable
+	// investigation links and never includes credentials.
+	dashboardOrigin string
 }
 
 // journeyStageDefinition is the single stage identity/order model for the
@@ -101,6 +105,26 @@ func journeySummaryStageDefinitions() []journeyStageDefinition {
 // caller (HTTP Host) into a credential-free --addr value. Any userinfo, path,
 // query, fragment, or whitespace is rejected so credentials can never enter a
 // generated CLI command.
+// journeyDashboardOrigin derives the credential-free dashboard origin from the
+// request when the Host is a safe address. The dashboard is served on the same
+// port as the API, so the request scheme/host identify it; an unsafe or empty
+// Host returns "" so the incident summary keeps the relative route and
+// reproducible CLI command fallback.
+func journeyDashboardOrigin(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	addr := journeyConnectionAddr(r.Host)
+	if addr == "" {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + addr
+}
+
 func journeyConnectionAddr(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" || len(s) > 255 {
@@ -161,6 +185,7 @@ func (d *daemon) datasetJourneyH(w http.ResponseWriter, r *http.Request) error {
 		snapshot:          strings.TrimSpace(q.Get("snapshot")),
 		destinationCommit: strings.TrimSpace(q.Get("destinationCommit")),
 		connectionAddr:    journeyConnectionAddr(r.Host),
+		dashboardOrigin:   journeyDashboardOrigin(r),
 	})
 	if err != nil {
 		return err
@@ -415,6 +440,7 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 		baseCopy := ctx.Base.Ref
 		out.Base = &baseCopy
 	}
+	out.BaseRelationship = journeyBaseRelationshipFor(ctx)
 	if state.dest.Raw != "" {
 		dest := &client.DatasetJourneyDestination{
 			Repo: state.dest.Repo,
@@ -450,7 +476,7 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 	summary := journeySummaryFor(&out, qualityOutcome, journeySummaryFactsForCompare(state.compare))
 	out.Summary = &summary
 	out.Reproducible = journeyReproducibleFor(ctx, state, &out, pinnedSnapshot, p.snapshot, p.destinationCommit)
-	out.IncidentSummary = journeyIncidentSummaryFor(&out)
+	out.IncidentSummary = journeyIncidentSummaryFor(&out, p.dashboardOrigin)
 	return out, nil
 }
 

@@ -99,6 +99,7 @@ the captured head.`,
 					return fmt.Errorf("investigate: %w", err)
 				}
 				supplementJourneyConnection(&res, addr)
+				supplementJourneyIncident(&res, addr)
 				if asJSON {
 					return writeVersionedJSON(cmd.OutOrStdout(), client.DatasetJourneySchemaVersion, res)
 				}
@@ -179,6 +180,88 @@ func supplementJourneyConnection(res *client.DatasetJourney, effectiveAddr strin
 	res.Reproducible.CLICommand = strings.TrimSpace(cmd) + " --addr " + addr
 }
 
+// journeyOriginFromCLIAddr converts a sanitized CLI control-plane address
+// into a credential-free dashboard origin. The daemon serves the dashboard on
+// the same port as the API; an unsafe/credentialed address yields "" so the
+// incident summary keeps the relative route plus reproducible command.
+func journeyOriginFromCLIAddr(raw string) string {
+	addr := journeyConnectionAddrCLI(raw)
+	if addr == "" {
+		return ""
+	}
+	return "http://" + addr
+}
+
+func setJourneyIncidentLine(lines []string, prefix, replacement string) ([]string, bool) {
+	for i, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			lines[i] = replacement
+			return lines, true
+		}
+	}
+	return lines, false
+}
+
+func removeJourneyIncidentLines(lines []string, prefix string) []string {
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if !strings.HasPrefix(line, prefix) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// supplementJourneyIncident makes the copyable incident summary usable
+// outside the browser: with a known safe dashboard origin the pinned route is
+// made absolute; otherwise the relative route is kept and the reproducible CLI
+// command is included alongside it. Credentials are never added.
+func supplementJourneyIncident(res *client.DatasetJourney, effectiveAddr string) {
+	if res == nil || res.IncidentSummary == nil || strings.TrimSpace(res.IncidentSummary.Text) == "" {
+		return
+	}
+	route := ""
+	command := ""
+	if res.Reproducible != nil {
+		route = strings.TrimSpace(res.Reproducible.Route)
+		command = strings.TrimSpace(res.Reproducible.CLICommand)
+	}
+	if route == "" {
+		return
+	}
+	origin := journeyOriginFromCLIAddr(effectiveAddr)
+	link := route
+	if origin != "" && !strings.HasPrefix(route, "http://") && !strings.HasPrefix(route, "https://") {
+		link = origin + "/" + strings.TrimLeft(route, "/")
+	}
+	res.IncidentSummary.InvestigationLink = link
+	lines := strings.Split(strings.TrimRight(res.IncidentSummary.Text, "\n"), "\n")
+	lines, _ = setJourneyIncidentLine(lines, "Investigation link:", "Investigation link: "+link)
+	if origin == "" && command != "" {
+		res.IncidentSummary.InvestigationCommand = command
+		if updated, ok := setJourneyIncidentLine(lines, "Investigation command:", "Investigation command: "+command); ok {
+			lines = updated
+		} else {
+			linkAt := -1
+			for i, line := range lines {
+				if strings.HasPrefix(line, "Investigation link:") {
+					linkAt = i
+					break
+				}
+			}
+			if linkAt >= 0 {
+				lines = append(lines[:linkAt+1], append([]string{"Investigation command: " + command}, lines[linkAt+1:]...)...)
+			} else {
+				lines = append(lines, "Investigation command: "+command)
+			}
+		}
+	} else if origin != "" {
+		res.IncidentSummary.InvestigationCommand = ""
+		lines = removeJourneyIncidentLines(lines, "Investigation command:")
+	}
+	res.IncidentSummary.Text = strings.Join(lines, "\n")
+}
+
 func printDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	var b strings.Builder
 	renderDatasetJourney(&b, r)
@@ -233,11 +316,24 @@ func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	if r.Focus.Pipeline != "" {
 		focus += " pipeline=" + r.Focus.Pipeline
 	}
+	if !r.Focus.Available {
+		focus += " available=false"
+		if r.Focus.Historical {
+			focus += " historical=true"
+		}
+		if r.Focus.UnavailableReason != "" {
+			focus += fmt.Sprintf(" reason=%q", r.Focus.UnavailableReason)
+		}
+	}
 	fmt.Fprintf(w, "focus: %s\n", focus)
+	baseLabel := "comparison base"
+	if r.BaseRelationship != nil && strings.TrimSpace(r.BaseRelationship.Label) != "" {
+		baseLabel = strings.ToLower(strings.TrimSpace(r.BaseRelationship.Label))
+	}
 	if r.Base != nil {
-		fmt.Fprintf(w, "base: %s\n", cliRevisionLabel(*r.Base))
+		fmt.Fprintf(w, "%s: %s\n", baseLabel, cliRevisionLabel(*r.Base))
 	} else {
-		fmt.Fprintf(w, "%s\n", "base: none")
+		fmt.Fprintf(w, "%s: none\n", baseLabel)
 	}
 	if r.Destination != nil {
 		fmt.Fprintf(w, "destination: %s commit=%s\n", cliDestinationLabel(r.Destination), r.Destination.Commit)

@@ -126,7 +126,9 @@ reported, not rejected). `--destination-commit` reports live destination
 movement against the captured head. Job focus derives its pipeline from the
 actual producing job; a contradictory `--job`/`--pipeline` pair fails with
 `400 focus_mismatch` and a standalone unrelated pipeline fails with
-`400 pipeline_not_related`. Requested focus is preserved in `requested`
+`400 pipeline_not_related`; focus rejections include a revision-only
+`recoveryLink`. A verified deleted producer remains a historical job focus
+with explicit unavailable-focus status rather than a 400. Requested focus is preserved in `requested`
 separately from resolved `focus`. Repeated requests over unchanged state remain byte-identical.
 
 ### Copyable incident investigation summary
@@ -144,15 +146,29 @@ service. `--json` carries the same `incidentSummary` object. For example:
 Sandman incident investigation summary
 Dataset: data@master at commit <subjectCommit>
 Execution: succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)
-Cause: no blocking cause reported; evidence incomplete
-Output: data@<subjectCommit>: 4 file(s), 2048 bytes; 2 changed file(s) vs base <baseCommit>
+Cause: no execution failure identified
+Limitations: Quality policy not configured; Cost estimate unavailable
+Output: data@<subjectCommit>: 4 file(s), 2048 bytes; 2 changed file(s) vs parent revision <baseCommit>
 Promotion: eligible for data@staging — eligible under destination policy: destination data@staging: applyable=true blocking=0 warnings=0; live destination data@staging unchanged (kept separate from the pinned findings snapshot)
-Previous: data@<baseCommit> at commit <baseCommit>
-Evidence: incomplete — evidence incomplete: Quality policy not configured; Cost estimate unavailable
+Parent revision: data at commit <baseCommit>
+Evidence: incomplete — Quality policy not configured; Cost estimate unavailable
 Investigation link: http://<daemon-host>:<port>/#/investigate/data/<subjectCommit>?base=<baseCommit>&destination=data%40staging&destinationCommit=<destHead>&snapshot=<findingsSnapshot>
 Snapshot: available (findings snapshot <findingsSnapshot>)
 Note: read-only summary copied from authoritative investigation stages; no actions were inferred.
 ```
+
+Cause semantics keep demonstrated failure (execution, quality, or promotion
+block) separate from evidence limitations: a manual/no-producer or successful
+execution reports `no execution failure identified`, missing optional
+evidence (such as an inapplicable quality policy or unavailable cost estimate)
+is listed under `Limitations:`, and the `Evidence:` line never repeats the
+`evidence incomplete` phrase. The revision relationship line is
+`Parent revision` only for a verified immediate parent and `Comparison base`
+for any other explicit base (newer, older, or other branch); chronology is
+never inferred from argument order. With a safe dashboard origin the
+investigation link is absolute; without one the relative route is kept and an
+`Investigation command:` line carries the reproducible credential-free CLI
+command.
 
 Unknown or unavailable evidence, execution, promotion, link, or snapshot state
 is always named explicitly (for example `Quality evidence unavailable`,
@@ -161,7 +177,12 @@ is always named explicitly (for example `Quality evidence unavailable`,
 remediation actions are fabricated. The pinned investigation link and
 `findingsSnapshot` remain stable when the live destination advances; live
 destination movement is called out separately in the `Promotion:` line, and
-a verified shared snapshot reports whether it matches or differs.
+a verified shared snapshot reports whether it matches or differs. A deleted
+producing job with durable producer disposition/provenance evidence keeps the
+shared focused link at HTTP 200 with an explicit unavailable-focus indicator
+(`focus.available: false`, `historical: true`) and an honest snapshot
+mismatch; an unprovable/unrelated focus is rejected with a revision-only
+recovery link, and a deleted source revision stays unavailable (404).
 
 ## Read-only exploration flows
 

@@ -48,7 +48,8 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 				PromotionDestination: "data@prod", PromotionDestinationCommit: "c333333333333333",
 				PromotionDestinationHead: "c333333333333333", PromotionDestinationHeadAvailable: true,
 			},
-			Focus: client.DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "pipe"},
+			BaseRelationship: &client.DatasetJourneyBaseRelationship{Kind: client.DatasetJourneyBaseRelationshipParent, Label: client.DatasetJourneyBaseRelationshipLabelParent, Source: "explicit", Repo: "data", Ref: "v1", Commit: "c111111111111111"},
+			Focus:            client.DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "pipe", Available: true},
 			Summary: &client.DatasetJourneySummary{
 				Headline:     "Blocked: quality reports or contract evaluations failed",
 				Outcome:      client.DatasetJourneyStatusBlocked,
@@ -57,7 +58,9 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 					Stage: "quality", Code: "quality_failed", Blocking: true, Message: "quality reports or contract evaluations failed",
 				}},
 				DataChanged: client.DatasetJourneySummaryDataChanged{
-					Available: true, BaseCommit: "c111111111111111", ChangedFiles: 2, Files: 2, Bytes: 12, Message: "2 changed file(s) vs c111…1111",
+					Available: true, BaseCommit: "c111111111111111", BaseRelationship: client.DatasetJourneyBaseRelationshipParent,
+					BaseLabel: client.DatasetJourneyBaseRelationshipLabelParent, ChangedFiles: 2, Files: 2, Bytes: 12,
+					Message: "2 changed file(s) vs parent revision c111…1111",
 				},
 				Trust: client.DatasetJourneySummaryTrust{
 					Complete: false, Truncated: true, Gaps: 1, QualityStatus: "blocked", QualityOutcome: "failed", Message: "evidence truncated; quality blocked; 1 gap(s)",
@@ -92,10 +95,13 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 			},
 			IncidentSummary: &client.DatasetJourneyIncidentSummary{
 				Dataset: "data@master at commit c222222222222222", Execution: "succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
-				Cause:     "[quality/quality_failed] quality reports or contract evaluations failed",
-				Output:    "data@c222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base c111111111111111",
-				Promotion: "blocked for data@prod — destination promotion plan is not applyable (1 blocking check(s))",
-				Previous:  "data@v1 at commit c111111111111111", Evidence: "incomplete — evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+				CauseKind:        client.DatasetJourneyCauseQualityFailed,
+				Cause:            "[quality/quality_failed] quality reports or contract evaluations failed",
+				Limitations:      []string{"Cost estimate unavailable", "Evidence gap (files_truncated)", "Evidence truncated"},
+				Output:           "data@c222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs parent revision c111111111111111",
+				Promotion:        "blocked for data@prod — destination promotion plan is not applyable (1 blocking check(s))",
+				BaseRelationship: client.DatasetJourneyBaseRelationshipParent, BaseLabel: client.DatasetJourneyBaseRelationshipLabelParent,
+				Base: "data@v1 at commit c111111111111111", Evidence: "incomplete — Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
 				InvestigationLink: "#/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
 				SnapshotAvailable: true, SnapshotStatus: "available", FindingsSnapshot: "abc123",
 				Text: strings.Join([]string{
@@ -103,10 +109,11 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 					"Dataset: data@master at commit c222222222222222",
 					"Execution: succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
 					"Cause: [quality/quality_failed] quality reports or contract evaluations failed",
-					"Output: data@c222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base c111111111111111",
+					"Limitations: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+					"Output: data@c222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs parent revision c111111111111111",
 					"Promotion: blocked for data@prod — destination promotion plan is not applyable (1 blocking check(s))",
-					"Previous: data@v1 at commit c111111111111111",
-					"Evidence: incomplete — evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+					"Parent revision: data@v1 at commit c111111111111111",
+					"Evidence: incomplete — Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
 					"Investigation link: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
 					"Snapshot: available (findings snapshot abc123)",
 					"Note: read-only summary copied from authoritative investigation stages; no actions were inferred.",
@@ -152,9 +159,11 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	lastQuery := map[string]string{}
 	srv := datasetJourneyTestServer(t, lastQuery)
 	oldAddr := addr
-	SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+	srvAddr := strings.TrimPrefix(srv.URL, "http://")
+	SetAddr(srvAddr)
 	SetAuth("", "")
 	t.Cleanup(func() { SetAddr(oldAddr) })
+	incLink := "http://" + srvAddr + "/#/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123"
 
 	out, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(),
 		"data@master", "--json", "--base", "v1", "--destination", "data@prod", "--destination-commit", "c333333333333333", "--job", "job-1", "--pipeline", "pipe",
@@ -165,7 +174,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	}
 	raw := decodeJSONObject(t, "investigate", out)
 	assertSchemaVersion(t, "investigate", raw, client.DatasetJourneySchemaVersion)
-	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "destination", "navigation", "focus", "summary", "reproducible", "incidentSummary", "stages", "gaps", "truncated", "complete")
+	assertKeys(t, "investigate", raw, "schemaVersion", "subject", "base", "baseRelationship", "destination", "navigation", "focus", "summary", "reproducible", "incidentSummary", "stages", "gaps", "truncated", "complete")
 	for k, want := range map[string]string{
 		"repo": "data", "ref": "master", "base": "v1", "destination": "data@prod", "destinationCommit": "c333333333333333", "job": "job-1", "pipeline": "pipe",
 		"snapshot":  "abc123",
@@ -188,7 +197,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"what_happened: 2 file(s) in resolved view; quality outcome failed",
 		"why:",
 		"- [quality] quality_failed blocking=true: quality reports or contract evaluations failed",
-		"data_changed: available=true changedFiles=2 files=2 bytes=12 base=c111111111111111 message=\"2 changed file(s) vs c111…1111\"",
+		"data_changed: available=true changedFiles=2 files=2 bytes=12 base=c111111111111111 message=\"2 changed file(s) vs parent revision c111…1111\"",
 		"trust_quality: complete=false truncated=true gaps=1 qualityStatus=blocked qualityOutcome=failed",
 		"execution: status=succeeded succeeded=true producers=1 succeededJobs=1 failedJobs=0 message=\"producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)\"",
 		"promotion: status=blocked destination=data@prod blocking=1 warnings=0 message=\"destination promotion plan is not applyable (1 blocking check(s))\"",
@@ -200,8 +209,8 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"Dataset: data@master at commit c222222222222222",
 		"Execution: succeeded — producer job execution succeeded",
 		"Cause: [quality/quality_failed] quality reports or contract evaluations failed",
-		"Evidence: incomplete — evidence incomplete: Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
-		"Investigation link: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+		"Evidence: incomplete — Cost estimate unavailable; Evidence gap (files_truncated); Evidence truncated",
+		"Investigation link: " + incLink,
 		"Snapshot: available (findings snapshot abc123)",
 		"next_steps:",
 		"- [inspect-quality] Inspect failed quality check -> #/datasets/data/c222222222222222/quality (stage=quality kind=link mode=snapshot)",
@@ -213,7 +222,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"snapshot_match: not_requested",
 		"live_destination: data@prod head=c333333333333333 snapshot=c333333333333333 status=unchanged available=true moved=false changedDuringRequest=false",
 		"navigation: requested=data@master subject=c222222222222222 currentHead=c444444444444444 comparisonBase=c111111111111111 promotionDestination=data@prod destinationCommit=c333333333333333 destinationHead=c333333333333333",
-		"base: data@v1 [tag c111111111111111",
+		"parent revision: data@v1 [tag c111111111111111",
 		"destination: data@prod commit=c333333333333333",
 		"focus: stage=job job=job-1 pipeline=pipe",
 		"complete: false truncated: true gaps: 1 stages: 1",
@@ -249,7 +258,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"Execution: succeeded — producer job execution succeeded",
 		"Promotion: blocked for data@prod",
 		"Evidence: incomplete",
-		"Investigation link: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
+		"Investigation link: " + incLink,
 		"Snapshot: available (findings snapshot abc123)",
 	} {
 		if !strings.Contains(incidentOut, want) {
@@ -420,4 +429,136 @@ func TestDatasetInvestigateCLIErrorsAndUsage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDatasetInvestigateRelationshipLabelsCLI(t *testing.T) {
+	cases := []struct {
+		name         string
+		rel          *client.DatasetJourneyBaseRelationship
+		base         *client.DatasetRevisionRef
+		wantBaseLine string
+	}{
+		{"parent", &client.DatasetJourneyBaseRelationship{Kind: client.DatasetJourneyBaseRelationshipParent, Label: client.DatasetJourneyBaseRelationshipLabelParent, Source: "parent", Repo: "data", Ref: "c111111111111111", Commit: "c111111111111111"},
+			&client.DatasetRevisionRef{Repo: "data", Ref: "c111111111111111", Kind: "commit", Commit: "c111111111111111"}, `parent revision: data@c111111111111111 [commit c111111111111111`},
+		{"comparison base", &client.DatasetJourneyBaseRelationship{Kind: client.DatasetJourneyBaseRelationshipComparisonBase, Label: client.DatasetJourneyBaseRelationshipLabelComparisonBase, Source: "explicit", Repo: "data", Ref: "v2", Commit: "c222222222222222"},
+			&client.DatasetRevisionRef{Repo: "data", Ref: "v2", Kind: "tag", Commit: "c222222222222222", Tag: "data@v2"}, `comparison base: data@v2 [tag c222222222222222`},
+		{"no base", &client.DatasetJourneyBaseRelationship{Kind: client.DatasetJourneyBaseRelationshipNone, Label: client.DatasetJourneyBaseRelationshipLabelComparisonBase, Source: "none"},
+			nil, "comparison base: none"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var b strings.Builder
+			renderDatasetJourney(&b, client.DatasetJourney{
+				SchemaVersion:    client.DatasetJourneySchemaVersion,
+				Subject:          client.DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: "c333333333333333", Branch: "master"},
+				Base:             tc.base,
+				BaseRelationship: tc.rel,
+				Focus:            client.DatasetJourneyFocus{Stage: "dataset", Available: true},
+				IncidentSummary: &client.DatasetJourneyIncidentSummary{
+					Text: "Sandman incident investigation summary\n" + tc.rel.Label + ": data at commit c111111111111111\nInvestigation link: #/investigate/data/c333333333333333",
+				},
+				Stages: []client.DatasetJourneyStage{}, Gaps: []client.DatasetGap{},
+			})
+			out := b.String()
+			if !strings.Contains(out, tc.wantBaseLine) {
+				t.Fatalf("CLI output missing %q:\n%s", tc.wantBaseLine, out)
+			}
+			if !strings.Contains(out, tc.rel.Label+": data at commit c111111111111111") {
+				t.Fatalf("CLI incident text label missing %q:\n%s", tc.rel.Label, out)
+			}
+			if strings.Contains(out, "Previous:") {
+				t.Fatalf("CLI output retains false Previous label:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestDatasetInvestigateIncidentLinkOriginFallbackAndRedaction(t *testing.T) {
+	route := "#/investigate/data/c222222222222222?base=c111111111111111&job=job-1&snapshot=abc123"
+	baseText := strings.Join([]string{
+		"Sandman incident investigation summary",
+		"Dataset: data@master at commit c222222222222222",
+		"Cause: no execution failure identified",
+		"Limitations: none",
+		"Investigation link: " + route,
+		"Snapshot: available (findings snapshot abc123)",
+	}, "\n")
+	journey := func() client.DatasetJourney {
+		return client.DatasetJourney{
+			SchemaVersion: client.DatasetJourneySchemaVersion,
+			Subject:       client.DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: "c222222222222222"},
+			Focus:         client.DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "pipe", Available: true},
+			Reproducible: &client.DatasetJourneyReproducible{
+				Repo: "data", SubjectCommit: "c222222222222222", JobID: "job-1", Pipeline: "pipe",
+				FindingsSnapshot: "abc123", Route: route,
+				CLICommand: "sandman investigate data@c222222222222222 --base c111111111111111 --job job-1 --snapshot abc123",
+			},
+			IncidentSummary: &client.DatasetJourneyIncidentSummary{
+				InvestigationLink: route,
+				Text:              baseText,
+			},
+			Stages: []client.DatasetJourneyStage{}, Gaps: []client.DatasetGap{},
+		}
+	}
+
+	t.Run("known origin absolute link", func(t *testing.T) {
+		j := journey()
+		supplementJourneyConnection(&j, "127.0.0.1:14242")
+		supplementJourneyIncident(&j, "127.0.0.1:14242")
+		want := "http://127.0.0.1:14242/" + route
+		if j.IncidentSummary.InvestigationLink != want || !strings.Contains(j.IncidentSummary.Text, "Investigation link: "+want) {
+			t.Fatalf("known origin incident = %+v", j.IncidentSummary)
+		}
+		if j.IncidentSummary.InvestigationCommand != "" || strings.Contains(j.IncidentSummary.Text, "Investigation command:") {
+			t.Fatalf("known origin should not need command fallback: %+v", j.IncidentSummary)
+		}
+	})
+	t.Run("unknown origin command fallback", func(t *testing.T) {
+		j := journey()
+		supplementJourneyIncident(&j, "")
+		if j.IncidentSummary.InvestigationLink != route {
+			t.Fatalf("unknown origin link = %q, want relative %q", j.IncidentSummary.InvestigationLink, route)
+		}
+		wantCmd := "Investigation command: sandman investigate data@c222222222222222 --base c111111111111111 --job job-1 --snapshot abc123"
+		if !strings.Contains(j.IncidentSummary.Text, wantCmd) || j.IncidentSummary.InvestigationCommand == "" ||
+			!strings.Contains(j.IncidentSummary.InvestigationCommand, "sandman investigate data@c222222222222222") {
+			t.Fatalf("unknown origin fallback missing reproduced command: %+v", j.IncidentSummary)
+		}
+	})
+	t.Run("credentialed connection redacted and rejected as origin", func(t *testing.T) {
+		j := journey()
+		supplementJourneyConnection(&j, "alice:super-secret@127.0.0.1:14242")
+		supplementJourneyIncident(&j, "alice:super-secret@127.0.0.1:14242")
+		if strings.Contains(j.IncidentSummary.Text, "alice") || strings.Contains(j.IncidentSummary.Text, "super-secret") ||
+			strings.Contains(j.Reproducible.CLICommand, "alice") || strings.Contains(j.Reproducible.CLICommand, "super-secret") {
+			t.Fatalf("credentials leaked into incident output: incident=%+v command=%q", j.IncidentSummary, j.Reproducible.CLICommand)
+		}
+		if strings.Contains(j.IncidentSummary.InvestigationLink, "http://alice") {
+			t.Fatalf("credentialed address used as origin: %q", j.IncidentSummary.InvestigationLink)
+		}
+		if !strings.Contains(j.IncidentSummary.Text, "Investigation command: sandman investigate") {
+			t.Fatalf("unsafe address should use redeployable command fallback: %+v", j.IncidentSummary)
+		}
+		if redacted := redactText(j.IncidentSummary.Text); strings.Contains(redacted, "super-secret") {
+			t.Fatalf("redactText leaked credentials: %q", redacted)
+		}
+	})
+	t.Run("CLI incident output supplements known origin without credentials", func(t *testing.T) {
+		lastQuery := map[string]string{}
+		srv := datasetJourneyTestServer(t, lastQuery)
+		oldAddr := addr
+		SetAddr(strings.TrimPrefix(srv.URL, "http://"))
+		SetAuth("alice", "super-secret")
+		t.Cleanup(func() { SetAddr(oldAddr); SetAuth("", "") })
+		out, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--incident")
+		if err != nil || errOut != "" {
+			t.Fatalf("investigate --incident: %v stderr=%s", err, errOut)
+		}
+		if !strings.Contains(out, "Investigation link: http://"+strings.TrimPrefix(srv.URL, "http://")+"/#/investigate/") {
+			t.Fatalf("--incident missing absolute link:\n%s", out)
+		}
+		if strings.Contains(out, "alice") || strings.Contains(out, "super-secret") {
+			t.Fatalf("--incident leaked credentials:\n%s", out)
+		}
+	})
 }

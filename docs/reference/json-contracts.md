@@ -199,6 +199,10 @@ JSON.
 | `error.exitCode` | Process exit code the command returns for this failure. |
 | `error.status` | Optional HTTP status for daemon API failures; omitted for local/usage errors. |
 
+Daemon API errors may additionally carry a stable `recoveryLink` field (for
+example a revision-only `#/investigate/<repo>/<subjectCommit>` route for
+focus rejections); the CLI includes it in the redacted `error.message`.
+
 Stable error codes:
 
 | Code | Meaning | Exit code |

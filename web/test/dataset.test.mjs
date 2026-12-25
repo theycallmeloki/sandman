@@ -22,6 +22,7 @@ import {
   journeyAnswerState,
   journeyIncidentSummary,
   journeyIncidentText,
+  journeyBaseRelationship,
   journeyObservedHeads,
   journeyHeadWarnings,
   journeySnapshotSummary,
@@ -42,6 +43,11 @@ import {
   DATASET_TABS,
 } from "../dataset.js";
 import { api, promotionPost } from "../shared.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const read = (rel) => readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), rel), "utf8");
 
 test("dataset hash routes round-trip repo, encoded ref, tab, and query state", () => {
   const href = datasetHref("data", "feature/one", "preview", { path: "dir/a b.csv", rev: "0123456789abcdef" });
@@ -104,17 +110,22 @@ test("three-question answer states keep success, failure, unknown, and incomplet
   assert.equal(journeyAnswerState("not_applicable"), "stopped");
 });
 
-test("incident summary text is verbatim from the server and pins the investigation link", () => {
+test("incident summary text is verbatim, relationship-labelled, and pins the investigation link", () => {
   const route = "#/investigate/data/2222222222222222?base=1111111111111111&snapshot=abc123";
   const incident = {
     dataset: "data@master at commit 2222222222222222",
     execution: "succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
-    cause: "no blocking cause reported; evidence incomplete",
-    output: "data@2222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base 1111111111111111",
+    causeKind: "none",
+    cause: "no execution failure identified",
+    limitations: ["Quality policy not configured", "Cost estimate unavailable"],
+    output: "data@2222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs comparison base 1111111111111111",
     promotion: "eligible for data@prod — eligible under destination policy: destination data@prod: applyable=true blocking=0 warnings=0",
-    previous: "data@main at commit 1111111111111111",
-    evidence: "incomplete — evidence incomplete: Quality policy not configured; Cost estimate unavailable",
+    baseRelationship: "comparison_base",
+    baseLabel: "Comparison base",
+    base: "data@main at commit 1111111111111111",
+    evidence: "incomplete — Quality policy not configured; Cost estimate unavailable",
     investigationLink: route,
+    investigationCommand: "sandman investigate data@2222222222222222 --base 1111111111111111 --snapshot abc123",
     snapshotAvailable: true,
     snapshotStatus: "available; matches shared snapshot",
     findingsSnapshot: "abc123",
@@ -122,26 +133,56 @@ test("incident summary text is verbatim from the server and pins the investigati
       "Sandman incident investigation summary",
       "Dataset: data@master at commit 2222222222222222",
       "Execution: succeeded — producer job execution succeeded (1 producer job(s): success=1 failed/killed=0)",
-      "Cause: no blocking cause reported; evidence incomplete",
-      "Output: data@2222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs base 1111111111111111",
+      "Cause: no execution failure identified",
+      "Limitations: Quality policy not configured; Cost estimate unavailable",
+      "Output: data@2222222222222222: 2 file(s), 12 bytes; 2 changed file(s) vs comparison base 1111111111111111",
       "Promotion: eligible for data@prod — eligible under destination policy: destination data@prod: applyable=true blocking=0 warnings=0",
-      "Previous: data@main at commit 1111111111111111",
-      "Evidence: incomplete — evidence incomplete: Quality policy not configured; Cost estimate unavailable",
+      "Comparison base: data@main at commit 1111111111111111",
+      "Evidence: incomplete — Quality policy not configured; Cost estimate unavailable",
       "Investigation link: " + route,
       "Snapshot: available; matches shared snapshot (findings snapshot abc123)",
       "Note: read-only summary copied from authoritative investigation stages; no actions were inferred.",
     ].join("\n"),
   };
-  const journey = { incidentSummary: incident };
+  const journey = {
+    incidentSummary: incident,
+    baseRelationship: { kind: "comparison_base", label: "Comparison base", source: "explicit", repo: "data", ref: "main", commit: "1111111111111111" },
+  };
   const parsed = journeyIncidentSummary(journey);
   assert.equal(parsed.investigationLink, route);
+  assert.equal(parsed.causeKind, "none");
+  assert.equal(parsed.baseLabel, "Comparison base");
+  assert.deepEqual(parsed.limitations, ["Quality policy not configured", "Cost estimate unavailable"]);
   assert.equal(parsed.snapshotAvailable, true);
   assert.equal(parsed.snapshotStatus, "available; matches shared snapshot");
   assert.equal(parsed.text, incident.text);
-  assert.equal(journeyIncidentText(journey), incident.text);
+  // Unknown origin keeps the relative route and emits the reproducible CLI
+  // command alongside it without mutating the server document.
+  const noOrigin = journeyIncidentText(journey);
+  assert.ok(noOrigin.includes("Investigation link: " + route), noOrigin);
+  assert.ok(noOrigin.includes("Investigation command: " + incident.investigationCommand), noOrigin);
+  assert.equal(journey.incidentSummary.text, incident.text, "journey document must not be mutated");
+  // Known origin qualifies the route and removes the command fallback.
   const withOrigin = journeyIncidentText(journey, "http://127.0.0.1:14242/");
   assert.ok(withOrigin.includes("Investigation link: http://127.0.0.1:14242/" + route), withOrigin);
-  assert.ok(withOrigin.includes("Evidence: incomplete — evidence incomplete: Quality policy not configured; Cost estimate unavailable"), withOrigin);
+  assert.ok(!withOrigin.includes("Investigation command:"), withOrigin);
+  assert.equal(journey.incidentSummary.text, incident.text, "origin-qualified copy must not mutate server text");
+  // Calling again without an origin restores the relative-route/command copy.
+  const restored = journeyIncidentText(journey);
+  assert.equal(restored, noOrigin, "copied text restoration must return the unknown-origin fallback");
+  assert.equal(journey.incidentSummary.text, incident.text, "restored copy must still not mutate server text");
+  // Credentialed origins are rejected as link origins and never leak secrets.
+  const credentialOrigin = journeyIncidentText(journey, "http://alice:super-secret@127.0.0.1:14242/");
+  assert.ok(credentialOrigin.includes("Investigation link: " + route), credentialOrigin);
+  assert.ok(!credentialOrigin.includes("super-secret") && !credentialOrigin.includes("alice"), credentialOrigin);
+  assert.ok(credentialOrigin.includes("Investigation command: sandman investigate"), credentialOrigin);
+  // A journey without an embedded incident command derives the fallback from
+  // its reproducible identity.
+  const derived = journeyIncidentText({
+    incidentSummary: { investigationLink: route, text: "Investigation link: " + route },
+    reproducible: { route, cliCommand: "sandman investigate data@2222222222222222 --base 1111111111111111 --snapshot abc123" },
+  });
+  assert.ok(derived.includes("Investigation command: sandman investigate data@2222222222222222"), derived);
   assert.equal(journeyIncidentSummary({}), null);
   assert.equal(journeyIncidentText({}), "");
   // Unavailable link/snapshot and unknown evidence stay explicit and verbatim.
@@ -150,13 +191,34 @@ test("incident summary text is verbatim from the server and pins the investigati
       investigationLink: "unavailable",
       snapshotAvailable: false,
       snapshotStatus: "unavailable",
-      text: "Evidence: incomplete — evidence incomplete: Evidence gap (provenance_unavailable)\nInvestigation link: unavailable\nSnapshot: unavailable (findings snapshot is unavailable)",
+      text: "Evidence: incomplete — Evidence gap (provenance_unavailable)\nInvestigation link: unavailable\nSnapshot: unavailable (findings snapshot is unavailable)",
     },
   };
   const kept = journeyIncidentText(unavailable, "http://127.0.0.1:14242");
   assert.equal(kept, unavailable.incidentSummary.text);
   assert.ok(kept.includes("Investigation link: unavailable"));
   assert.ok(kept.includes("Snapshot: unavailable"));
+});
+
+test("base relationship labels distinguish verified parent from comparison base", () => {
+  const parent = journeyBaseRelationship({
+    baseRelationship: { kind: "parent", label: "Parent revision", source: "parent", repo: "data", ref: "1111111111111111", commit: "1111111111111111" },
+  });
+  assert.deepEqual(parent, {
+    kind: "parent", label: "Parent revision", source: "parent",
+    repo: "data", ref: "1111111111111111", commit: "1111111111111111",
+  });
+  const newer = journeyBaseRelationship({
+    baseRelationship: { kind: "comparison_base", label: "Comparison base", source: "explicit", repo: "data", ref: "2222222222222222", commit: "2222222222222222" },
+  });
+  assert.equal(newer.label, "Comparison base");
+  assert.equal(newer.kind, "comparison_base");
+  assert.equal(journeyBaseRelationship({}), null);
+  // The summary data-changed display uses the server-owned relationship label.
+  const src = read("../views/InvestigationSummary.js");
+  assert.match(src, /changed\.baseLabel \|\| "comparison base"/, "summary must render explicit parent/comparison base label");
+  const inv = read("../views/Investigation.js");
+  assert.match(inv, /baseRelationship \? baseRelationship\.label/, "investigation subject must render relationship label");
 });
 
 test("journey status vocabulary maps to Eva states and counts sort deterministically", () => {
@@ -517,12 +579,12 @@ test("journey focus separates requested metadata from validated resolved focus",
     focus: { stage: "job", jobId: "job-1", pipeline: "producer" },
   });
   assert.deepEqual(resolvedFromJob.requested, { jobId: "job-1", pipeline: "" });
-  assert.deepEqual(resolvedFromJob.resolved, { stage: "job", jobId: "job-1", pipeline: "producer" });
+  assert.deepEqual(resolvedFromJob.resolved, { stage: "job", jobId: "job-1", pipeline: "producer", available: true, historical: false, unavailableReason: "" });
   const standalone = journeyFocus({
     requested: { pipeline: "producer" },
     focus: { stage: "pipeline", pipeline: "producer" },
   });
   assert.deepEqual(standalone.requested, { jobId: "", pipeline: "producer" });
-  assert.deepEqual(standalone.resolved, { stage: "pipeline", jobId: "", pipeline: "producer" });
+  assert.deepEqual(standalone.resolved, { stage: "pipeline", jobId: "", pipeline: "producer", available: true, historical: false, unavailableReason: "" });
   assert.equal(journeyFocus(null), null);
 });

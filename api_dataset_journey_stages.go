@@ -265,7 +265,13 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 	s.provTruncated = provTruncated
 
 	// Focus job validation (producer or output-commit job for this revision).
-	focus := client.DatasetJourneyFocus{Stage: "dataset"}
+	// A job record that no longer exists is still accepted as a historical
+	// producer focus when durable producer disposition/provenance/managed-output
+	// evidence proves the relationship to the resolved subject commit; the
+	// explicit unavailable-focus status below reports the missing record
+	// without fabricating execution details. Unrelated or unprovable jobs stay
+	// rejected with a revision-only recovery link.
+	focus := client.DatasetJourneyFocus{Stage: "dataset", Available: true}
 	if s.focusJob != "" {
 		focusJob := s.focusJob
 		var rec *jobRec
@@ -288,23 +294,49 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 		if rec != nil {
 			related = rec.OutputCommit == resolved.Ref.Commit
 			for _, pr := range producers {
-				if pr.job.JobID == rec.ID {
+				if pr.job != nil && pr.job.JobID == rec.ID {
 					related = true
 					break
 				}
 			}
 		}
+		var historicalProducer *client.PromotionProducerJob
+		if !related && rec == nil {
+			if pj, ok := s.verifiedDeletedProducer(focusJob); ok {
+				related = true
+				historicalProducer = &pj
+			}
+		}
 		if !related {
-			return nil, &apiStatusError{status: http.StatusBadRequest, code: "job_not_related",
-				msg: fmt.Sprintf("job_not_related: job %q is not a producer or output-commit job for %s@%s", s.focusJob, resolved.Ref.Repo, resolved.Ref.Commit)}
+			msg := fmt.Sprintf("job_not_related: job %q is not a producer or output-commit job for %s@%s",
+				s.focusJob, resolved.Ref.Repo, resolved.Ref.Commit)
+			if rec == nil {
+				msg = fmt.Sprintf("job_not_related: job %q has no verified producer relationship (durable producer disposition, provenance, or managed-output evidence) for %s@%s",
+					s.focusJob, resolved.Ref.Repo, resolved.Ref.Commit)
+			}
+			return nil, journeyFocusRejection(resolved, "job_not_related", msg)
 		}
 		focus.Stage = "job"
-		focus.JobID = rec.ID
-		focus.Pipeline = rec.Pipeline
-		if s.focusPipeline != "" && s.focusPipeline != rec.Pipeline {
-			return nil, &apiStatusError{status: http.StatusBadRequest, code: "focus_mismatch",
-				msg: fmt.Sprintf("focus_mismatch: requested pipeline %q does not match producing job %q pipeline %q for %s@%s; omit --pipeline or use the producing pipeline",
-					s.focusPipeline, rec.ID, rec.Pipeline, resolved.Ref.Repo, resolved.Ref.Commit)}
+		if rec != nil {
+			focus.JobID = rec.ID
+			focus.Pipeline = rec.Pipeline
+			focus.Available = true
+			if s.focusPipeline != "" && s.focusPipeline != rec.Pipeline {
+				msg := fmt.Sprintf("focus_mismatch: requested pipeline %q does not match producing job %q pipeline %q for %s@%s; omit --pipeline or use the producing pipeline",
+					s.focusPipeline, rec.ID, rec.Pipeline, resolved.Ref.Repo, resolved.Ref.Commit)
+				return nil, journeyFocusRejection(resolved, "focus_mismatch", msg)
+			}
+		} else {
+			focus.JobID = historicalProducer.JobID
+			focus.Pipeline = historicalProducer.Pipeline
+			focus.Available = false
+			focus.Historical = true
+			focus.UnavailableReason = fmt.Sprintf("producing job record %q is unavailable; relationship verified from durable producer disposition/provenance evidence", historicalProducer.JobID)
+			if s.focusPipeline != "" && s.focusPipeline != historicalProducer.Pipeline {
+				msg := fmt.Sprintf("focus_mismatch: requested pipeline %q does not match historical producing job %q pipeline %q for %s@%s; omit --pipeline or use the producing pipeline",
+					s.focusPipeline, historicalProducer.JobID, historicalProducer.Pipeline, resolved.Ref.Repo, resolved.Ref.Commit)
+				return nil, journeyFocusRejection(resolved, "focus_mismatch", msg)
+			}
 		}
 	}
 	if s.focusPipeline != "" && focus.JobID == "" {
@@ -319,12 +351,13 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 			if len(names) > 0 {
 				known = strings.Join(names, ", ")
 			}
-			return nil, &apiStatusError{status: http.StatusBadRequest, code: "pipeline_not_related",
-				msg: fmt.Sprintf("pipeline_not_related: pipeline %q is not a producer pipeline for %s@%s (relevant pipelines: %s)",
-					s.focusPipeline, resolved.Ref.Repo, resolved.Ref.Commit, known)}
+			msg := fmt.Sprintf("pipeline_not_related: pipeline %q is not a producer pipeline for %s@%s (relevant pipelines: %s)",
+				s.focusPipeline, resolved.Ref.Repo, resolved.Ref.Commit, known)
+			return nil, journeyFocusRejection(resolved, "pipeline_not_related", msg)
 		}
 		focus.Stage = "pipeline"
 		focus.Pipeline = s.focusPipeline
+		focus.Available = true
 	}
 	s.focus = focus
 
@@ -343,6 +376,50 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
 	}
 	return s, nil
+}
+
+// verifiedDeletedProducer resolves durable producer evidence for a focus job
+// whose live job record no longer exists. The relationship is proven only when
+// the producer entry belongs to this resolved output commit and is backed by
+// durable producer disposition evidence or a managed-output commit link; an
+// unreadable/missing disposition without either is rejected.
+func (s *journeyState) verifiedDeletedProducer(focusJob string) (client.PromotionProducerJob, bool) {
+	if s == nil || s.provErr != nil || s.prov.ProducerJobs == nil || focusJob == "" {
+		return client.PromotionProducerJob{}, false
+	}
+	for _, pj := range s.prov.ProducerJobs {
+		if pj.JobID != focusJob || pj.OutputCommit != s.resolved.Ref.Commit {
+			continue
+		}
+		if s.resolved.Rec != nil && s.resolved.Rec.ManagedJobID == pj.JobID {
+			return pj, true
+		}
+		if pj.DispositionID != "" && pj.DispositionHash != "" &&
+			pj.DispositionSource != "" && pj.DispositionSource != "missing" &&
+			pj.DispositionOwnership != "manual" {
+			return pj, true
+		}
+	}
+	return client.PromotionProducerJob{}, false
+}
+
+// journeyRevisionOnlyRoute is the focus-free recovery route for the resolved
+// subject commit.
+func journeyRevisionOnlyRoute(resolved datasetResolvedRevision) string {
+	return "#/investigate/" + url.PathEscape(resolved.Ref.Repo) + "/" + url.PathEscape(resolved.Ref.Commit)
+}
+
+// journeyFocusRejection returns an actionable focus validation error carrying
+// the revision-only recovery link in both the message and the stable
+// recoveryLink error field.
+func journeyFocusRejection(resolved datasetResolvedRevision, code, msg string) error {
+	link := journeyRevisionOnlyRoute(resolved)
+	return &apiStatusError{
+		status:       http.StatusBadRequest,
+		code:         code,
+		msg:          msg + "; reopen the revision without focus at " + link,
+		recoveryLink: link,
+	}
 }
 
 // datasetStage builds stage 1: dataset overview files and view gaps.
@@ -479,21 +556,32 @@ func (s *journeyState) jobStage() client.DatasetJourneyStage {
 		jobID := pj.JobID
 		if jobID != "" {
 			if pr.rec == nil {
-				jobGaps = append(jobGaps, client.DatasetGap{Code: "producer_job_unreadable", Subject: jobID, Message: fmt.Sprintf("producer job %s evidence could not be read", jobID)})
+				if pj.DispositionID != "" || (pj.DispositionSource != "" && pj.DispositionSource != "missing") {
+					jobGaps = append(jobGaps, client.DatasetGap{Code: "producer_job_unreadable", Subject: jobID, Message: fmt.Sprintf("producer job record %s is unavailable; durable producer disposition evidence remains", jobID)})
+				} else {
+					jobGaps = append(jobGaps, client.DatasetGap{Code: "producer_job_unreadable", Subject: jobID, Message: fmt.Sprintf("producer job %s evidence could not be read", jobID)})
+				}
 			}
-			st.Evidence = append(st.Evidence,
-				journeyEvidence("job", jobID, "/api/v1/jobs/"+url.PathEscape(jobID)),
-				journeyEvidence("explain-job", jobID, "/api/v1/explain/job/"+url.PathEscape(jobID)),
-			)
-			if pr.rec != nil && pr.rec.Manifest != nil {
-				st.Evidence = append(st.Evidence, journeyEvidence("manifest", pr.rec.Manifest.ID, "/api/v1/jobs/"+url.PathEscape(jobID)+"/manifest"))
+			if pr.rec != nil {
+				st.Evidence = append(st.Evidence,
+					journeyEvidence("job", jobID, "/api/v1/jobs/"+url.PathEscape(jobID)),
+					journeyEvidence("explain-job", jobID, "/api/v1/explain/job/"+url.PathEscape(jobID)),
+				)
+				if pr.rec.Manifest != nil {
+					st.Evidence = append(st.Evidence, journeyEvidence("manifest", pr.rec.Manifest.ID, "/api/v1/jobs/"+url.PathEscape(jobID)+"/manifest"))
+				}
+			} else if pj.DispositionID != "" || (pj.DispositionSource != "" && pj.DispositionSource != "missing") {
+				st.Evidence = append(st.Evidence, journeyEvidence("producer-disposition", firstNonEmptyString(pj.DispositionID, jobID),
+					"/api/v1/explain/commit/"+url.PathEscape(resolved.Ref.Commit)))
 			}
 			if pj.Pipeline != "" {
-				st.Links = append(st.Links,
-					journeyLink("job", "Producing job "+jobID, journeyJobHash(pj.Pipeline, jobID, nil)),
-					journeyLink("pipeline", "Pipeline "+pj.Pipeline, journeyPipelineHash(pj.Pipeline)),
-					journeyLink("manifest", "Job manifest", journeyJobHash(pj.Pipeline, jobID, nil)),
-				)
+				st.Links = append(st.Links, journeyLink("pipeline", "Pipeline "+pj.Pipeline, journeyPipelineHash(pj.Pipeline)))
+				if pr.rec != nil {
+					st.Links = append(st.Links,
+						journeyLink("job", "Producing job "+jobID, journeyJobHash(pj.Pipeline, jobID, nil)),
+						journeyLink("manifest", "Job manifest", journeyJobHash(pj.Pipeline, jobID, nil)),
+					)
+				}
 			}
 		}
 		switch state {

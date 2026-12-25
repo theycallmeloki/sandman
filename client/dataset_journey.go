@@ -141,14 +141,46 @@ type DatasetJourneyObserved struct {
 	DestinationHead *DatasetJourneyHeadObservation `json:"destinationHead,omitempty"`
 }
 
+// Base relationship vocabulary. Parent is a verified immediate-parent
+// relationship; ComparisonBase is any non-parent base (newer, older, or other
+// branch); None means no base resolved. Labels are the only human-facing
+// wording and never imply chronology from argument order.
+const (
+	DatasetJourneyBaseRelationshipParent         = "parent"
+	DatasetJourneyBaseRelationshipComparisonBase = "comparison_base"
+	DatasetJourneyBaseRelationshipNone           = "none"
+
+	DatasetJourneyBaseRelationshipLabelParent         = "Parent revision"
+	DatasetJourneyBaseRelationshipLabelComparisonBase = "Comparison base"
+)
+
+// DatasetJourneyBaseRelationship is the explicit revision relationship model
+// used across the summary, incident summary, CLI, and dashboard: a verified
+// immediate parent is labelled Parent revision; any other explicit or
+// resolved base is labelled Comparison base.
+type DatasetJourneyBaseRelationship struct {
+	Kind   string `json:"kind"`
+	Label  string `json:"label"`
+	Source string `json:"source"`
+	Repo   string `json:"repo,omitempty"`
+	Ref    string `json:"ref,omitempty"`
+	Commit string `json:"commit,omitempty"`
+}
+
 // DatasetJourneyFocus names the resolved focus selection: the selected stage
 // and the resolved related job/pipeline. Requested job/pipeline metadata is
 // preserved separately in DatasetJourneyRequest so inconsistent caller focus
-// can never enter shared links.
+// can never enter shared links. Available is false when the selected producer
+// job record is unavailable; Historical marks a relationship proven from
+// durable producer disposition/provenance evidence rather than a live job
+// record, and UnavailableReason explains the explicit limitation.
 type DatasetJourneyFocus struct {
-	Stage    string `json:"stage"`
-	JobID    string `json:"jobId,omitempty"`
-	Pipeline string `json:"pipeline,omitempty"`
+	Stage             string `json:"stage"`
+	JobID             string `json:"jobId,omitempty"`
+	Pipeline          string `json:"pipeline,omitempty"`
+	Available         bool   `json:"available"`
+	Historical        bool   `json:"historical,omitempty"`
+	UnavailableReason string `json:"unavailableReason,omitempty"`
 }
 
 // DatasetJourneyReason is one structured stage reason.
@@ -207,12 +239,14 @@ type DatasetJourneySummaryWhy struct {
 // change counts and resolved base commit. Available is false when no base was
 // resolved or comparison evidence is incomplete; Message explains why.
 type DatasetJourneySummaryDataChanged struct {
-	Available    bool   `json:"available"`
-	BaseCommit   string `json:"baseCommit,omitempty"`
-	ChangedFiles int64  `json:"changedFiles"`
-	Files        int64  `json:"files"`
-	Bytes        int64  `json:"bytes"`
-	Message      string `json:"message"`
+	Available        bool   `json:"available"`
+	BaseCommit       string `json:"baseCommit,omitempty"`
+	BaseRelationship string `json:"baseRelationship,omitempty"`
+	BaseLabel        string `json:"baseLabel,omitempty"`
+	ChangedFiles     int64  `json:"changedFiles"`
+	Files            int64  `json:"files"`
+	Bytes            int64  `json:"bytes"`
+	Message          string `json:"message"`
 }
 
 // DatasetJourneySummaryTrust summarizes completeness and quality evidence
@@ -333,19 +367,37 @@ type DatasetJourneySummary struct {
 // investigation summary plus its structured fields, derived only from the
 // authoritative summary, pinned reproducible identity, and evidence
 // classification. No external service or persistent entity is involved.
+// CauseKind classifies the incident cause: a demonstrated execution or quality
+// failure, a blocked promotion explanation, an unknown execution (missing
+// history), or none (manual/successful execution with no blocking cause).
+// Evidence limitations are kept separate from the cause.
+const (
+	DatasetJourneyCauseExecutionFailed  = "execution_failed"
+	DatasetJourneyCauseQualityFailed    = "quality_failed"
+	DatasetJourneyCausePromotionBlocked = "promotion_blocked"
+	DatasetJourneyCauseBlocked          = "blocked"
+	DatasetJourneyCauseUnknown          = "unknown"
+	DatasetJourneyCauseNone             = "none"
+)
+
 type DatasetJourneyIncidentSummary struct {
-	Dataset           string `json:"dataset"`
-	Execution         string `json:"execution"`
-	Cause             string `json:"cause"`
-	Output            string `json:"output"`
-	Promotion         string `json:"promotion"`
-	Previous          string `json:"previous"`
-	Evidence          string `json:"evidence"`
-	InvestigationLink string `json:"investigationLink"`
-	SnapshotAvailable bool   `json:"snapshotAvailable"`
-	SnapshotStatus    string `json:"snapshotStatus"`
-	FindingsSnapshot  string `json:"findingsSnapshot,omitempty"`
-	Text              string `json:"text"`
+	Dataset              string   `json:"dataset"`
+	Execution            string   `json:"execution"`
+	CauseKind            string   `json:"causeKind"`
+	Cause                string   `json:"cause"`
+	Limitations          []string `json:"limitations"`
+	Output               string   `json:"output"`
+	Promotion            string   `json:"promotion"`
+	BaseRelationship     string   `json:"baseRelationship"`
+	BaseLabel            string   `json:"baseLabel"`
+	Base                 string   `json:"base"`
+	Evidence             string   `json:"evidence"`
+	InvestigationLink    string   `json:"investigationLink"`
+	InvestigationCommand string   `json:"investigationCommand,omitempty"`
+	SnapshotAvailable    bool     `json:"snapshotAvailable"`
+	SnapshotStatus       string   `json:"snapshotStatus"`
+	FindingsSnapshot     string   `json:"findingsSnapshot,omitempty"`
+	Text                 string   `json:"text"`
 }
 
 // DatasetJourneyReproducible identifies the pinned reproduction of an
@@ -373,21 +425,22 @@ type DatasetJourneyReproducible struct {
 
 // DatasetJourney is the top-level deterministic investigation document.
 type DatasetJourney struct {
-	SchemaVersion   int                            `json:"schemaVersion"`
-	Requested       *DatasetJourneyRequest         `json:"requested,omitempty"`
-	Subject         DatasetRevisionRef             `json:"subject"`
-	Base            *DatasetRevisionRef            `json:"base"`
-	Destination     *DatasetJourneyDestination     `json:"destination"`
-	Observed        *DatasetJourneyObserved        `json:"observed,omitempty"`
-	Navigation      *DatasetJourneyNavigation      `json:"navigation,omitempty"`
-	Focus           DatasetJourneyFocus            `json:"focus"`
-	Summary         *DatasetJourneySummary         `json:"summary,omitempty"`
-	Reproducible    *DatasetJourneyReproducible    `json:"reproducible,omitempty"`
-	IncidentSummary *DatasetJourneyIncidentSummary `json:"incidentSummary,omitempty"`
-	Stages          []DatasetJourneyStage          `json:"stages"`
-	Gaps            []DatasetGap                   `json:"gaps"`
-	Truncated       bool                           `json:"truncated"`
-	Complete        bool                           `json:"complete"`
+	SchemaVersion    int                             `json:"schemaVersion"`
+	Requested        *DatasetJourneyRequest          `json:"requested,omitempty"`
+	Subject          DatasetRevisionRef              `json:"subject"`
+	Base             *DatasetRevisionRef             `json:"base"`
+	BaseRelationship *DatasetJourneyBaseRelationship `json:"baseRelationship,omitempty"`
+	Destination      *DatasetJourneyDestination      `json:"destination"`
+	Observed         *DatasetJourneyObserved         `json:"observed,omitempty"`
+	Navigation       *DatasetJourneyNavigation       `json:"navigation,omitempty"`
+	Focus            DatasetJourneyFocus             `json:"focus"`
+	Summary          *DatasetJourneySummary          `json:"summary,omitempty"`
+	Reproducible     *DatasetJourneyReproducible     `json:"reproducible,omitempty"`
+	IncidentSummary  *DatasetJourneyIncidentSummary  `json:"incidentSummary,omitempty"`
+	Stages           []DatasetJourneyStage           `json:"stages"`
+	Gaps             []DatasetGap                    `json:"gaps"`
+	Truncated        bool                            `json:"truncated"`
+	Complete         bool                            `json:"complete"`
 }
 
 // DatasetJourney requests GET /api/v1/datasets/journey.

@@ -13,9 +13,12 @@ control-plane state:
   under the destination policy (eligible/blocked/unknown), and evidence
   completeness (complete/incomplete with missing quality policy, cost
   estimate, gaps, or truncation named) separate; `--incident` prints the
-  copyable incident investigation summary text (dataset, execution, cause,
-  output, promotion, previous, evidence, pinned investigation link, snapshot
-  availability) and human output includes it after the reproducible block.
+  copyable incident investigation summary text (dataset, execution, cause and
+  cause kind, explicit evidence limitations, output, promotion,
+  parent/comparison-base relationship, evidence, pinned investigation link or
+  command fallback, snapshot availability) and human output includes it after
+  the reproducible block. Manual/successful executions report no execution
+  failure identified; missing optional evidence is a limitation, not a cause.
   `--base`,
   `--destination`, `--job`, and `--pipeline` select comparison/focus context;
   bounds follow the journey API (`--jobs-limit`, `--evaluations-limit`,
@@ -24,10 +27,17 @@ control-plane state:
   bounded evidence is reported in `gaps`/`truncated` and never converted to
   `ok`. A focused job's pipeline is derived from the actual producing job;
   contradictory job/pipeline focus fails with `focus_mismatch` and a
-  standalone unrelated pipeline fails with `pipeline_not_related`. Deleting
-  or moving the promotion destination does not hide historical findings: the
-  journey stays available with explicit promotion/recovery unavailability or
-  movement gaps, while promotion mutations remain strict.
+  standalone unrelated pipeline fails with `pipeline_not_related` with a
+  revision-only recovery link. A deleted producing job stays a historical
+  focus when durable producer disposition/provenance evidence proves the
+  relationship (explicit unavailable-focus status, honest snapshot mismatch
+  and evidence gap); unprovable or unrelated focus is rejected with a
+  revision-only recovery link, and a deleted source revision stays 404.
+  Deleting or moving the promotion destination does not hide historical
+  findings: the journey stays available with explicit promotion/recovery
+  unavailability or movement gaps, while promotion mutations remain strict.
+  Explicit non-parent comparison bases are labelled `Comparison base`; only a
+  verified immediate parent is labelled `Parent revision`.
 
 Stage facts are **observed** when they come from the pinned commit, job,
 manifest, quality report, or contract evaluation. Statuses and summaries
