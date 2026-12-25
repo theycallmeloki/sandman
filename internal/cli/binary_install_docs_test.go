@@ -5,64 +5,19 @@ package cli
 // server under ordinary reader shell semantics (no injected set -e). The
 // published commands must download into a fresh temporary directory, abort
 // immediately on either failed download, verify the newly downloaded pair, and
-// leave any existing destination untouched on failure. The legacy two-URL curl
-// invocation remains pinned as a regression: curl writes only the first URL to
-// disk and prints the checksum to stdout, so checksum verification fails before
-// installation.
+// leave any existing destination untouched on failure.
 
 import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func TestLegacyTwoURLCurlInstallFailsChecksum(t *testing.T) {
-	requireBinaryInstallTools(t)
-	asset := hostReleaseAsset(t)
-	const version = "9.9.9"
-	fixture := startReleaseFixture(t, version)
-	fixture.setRelease(asset, []byte("legacy fixture binary\n"))
-
-	script := fmt.Sprintf("set -e\nVERSION=%s\nasset=%s\nbase=%q\n"+
-		"curl -fsSLO \"$base/$asset\" \"$base/$asset.sha256\"\n"+
-		"sha256sum -c \"$asset.sha256\" || shasum -a 256 -c \"$asset.sha256\"\n"+
-		"mkdir -p \"$HOME/.local/bin\" && install -m 0755 \"$asset\" \"$HOME/.local/bin/sandman\"\n",
-		version, asset, fixture.baseURL)
-	root := t.TempDir()
-	home := filepath.Join(t.TempDir(), "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	env := installTestEnv(home, t.TempDir(), filepath.Join(t.TempDir(), "host-state"), "")
-
-	stdout, stderr, err := runBashScript(t, root, script, env)
-	if err == nil {
-		t.Fatalf("legacy two-URL curl install unexpectedly succeeded\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
-	}
-	if _, statErr := os.Stat(filepath.Join(root, asset)); statErr != nil {
-		t.Fatalf("legacy curl did not save the first asset: %v", statErr)
-	}
-	if _, statErr := os.Stat(filepath.Join(root, asset+".sha256")); !os.IsNotExist(statErr) {
-		t.Fatalf("legacy curl unexpectedly saved checksum file (stat error: %v)", statErr)
-	}
-	if !strings.Contains(stdout, asset) {
-		t.Fatalf("legacy curl did not print checksum body to stdout:\n%s", stdout)
-	}
-	if fixture.requestCount(asset) != 1 || fixture.requestCount(asset+".sha256") != 1 {
-		t.Fatalf("legacy curl did not request both documented URLs: asset=%d checksum=%d",
-			fixture.requestCount(asset), fixture.requestCount(asset+".sha256"))
-	}
-	if _, statErr := os.Stat(filepath.Join(home, ".local", "bin", "sandman")); !os.IsNotExist(statErr) {
-		t.Fatalf("legacy install created a destination binary after failed checksum verification (stat error: %v)", statErr)
-	}
-}
 
 func TestInstallationGuideBinaryInstallCleanEnv(t *testing.T) {
 	requireBinaryInstallTools(t)

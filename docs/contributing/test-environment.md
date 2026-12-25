@@ -63,6 +63,12 @@ both the zero-selection failure and normal pass-through paths via
 `make test-test-selection-guard`. Selectors that intentionally run a whole
 package without `-run`/`-bench` pass through unchanged.
 
+`scripts/test-inventory/selectors.json` owns the primary executable membership
+for named behavioral groups; `scripts/test-inventory/guarantees.json` names only
+the small required release-critical subset of each owning selector, and
+`scripts/test-inventory/baseline.json` is generated from the selectors with
+`scripts/check-test-inventory --update` and verified by `--check`.
+
 Intentional zero-match cases are limited to two optional exceptions:
 
 - **Benchmark-only invocations:** `-run '^$'` is allowed only when paired with
