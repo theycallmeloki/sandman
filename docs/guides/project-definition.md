@@ -410,14 +410,45 @@ Status reports:
   `GET /api/v1/deployments/{key}`, or `sandman apply --idempotency-key`); the
   deployed pipeline versions in `pipelines` remain the live authoritative
   state.
+- `operational`: the concise, additive project operational view separating
+  configuration deployment from data outcomes (described below).
 
 The `--json` report is stable, carries `schemaVersion: 1`, and always
 carries arrays for `repos`,
-`pipelines`, `drift.newRepos`, `drift.changedPipelines`,
-`drift.missingSecrets`, `jobs.queuedJobs`, `jobs.recentFailures`,
-`transactions.open`, and `transactions.interrupted`. Human output is
-rendered from the same report object, naming the same status, versions,
-drift, health, failure hints, and transaction state.
+`pipelines`, `operational.pipelines`, `operational.pipelines[].definitionSync.changedFields`,
+`operational.pipelines[].eligibleWorkers`, `operational.pipelines[].availableWorkers`,
+`operational.pipelines[].inputs.items`, `drift.newRepos`,
+`drift.changedPipelines`, `drift.missingSecrets`, `jobs.queuedJobs`,
+`jobs.recentFailures`, `transactions.open`, and `transactions.interrupted`.
+Human output is rendered from the same report object, naming the same
+status, operational configuration/data summary, versions, drift, health,
+failure hints, and transaction state.
+
+### Operational status (`operational`)
+
+`operational` is composed from the same evidence the status report already
+reads; it does not add a second assessment or drift model. Configuration
+deployment and data success are deliberately separate:
+
+| Field | Meaning |
+| --- | --- |
+| `configuration.state` | `in-sync`, `drifted`, or `not-deployed` from the existing plan/drift evidence. `definitionInSync` is true only for `in-sync`. `deployedPipelines`/`totalPipelines` are counts. |
+| `data.state` | Data/run outcome over deployed pipelines: `no-pipelines`, `not-deployed`, `failing`, `success`, `partial`, `no-data`, or `unknown` (precedence in that order after applicability). An in-sync definition with no successful run reports `no-data`, never `success`. |
+| `data.pipelinesWithOutput` / `pipelinesFailing` | Counts backing `data.state`; observed output commits and failing newest runs/health. |
+| `pipelines[].definitionSync` | Per-pipeline `{state, deployed, change, changedFields}` projected from the existing plan decision (`create`, `update`, `noop`). |
+| `pipelines[].workersKnown`, `eligibleWorkers`, `availableWorkers` | Bounded explain-pipeline worker evaluation. `workersKnown: false` means worker evidence was not evaluated or unavailable; empty arrays with `workersKnown: true` mean evaluated and none eligible/available. |
+| `pipelines[].inputs` | `{known, ready, total, readyCount, items[]}` from explain-pipeline inputs (`name`, `key`, `repo`, `branch`, `status`, `ready`). `known: false` means input evidence was unavailable. |
+| `pipelines[].lastRunKnown`, `lastRun` | Newest terminal job from one bounded query: `{jobId, state, outcome, reason, started, finished}`. `lastRunKnown: true` with absent `lastRun` means no terminal run exists; `lastRunKnown: false` means the query was unavailable. |
+| `pipelines[].output` | `{known, available, commit, lastSuccessAt}` from the newest successful job. Availability means a successful job recorded an output commit; it is not a data-quality verdict. |
+| `pipelines[].quality` | The same latest live quality-gate outcome shown on the pipeline health view (absent when the pipeline declares no quality gate). |
+| `pipelines[].promotion` | Projection of the existing explain-job head assessment for the newest successful output: `{known, eligible, classification, assessmentId, assessmentHash, reasons, note}`. It does not re-evaluate promotion rules and is not a destination-specific promotion plan; use `sandman promote plan` for that. |
+
+Unknown/unavailable semantics are explicit: when a bounded explain or job
+query is unavailable, the corresponding `known`/`*Known` flag is false, the
+human view prints `unknown`, and no pass/eligible value is fabricated. The
+operational view adds at most two bounded job queries and one explain-job
+request per deployed pipeline to the existing status reads; it never mutates
+control-plane state.
 
 ## Local-to-remote project portability
 

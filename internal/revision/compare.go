@@ -13,6 +13,109 @@ type DiffSource interface {
 	Diff(fromRepo, fromRef, toRepo, toRef string) (client.DatasetDiff, error)
 }
 
+// RecordDiffSource supplies the optional additive bounded keyed CSV record
+// comparison for one explicit path/key across the resolved base and head
+// commits. It is consulted only when CompareParams.RecordDiff is set.
+type RecordDiffSource interface {
+	RecordDiff(baseRepo, baseCommit, headRepo, headCommit string, req RecordDiffRequest) (client.RecordDiff, error)
+}
+
+// ApplyRecordDiff attaches the additive record comparison to the Q1 answer.
+// Incomplete record evidence adds an explicit answer gap so the top-level
+// comparison complete flag is truthful; the file-level whatChanged status is
+// unchanged by record content.
+func ApplyRecordDiff(out client.RevisionComparisonWhatChanged, base, head *Side, req RecordDiffRequest, source RecordDiffSource) client.RevisionComparisonWhatChanged {
+	norm, err := NormalizeRecordDiffRequest(req)
+	if err != nil {
+		rd := client.RecordDiff{
+			SchemaVersion:  client.RecordDiffSchemaVersion,
+			Path:           req.Path,
+			KeyColumn:      req.Key,
+			Added:          []client.RecordDiffEntry{},
+			Removed:        []client.RecordDiffEntry{},
+			Modified:       []client.RecordDiffChange{},
+			LargestChanges: []client.RecordDiffChange{},
+			Reasons: []client.RecordDiffReason{{
+				Code: "invalid_request", Message: err.Error(), Count: 1,
+			}},
+		}
+		out.RecordDiff = &rd
+		return appendRecordDiffGap(out)
+	}
+	req = norm
+	if base == nil {
+		rd := client.RecordDiff{
+			SchemaVersion:  client.RecordDiffSchemaVersion,
+			Path:           req.Path,
+			KeyColumn:      req.Key,
+			HeadFound:      false,
+			Added:          []client.RecordDiffEntry{},
+			Removed:        []client.RecordDiffEntry{},
+			Modified:       []client.RecordDiffChange{},
+			LargestChanges: []client.RecordDiffChange{},
+			Reasons: []client.RecordDiffReason{{
+				Code: "no_base", Message: "no base revision was resolved for record comparison", Count: 1,
+			}},
+		}
+		out.RecordDiff = &rd
+		return appendRecordDiffGap(out)
+	}
+	if source == nil {
+		rd := client.RecordDiff{
+			SchemaVersion:  client.RecordDiffSchemaVersion,
+			Path:           req.Path,
+			KeyColumn:      req.Key,
+			BaseFound:      true,
+			HeadFound:      true,
+			Added:          []client.RecordDiffEntry{},
+			Removed:        []client.RecordDiffEntry{},
+			Modified:       []client.RecordDiffChange{},
+			LargestChanges: []client.RecordDiffChange{},
+			Reasons: []client.RecordDiffReason{{
+				Code: "unavailable", Message: "record comparison source is unavailable", Count: 1,
+			}},
+		}
+		out.RecordDiff = &rd
+		return appendRecordDiffGap(out)
+	}
+	rd, err := source.RecordDiff(base.Resolved.Ref.Repo, base.Resolved.Ref.Commit, head.Resolved.Ref.Repo, head.Resolved.Ref.Commit, req)
+	if err != nil {
+		rd = client.RecordDiff{
+			SchemaVersion:  client.RecordDiffSchemaVersion,
+			Path:           req.Path,
+			KeyColumn:      req.Key,
+			BaseFound:      true,
+			HeadFound:      true,
+			Added:          []client.RecordDiffEntry{},
+			Removed:        []client.RecordDiffEntry{},
+			Modified:       []client.RecordDiffChange{},
+			LargestChanges: []client.RecordDiffChange{},
+			Reasons: []client.RecordDiffReason{{
+				Code: "unavailable", Message: fmt.Sprintf("record comparison is unavailable: %v", err), Count: 1,
+			}},
+		}
+	}
+	out.RecordDiff = &rd
+	if !rd.Complete {
+		return appendRecordDiffGap(out)
+	}
+	return out
+}
+
+func appendRecordDiffGap(out client.RevisionComparisonWhatChanged) client.RevisionComparisonWhatChanged {
+	code := "record_diff_incomplete"
+	if out.RecordDiff != nil && len(out.RecordDiff.Reasons) > 0 {
+		code = out.RecordDiff.Reasons[0].Code
+	}
+	out.Gaps = append(out.Gaps, client.DatasetGap{
+		Code:    "record_diff_incomplete",
+		Subject: out.RecordDiff.Path,
+		Message: fmt.Sprintf("record comparison is incomplete (%s); changes cover only successfully read records", code),
+	})
+	out.Complete = false
+	return out
+}
+
 // BuildWhatChanged derives the Q1 what-changed answer from the bounded diff
 // summary and pins the diff/changed-files evidence targets.
 func BuildWhatChanged(head, base *Side, source DiffSource) client.RevisionComparisonWhatChanged {
@@ -142,6 +245,9 @@ type CompareParams struct {
 	MaxBytes                int
 	QualityEvaluationsLimit int
 	Assumptions             client.CostAssumptions
+	// RecordDiff optionally requests the additive bounded keyed CSV record
+	// comparison. Nil leaves the comparison document unchanged.
+	RecordDiff *RecordDiffRequest
 	// ResolvedDestination, when non-nil, supplies the destination resolution
 	// already performed by the caller and suppresses the Destination port.
 	ResolvedDestination *DestinationResolution
@@ -158,6 +264,7 @@ type ComparePorts struct {
 	Cost        CostPort
 	Impact      ImpactSource
 	Destination DestinationPlanner
+	RecordDiff  RecordDiffSource
 }
 
 // Compare resolves one base/head revision pair, loads both sides through the
@@ -190,8 +297,12 @@ func CompareResolved(p CompareParams, pair ResolvedPair, ports ComparePorts) (cl
 			return client.RevisionComparison{}, err
 		}
 	}
+	whatChanged := BuildWhatChanged(head, base, ports.Diff)
+	if p.RecordDiff != nil {
+		whatChanged = ApplyRecordDiff(whatChanged, base, head, *p.RecordDiff, ports.RecordDiff)
+	}
 	answers := client.RevisionComparisonAnswers{
-		WhatChanged: BuildWhatChanged(head, base, ports.Diff),
+		WhatChanged: whatChanged,
 		Inputs:      BuildInputs(head, base, p.JobsLimit, ports.Commits),
 		Pipeline:    BuildPipeline(head, base, p.JobsLimit),
 		Schema:      BuildSchema(head, base, ports.Profile, p.MaxFiles, p.MaxRows, p.MaxBytes),

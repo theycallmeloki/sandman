@@ -423,3 +423,145 @@ func TestProjectStatusCLIMissingErrors(t *testing.T) {
 		t.Fatalf("missing project name stderr = %q", errOut)
 	}
 }
+
+// TestProjectStatusOperationalDistinctions is the bounded CLI acceptance check
+// for operational status: definition-in-sync configuration is distinct from
+// data success, and failing-run, unavailable-input, and no-worker evidence are
+// rendered and encoded without being reported as ready or eligible.
+func TestProjectStatusOperationalDistinctions(t *testing.T) {
+	srv := newStatusHTTPServer()
+	startStatusServer(t, srv)
+	srv.health = client.HealthReport{SchemaVersion: client.HealthSchemaVersion, Status: client.HealthStatusHealthy}
+	path := writeCLIProject(t, cliProjectYAML("python train.py"))
+	seedStatusDeployed(t, srv, path)
+
+	// 1. Definition in sync, no data run yet: configuration success must not
+	// be reported as data success.
+	outJSON, _, err := runCLIProjectCmd(t, newProjectStatusCmd(), path, "--json")
+	if err != nil {
+		t.Fatalf("status in-sync no-data --json: %v", err)
+	}
+	rep := decodeStatusJSON(t, outJSON)
+	if rep.Status != project.StatusInSync ||
+		!rep.Operational.Configuration.DefinitionInSync ||
+		rep.Operational.Configuration.State != project.StatusInSync ||
+		rep.Operational.Data.State != project.OperationalDataNoData {
+		t.Fatalf("in-sync no-data operational = %+v / %+v", rep.Operational.Configuration, rep.Operational.Data)
+	}
+	if len(rep.Operational.Pipelines) != 1 {
+		t.Fatalf("operational pipelines = %+v", rep.Operational.Pipelines)
+	}
+	op := rep.Operational.Pipelines[0]
+	if op.DefinitionSync.State != project.StatusInSync || !op.DefinitionSync.Deployed ||
+		!op.WorkersKnown || !op.Inputs.Known || !op.Inputs.Ready ||
+		!op.LastRunKnown || op.LastRun != nil || !op.Output.Known || op.Output.Available ||
+		op.Promotion.Known {
+		t.Fatalf("in-sync no-data pipeline operational = %+v", op)
+	}
+	out, _, err := runCLIProjectCmd(t, newProjectStatusCmd(), path)
+	if err != nil {
+		t.Fatalf("status in-sync no-data human: %v", err)
+	}
+	for _, want := range []string{
+		"operational: configuration=in-sync definitionSync=true data=no-data outputs=0 failing=0",
+		"definition: sync=in-sync deployed=true change=noop",
+		"workers: eligible=(none) available=(none)",
+		"inputs: ready=true (0/0)",
+		"last run: none",
+		"output: unavailable",
+		"promotion: unknown",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("in-sync no-data human output missing %q:\n%s", want, out)
+		}
+	}
+
+	// 2. Failing run with unavailable input and no eligible/available worker.
+	quality := &client.JobQuality{State: client.QualityStateQuarantined, Policy: client.QualityPolicyQuarantine, Quarantined: true}
+	pi := srv.pipelines["train"]
+	pi.State = "failure"
+	pi.Reason = "quality gate failed"
+	pi.LastQuality = quality
+	srv.pipelines["train"] = pi
+	srv.explains["train"] = client.ExplainPipeline{
+		Name: "train", State: "failure", Reason: "quality gate failed", Ready: false, Version: 1,
+		Inputs: []client.ExplainPipelineInput{{
+			Name: "raw_files", Key: "raw_files", Repo: "raw-data", Branch: "master",
+			Status: "unfinished", Ready: false,
+		}},
+		EligibleWorkers:  []string{},
+		AvailableWorkers: []string{},
+		WaitingReasons:   []string{"unavailable worker: no execution host bearing placement label \"cpu\""},
+	}
+	srv.jobs = []client.Job{
+		{ID: "j-success", Pipeline: "train", State: "success",
+			Started: "2026-01-01T00:00:01Z", Finished: "2026-01-01T00:00:02Z", OutputCommit: "commit-1"},
+		{ID: "j-fail", Pipeline: "train", State: "failure", Reason: "quality gate failed",
+			Started: "2026-01-01T00:00:03Z", Finished: "2026-01-01T00:00:04Z",
+			Outcome: &client.JobOutcome{Execution: "failed"}},
+	}
+	srv.jobExplains["j-success"] = client.ExplainJob{
+		ID: "j-success", Pipeline: "train", State: "success",
+		Assessment: &client.AssessmentSummary{
+			Available: true, ID: "assessment-1", AssessmentHash: "hash-1",
+			Classification: "production_ready", ProductionEligible: true,
+		},
+	}
+	srv.jobExplains["j-fail"] = client.ExplainJob{
+		ID: "j-fail", Pipeline: "train", State: "failure", Outcome: "failed",
+		Reason: "quality gate failed", Started: "2026-01-01T00:00:03Z", Finished: "2026-01-01T00:00:04Z",
+	}
+	outJSON, _, err = runCLIProjectCmd(t, newProjectStatusCmd(), path, "--json")
+	if err != nil {
+		t.Fatalf("status failing --json: %v", err)
+	}
+	rep = decodeStatusJSON(t, outJSON)
+	op = rep.Operational.Pipelines[0]
+	if rep.Status != project.StatusFailed ||
+		rep.Operational.Configuration.State != project.StatusInSync ||
+		rep.Operational.Data.State != project.OperationalDataFailing ||
+		rep.Operational.Data.PipelinesWithOutput != 1 ||
+		rep.Operational.Data.PipelinesFailing != 1 {
+		t.Fatalf("failing operational = status %q config %+v data %+v", rep.Status, rep.Operational.Configuration, rep.Operational.Data)
+	}
+	if !op.WorkersKnown || op.EligibleWorkers == nil || len(op.EligibleWorkers) != 0 ||
+		op.AvailableWorkers == nil || len(op.AvailableWorkers) != 0 {
+		t.Fatalf("no-worker operational = %+v", op)
+	}
+	if !op.Inputs.Known || op.Inputs.Ready || op.Inputs.Total != 1 || op.Inputs.ReadyCount != 0 ||
+		len(op.Inputs.Items) != 1 || op.Inputs.Items[0].Status != "unfinished" {
+		t.Fatalf("unavailable-input operational = %+v", op.Inputs)
+	}
+	if !op.LastRunKnown || op.LastRun == nil || op.LastRun.JobID != "j-fail" || op.LastRun.State != "failure" {
+		t.Fatalf("failing last run = %+v", op.LastRun)
+	}
+	if !op.Output.Known || !op.Output.Available || op.Output.Commit != "commit-1" {
+		t.Fatalf("failing output = %+v", op.Output)
+	}
+	if op.Quality == nil || op.Quality.State != client.QualityStateQuarantined {
+		t.Fatalf("failing quality = %+v", op.Quality)
+	}
+	if !op.Promotion.Known || !op.Promotion.Eligible || op.Promotion.Classification != "production_ready" ||
+		op.Promotion.AssessmentID != "assessment-1" {
+		t.Fatalf("failing promotion = %+v", op.Promotion)
+	}
+	out, _, err = runCLIProjectCmd(t, newProjectStatusCmd(), path)
+	if err != nil {
+		t.Fatalf("status failing human: %v", err)
+	}
+	for _, want := range []string{
+		"operational: configuration=in-sync definitionSync=true data=failing outputs=1 failing=1",
+		"workers: eligible=(none) available=(none)",
+		"inputs: ready=false (0/1)",
+		"last run: j-fail state=failure outcome=failed reason=quality gate failed finished=2026-01-01T00:00:04Z",
+		"output: available commit=commit-1 lastSuccess=2026-01-01T00:00:02Z",
+		"promotion: eligible=true classification=production_ready",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("failing human output missing %q:\n%s", want, out)
+		}
+	}
+	if srv.nonGET != 0 {
+		t.Fatalf("status issued %d non-GET requests", srv.nonGET)
+	}
+}

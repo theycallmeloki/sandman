@@ -82,6 +82,9 @@ func renderProjectStatus(w io.Writer, r *project.StatusReport) {
 	_, _ = fmt.Fprintf(w, "status: %s\n", r.Status)
 	_, _ = fmt.Fprintf(w, "project: %s\n", title)
 	renderContextLine(w, r.Context)
+	_, _ = fmt.Fprintf(w, "operational: configuration=%s definitionSync=%t data=%s outputs=%d failing=%d\n",
+		r.Operational.Configuration.State, r.Operational.Configuration.DefinitionInSync,
+		r.Operational.Data.State, r.Operational.Data.PipelinesWithOutput, r.Operational.Data.PipelinesFailing)
 
 	if len(r.Repos) == 0 {
 		_, _ = fmt.Fprintln(w, "repos: none")
@@ -100,8 +103,12 @@ func renderProjectStatus(w io.Writer, r *project.StatusReport) {
 	if len(r.Pipelines) == 0 {
 		_, _ = fmt.Fprintln(w, "  (none)")
 	}
-	for _, ps := range r.Pipelines {
+	for i, ps := range r.Pipelines {
 		_, _ = fmt.Fprintf(w, "  %s:\n", ps.Name)
+		var op *project.PipelineOperationalStatus
+		if i < len(r.Operational.Pipelines) {
+			op = &r.Operational.Pipelines[i]
+		}
 		if !ps.Deployed {
 			_, _ = fmt.Fprintf(w, "    deployed: no; local change: %s (v%d)\n", ps.Change, ps.NextVersion)
 		} else if ps.Change == project.ActionNoop {
@@ -113,6 +120,9 @@ func renderProjectStatus(w io.Writer, r *project.StatusReport) {
 			}
 			_, _ = fmt.Fprintf(w, "    deployed: v%d; local change: %s -> v%d%s\n",
 				ps.CurrentVersion, ps.Change, ps.NextVersion, fields)
+		}
+		if op != nil {
+			renderPipelineOperational(w, *op)
 		}
 		if ps.Deployed {
 			line := fmt.Sprintf("    health: state=%s ready=%t stopped=%t queued=%d running=%d failed=%d",
@@ -228,6 +238,62 @@ func renderProjectStatus(w io.Writer, r *project.StatusReport) {
 		for _, warning := range r.Warnings {
 			_, _ = fmt.Fprintf(w, "warning: %s\n", warning)
 		}
+	}
+}
+
+func renderPipelineOperational(w io.Writer, op project.PipelineOperationalStatus) {
+	_, _ = fmt.Fprintf(w, "    definition: sync=%s deployed=%t change=%s\n",
+		op.DefinitionSync.State, op.DefinitionSync.Deployed, op.DefinitionSync.Change)
+	if op.WorkersKnown {
+		_, _ = fmt.Fprintf(w, "    workers: eligible=%s available=%s\n",
+			listOrNone(op.EligibleWorkers), listOrNone(op.AvailableWorkers))
+	} else {
+		_, _ = fmt.Fprintln(w, "    workers: unknown")
+	}
+	if op.Inputs.Known {
+		_, _ = fmt.Fprintf(w, "    inputs: ready=%t (%d/%d)\n",
+			op.Inputs.Ready, op.Inputs.ReadyCount, op.Inputs.Total)
+	} else {
+		_, _ = fmt.Fprintln(w, "    inputs: unknown")
+	}
+	switch {
+	case !op.LastRunKnown:
+		_, _ = fmt.Fprintln(w, "    last run: unknown")
+	case op.LastRun == nil:
+		_, _ = fmt.Fprintln(w, "    last run: none")
+	default:
+		line := fmt.Sprintf("    last run: %s state=%s", op.LastRun.JobID, op.LastRun.State)
+		if op.LastRun.Outcome != "" {
+			line += " outcome=" + op.LastRun.Outcome
+		}
+		if op.LastRun.Reason != "" {
+			line += " reason=" + op.LastRun.Reason
+		}
+		if op.LastRun.Finished != "" {
+			line += " finished=" + op.LastRun.Finished
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+	if !op.Output.Known {
+		_, _ = fmt.Fprintln(w, "    output: unknown")
+	} else if op.Output.Available {
+		_, _ = fmt.Fprintf(w, "    output: available commit=%s lastSuccess=%s\n",
+			op.Output.Commit, op.Output.LastSuccessAt)
+	} else {
+		_, _ = fmt.Fprintln(w, "    output: unavailable")
+	}
+	if op.Promotion.Known {
+		line := fmt.Sprintf("    promotion: eligible=%t", op.Promotion.Eligible)
+		if op.Promotion.Classification != "" {
+			line += " classification=" + op.Promotion.Classification
+		}
+		_, _ = fmt.Fprintln(w, line)
+	} else {
+		line := "    promotion: unknown"
+		if op.Promotion.Note != "" {
+			line += " (" + op.Promotion.Note + ")"
+		}
+		_, _ = fmt.Fprintln(w, line)
 	}
 }
 

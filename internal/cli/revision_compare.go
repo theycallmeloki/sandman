@@ -21,13 +21,18 @@ import (
 // revisionCompareFlags are the shared flags for `compare` and
 // `explain revision`.
 type revisionCompareFlags struct {
-	destination string
-	jobsLimit   int
-	maxFiles    int
-	maxRows     int
-	maxBytes    int
-	assumptions costAssumptionFlags
-	asJSON      bool
+	destination      string
+	jobsLimit        int
+	maxFiles         int
+	maxRows          int
+	maxBytes         int
+	recordPath       string
+	recordKey        string
+	recordMaxRows    int
+	recordMaxBytes   int
+	recordMaxChanges int
+	assumptions      costAssumptionFlags
+	asJSON           bool
 }
 
 func (f *revisionCompareFlags) add(cmd *cobra.Command) {
@@ -41,6 +46,16 @@ func (f *revisionCompareFlags) add(cmd *cobra.Command) {
 		"per-side profiling row bound per table (0 uses the server default; capped at 5000)")
 	cmd.Flags().IntVar(&f.maxBytes, "max-bytes", 0,
 		"per-side profiling byte bound (0 uses the server default; capped at 8 MiB)")
+	cmd.Flags().StringVar(&f.recordPath, "record-path", "",
+		"explicit CSV path in both revisions for additive bounded keyed record comparison")
+	cmd.Flags().StringVar(&f.recordKey, "record-key", "",
+		"explicit CSV header column used as the record key (required with --record-path)")
+	cmd.Flags().IntVar(&f.recordMaxRows, "record-max-rows", 0,
+		"maximum CSV data rows read per side (0 uses the server default; capped at 5000)")
+	cmd.Flags().IntVar(&f.recordMaxBytes, "record-max-bytes", 0,
+		"maximum CSV bytes read per side (0 uses the server default; capped at 4 MiB)")
+	cmd.Flags().IntVar(&f.recordMaxChanges, "record-max-changes", 0,
+		"maximum added/removed/modified entries listed (0 uses the server default; capped at 200)")
 	f.assumptions.add(cmd)
 	cmd.Flags().BoolVar(&f.asJSON, "json", false, "emit the stable JSON revision comparison document")
 	productFlagErrors(cmd, &f.asJSON)
@@ -63,6 +78,26 @@ func (f *revisionCompareFlags) buildQuery(cmd *cobra.Command, verb, baseArg, hea
 	}
 	if f.maxBytes < 0 {
 		return q, fmt.Errorf("%s: --max-bytes must not be negative", verb)
+	}
+	if f.recordPath == "" && f.recordKey == "" {
+		if f.recordMaxRows != 0 || f.recordMaxBytes != 0 || f.recordMaxChanges != 0 {
+			return q, fmt.Errorf("%s: --record-max-* flags require --record-path and --record-key", verb)
+		}
+	}
+	if (f.recordPath == "") != (f.recordKey == "") {
+		return q, fmt.Errorf("%s: --record-path and --record-key must be provided together", verb)
+	}
+	for _, c := range []struct {
+		name  string
+		value int
+	}{
+		{"--record-max-rows", f.recordMaxRows},
+		{"--record-max-bytes", f.recordMaxBytes},
+		{"--record-max-changes", f.recordMaxChanges},
+	} {
+		if c.value < 0 {
+			return q, fmt.Errorf("%s: %s must not be negative", verb, c.name)
+		}
 	}
 	if _, err := client.ResolveCostAssumptions(f.assumptions.input(cmd)); err != nil {
 		return q, fmt.Errorf("%s: %w", verb, err)
@@ -103,6 +138,11 @@ func (f *revisionCompareFlags) buildQuery(cmd *cobra.Command, verb, baseArg, hea
 	q.MaxFiles = f.maxFiles
 	q.MaxRows = f.maxRows
 	q.MaxBytes = f.maxBytes
+	q.RecordPath = f.recordPath
+	q.RecordKey = f.recordKey
+	q.RecordMaxRows = f.recordMaxRows
+	q.RecordMaxBytes = f.recordMaxBytes
+	q.RecordMaxChanges = f.recordMaxChanges
 	q.Assumptions = f.assumptions.input(cmd)
 	return q, nil
 }
@@ -128,8 +168,11 @@ or zero cost.
 separately from revision-level production eligibility. --jobs-limit,
 --max-files, --max-rows, and --max-bytes bound server work (0 uses the server
 default); cost-assumption flags apply one shared assumption set to both sides.
---json emits the exact client.RevisionComparison document. Use diff, lineage,
-impact, explain commit, and promote plan as drill-down views.`,
+--record-path and --record-key add a bounded keyed CSV record comparison for
+one explicit file and header column (both required together; incomplete
+conditions are reported explicitly). --json emits the exact
+client.RevisionComparison document. Use diff, lineage, impact, explain
+commit, and promote plan as drill-down views.`,
 		Args:          jsonArgs(&flags.asJSON, cobra.ExactArgs(2)),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -283,6 +326,9 @@ func renderRevisionWhatChanged(w io.Writer, r client.RevisionComparisonWhatChang
 		r.Summary.Added, r.Summary.Modified, r.Summary.Deleted, r.Summary.Unchanged,
 		r.Summary.TotalChanges, r.Summary.AddedBytes, r.Summary.ModifiedOldBytes,
 		r.Summary.ModifiedNewBytes, r.Summary.DeletedBytes)
+	if r.RecordDiff != nil {
+		renderRecordDiff(w, *r.RecordDiff, "  ")
+	}
 }
 
 func renderRevisionInputs(w io.Writer, r client.RevisionComparisonInputs) {

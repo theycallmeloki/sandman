@@ -156,6 +156,79 @@ Example (`data@v1` vs `data@master`, values illustrative):
 }
 ```
 
+### Bounded keyed CSV record comparison (`recordDiff`)
+
+`diff` and `compare`/`explain revision` can add a deliberately constrained
+record-level comparison for **one explicitly selected small CSV file** by
+passing both a path and a key column:
+
+```sh
+sandman diff data@v1 data@master \
+  --record-path clean/orders/march.csv --record-key order_id --json
+sandman compare data@v1 data@master \
+  --record-path clean/orders/march.csv --record-key order_id
+```
+
+- **Explicit key selection.** `--record-key` names an exact CSV header
+  column (`recordKey` in the API). Both `--record-path` and `--record-key`
+  are required together; omitting both leaves the existing JSON document
+  byte-for-byte unchanged and no `recordDiff` field appears. The path must
+  be a strict relative slash path with no leading/trailing slash, empty,
+  `.`, `..`, backslash, or NUL. The comparison reads only that path from the
+  resolved revision trees through the existing store; there is no
+  filesystem path, shell, URL fetch, or arbitrary code execution.
+- **Scope and bounds.** CSV must be valid UTF-8 (an optional leading UTF-8
+  BOM is ignored), comma-separated with one header row and consistent field
+  counts. Per-side bounds default to 1000 data rows, 1 MiB, 200 columns, and
+  50 listed changes; larger requested bounds are clamped to 5000 rows, 4
+  MiB, and 200 changes (`--record-max-rows`, `--record-max-bytes`,
+  `--record-max-changes` / `recordMaxRows`, `recordMaxBytes`,
+  `recordMaxChanges`). A side whose declared blob size exceeds the byte
+  bound is not read into memory. These are bounded prefix limits, not a
+  streaming or large-file claim.
+- **Explicit incomplete reporting.** `recordDiff` always carries `complete`
+  (true only when no reason exists and nothing was truncated), `truncated`,
+  `reasons[]` (`{code, message, count, subjects[]}` sorted by code/message),
+  and echoes the effective `bounds`. Content/limit conditions produce
+  explicit reasons and `complete: false`; they do not fail the surrounding
+  diff/compare request. Codes include `key_column_missing`,
+  `duplicate_key_column`, `duplicate_column`, `invalid_header`, `empty_csv`,
+  `invalid_utf8`, `malformed_csv`, `byte_limit`, `row_limit`,
+  `column_limit`, `duplicate_key`, `missing_key_value`, `change_limit`, and
+  `file_not_found`. In `compare`, an incomplete `recordDiff` also adds a
+  `record_diff_incomplete` gap to `answers.whatChanged` (and therefore makes
+  the top-level comparison incomplete) while leaving the file-level
+  `whatChanged` status unchanged.
+- **Duplicates and missing keys.** Duplicate header names are rejected as
+  incomplete (no changes). A key value appearing more than once on either
+  side is ambiguous: that key is excluded from both sides, counted in
+  `counts.duplicateKeys`, and reported with bounded `base:<key>`/`head:<key>`
+  subjects rather than picking a first/last row. Blank or whitespace-only
+  key cells are excluded, counted in `counts.missingKeyValues`, and reported.
+  Other unambiguous records still compare, with `complete: false`.
+- **Result order and content.** `added[]` and `removed[]` list keys sorted
+  lexicographically; `modified[]` is sorted by key and carries
+  `changedFields[]` sorted by field name (`{field, base, head}`, where a
+  column absent from one header is JSON `null` and an empty CSV value is
+  `""`). `largestChanges[]` ranks modified records by changed-field count
+  descending, then key ascending — "largest" means most changed columns,
+  not numeric magnitude or statistical significance. All arrays are always
+  arrays; `counts` reports rows read and added/removed/modified/unchanged
+  totals before list truncation.
+- **File presence.** A path absent on one side is a valid complete
+  added/removed record set (`baseFound`/`headFound`). Absent on both sides is
+  the explicit `file_not_found` incomplete condition. A one-sided row-limit
+  truncation marks the result truncated; changes cover only the successfully
+  read rows.
+
+**Non-goals.** This is not a general analytics, query, join, pivot,
+schema-inference, statistical, or large-file engine; there are no computed
+expressions, aggregations, numeric deltas, sorting/filtering languages, or
+multi-file record joins. It compares one keyed CSV file under explicit
+bounds and reports what it could not establish. For full file path lists
+use `diff`/`changed-files`; for tabular schema/row profiling use the
+revision comparison schema answer.
+
 ## `sandman lineage`
 
 ```sh
@@ -312,7 +385,7 @@ The CLI wraps these read-only endpoints; the client exposes them as
 
 | Endpoint | Query parameters | Client |
 |---|---|---|
-| `GET /api/v1/datasets/diff` | `fromRepo`, `fromRef`, `toRepo`, `toRef`, optional `limit`, `offset` | `Client.DatasetDiff` |
+| `GET /api/v1/datasets/diff` | `fromRepo`, `fromRef`, `toRepo`, `toRef`, optional `limit`, `offset`, and optional record comparison `recordPath`, `recordKey`, `recordMaxRows`, `recordMaxBytes`, `recordMaxChanges` (path and key required together) | `Client.DatasetDiff` |
 | `GET /api/v1/datasets/lineage` | `repo`, `ref`, optional `filesLimit` | `Client.DatasetLineage` |
 | `GET /api/v1/datasets/impact` | `repo`, `ref`, optional `jobsLimit` | `Client.DatasetImpact` |
 | `GET /api/v1/datasets/journey` | `repo`, `ref`, optional `base`, `destination`, `job`, `pipeline`, `jobsLimit`, `evaluationsLimit`, `maxFiles`, `maxRows`, `maxBytes` | `Client.DatasetJourney` |

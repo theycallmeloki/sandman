@@ -70,6 +70,8 @@ Shared flags:
 | `--max-files <n>` | Per-side tabular profiling file bound. `0` uses the default (`50`); maximum `200`. |
 | `--max-rows <n>` | Per-side rows sampled per tabular file. `0` uses the default (`500`); maximum `5000`. |
 | `--max-bytes <n>` | Per-side profiling byte bound. `0` uses the default (`1048576`); maximum `8388608`. |
+| `--record-path <path>`, `--record-key <column>` | Optional additive bounded keyed CSV record comparison for one explicit file path in both revisions and one exact header column; both are required together. Omitted leaves the JSON document unchanged. |
+| `--record-max-rows <n>`, `--record-max-bytes <n>`, `--record-max-changes <n>` | Per-side record comparison bounds; `0` uses server defaults (1000 rows, 1 MiB, 50 listed changes), clamped to 5000, 4 MiB, and 200. Require `--record-path` and `--record-key`. |
 | `--currency`, `--electricity-per-kwh`, `--cpu-hour`, `--gpu-hour`, `--storage-gb-month`, `--watts-per-cpu`, `--watts-per-gpu`, `--base-watts` | Shared cost assumptions, applied once to both sides. See [cost-estimates.md](../reference/cost-estimates.md#query-interface). |
 | `--json` | Emit the exact `client.RevisionComparison` document (`schemaVersion: 1`). |
 
@@ -122,6 +124,8 @@ GET /api/v1/datasets/compare?repo=<head-repo>&ref=<head-ref>
     [&base=<same-repo-ref-or-repo@ref>]
     [&destination=<same-repo-branch-or-repo@branch>]
     [&jobsLimit=<n>&maxFiles=<n>&maxRows=<n>&maxBytes=<n>]
+    [&recordPath=<path>&recordKey=<column>
+     &recordMaxRows=<n>&recordMaxBytes=<n>&recordMaxChanges=<n>]
     [&currency=<label>&electricityPerKWh=<n>&cpuHour=<n>&gpuHour=<n>
      &storageGBMonth=<n>&wattsPerCPU=<n>&wattsPerGPU=<n>&baseWatts=<n>]
 ```
@@ -136,10 +140,13 @@ above the maximum are clamped, and negative/non-integers are HTTP `400`.
 Effective values are echoed in `bounds`. The Go client method
 `client.Client.RevisionCompare(client.RevisionComparisonQuery)` issues the
 same GET; a zero bound is omitted so server defaults apply. Malformed refs,
-cross-repository bases/destinations, and invalid cost assumptions are `400`.
-Missing repositories or revisions are `404`; an unresolvable destination
-returns the promotion builder's structured refusal status/code (for example
-`destination_branch_not_found`).
+cross-repository bases/destinations, invalid cost assumptions, a
+`recordPath`/`recordKey` pair missing one half, and invalid record paths are
+`400`. Missing repositories or revisions are `404`; an unresolvable
+destination returns the promotion builder's structured refusal status/code
+(for example `destination_branch_not_found`). Record content/bound
+conditions (for example a missing key column or duplicate keys) return `200`
+with an explicit incomplete `recordDiff` rather than failing the comparison.
 
 ## Read the document
 
@@ -209,6 +216,15 @@ decision. See [revision-assessment.md](revision-assessment.md).
 - No path-level change list is embedded. Use the `diff` and `changed-files`
   evidence targets (`sandman diff`, `GET /api/v1/datasets/diff`,
   `GET /api/v1/datasets/changed-files`) for paths, sizes, and hashes.
+- Optional `recordDiff` is present only when the comparison explicitly
+  requested `recordPath` and `recordKey`. It compares one small keyed CSV
+  file under row/byte/column bounds and reports added/removed/modified
+  records, largest changes (most changed columns, then key), and explicit
+  incomplete reasons; incomplete record evidence adds a
+  `record_diff_incomplete` gap while the file-level `whatChanged` status is
+  unchanged. See
+  [dataset analysis](dataset-analysis.md#bounded-keyed-csv-record-comparison-recorddiff)
+  for bounds, duplicate/missing-key semantics, and non-goals.
 - Status is `changed` or `unchanged`; `unknown` when the diff view is
   unavailable (`view_unavailable`); `not_applicable` with no base.
 

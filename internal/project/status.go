@@ -38,12 +38,19 @@ const (
 
 func statusFailedJobStates() []string { return []string{"failure", "failed"} }
 
+// statusTerminalJobStates is the closed set of terminal states considered
+// when selecting the newest run for operational status.
+func statusTerminalJobStates() []string {
+	return []string{"success", "failure", "failed", "killed", "cancelled", "skipped"}
+}
+
 // StatusReport is the stable result of `sandman status <project>`.
 type StatusReport struct {
 	File         string            `json:"file,omitempty"`
 	Context      *ContextSummary   `json:"context,omitempty"`
 	Project      string            `json:"project"`
 	Status       string            `json:"status"`
+	Operational  OperationalStatus `json:"operational"`
 	Repos        []RepoStatus      `json:"repos"`
 	Pipelines    []PipelineStatus  `json:"pipelines"`
 	Drift        DriftReport       `json:"drift"`
@@ -217,6 +224,9 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 			Open:        []TransactionStatus{},
 			Interrupted: []string{},
 		},
+		Operational: OperationalStatus{
+			Pipelines: []PipelineOperationalStatus{},
+		},
 	}
 	if report.Drift.NewRepos == nil {
 		report.Drift.NewRepos = []string{}
@@ -257,6 +267,7 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 	runningTotal := 0
 	failedTotal := 0
 	jobsTruncated := false
+	healthStates := make(map[string]string, len(plan.Pipelines))
 
 	for _, ch := range plan.Pipelines {
 		live, exists := livePipes[ch.Name]
@@ -274,11 +285,24 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 				WaitingReasons: []string{},
 			},
 		}
+		op := PipelineOperationalStatus{
+			Name:             ch.Name,
+			DefinitionSync:   operationalDefinitionSync(exists, ch.Action, ch.ChangedFields),
+			EligibleWorkers:  []string{},
+			AvailableWorkers: []string{},
+			Inputs: OperationalInputs{
+				Items: []OperationalInput{},
+			},
+			Output:    OperationalOutput{},
+			Promotion: OperationalPromotion{Note: "pipeline is not deployed"},
+		}
 		if !exists {
 			report.Pipelines = append(report.Pipelines, ps)
+			report.Operational.Pipelines = append(report.Operational.Pipelines, op)
 			continue
 		}
 		ps.Health.Quality = live.LastQuality
+		op.Quality = live.LastQuality
 
 		// Pipeline health: explain-pipeline is bounded and carries
 		// queued/running blockers; fall back to the live record if it is
@@ -290,6 +314,16 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 			ps.Health.Ready = ex.Ready
 			ps.Health.Stopped = ex.Stopped
 			ps.Health.LastSuccessAt = ex.LastSuccessAt
+			op.WorkersKnown = true
+			op.EligibleWorkers = append([]string{}, ex.EligibleWorkers...)
+			op.AvailableWorkers = append([]string{}, ex.AvailableWorkers...)
+			if op.EligibleWorkers == nil {
+				op.EligibleWorkers = []string{}
+			}
+			if op.AvailableWorkers == nil {
+				op.AvailableWorkers = []string{}
+			}
+			op.Inputs = operationalInputs(ex.Inputs)
 			ps.Health.WaitingReasons = append([]string{}, ex.WaitingReasons...)
 			if ps.Health.WaitingReasons == nil {
 				ps.Health.WaitingReasons = []string{}
@@ -359,6 +393,55 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 		if fpage.Total > len(fpage.Jobs) {
 			jobsTruncated = true
 		}
+
+		// Operational last run: one bounded newest-terminal job query.
+		op.LastRunKnown = true
+		lpage, err := c.QueryJobs(client.JobQuery{
+			Pipeline: ch.Name,
+			States:   statusTerminalJobStates(),
+			Limit:    1,
+		})
+		if err != nil {
+			op.LastRunKnown = false
+			report.Warnings = append(report.Warnings, fmt.Sprintf("query last run for pipeline %q: %v", ch.Name, err))
+		} else if len(lpage.Jobs) > 0 {
+			op.LastRun = operationalLastRun(lpage.Jobs[0])
+		}
+
+		// Operational output and promotion eligibility: one bounded newest
+		// success job query; the promotion projection reuses explain-job's
+		// existing assessment summary without re-evaluating rules.
+		spage, err := c.QueryJobs(client.JobQuery{
+			Pipeline: ch.Name,
+			States:   []string{"success"},
+			Limit:    1,
+		})
+		if err != nil {
+			op.Output.Known = false
+			op.Promotion = OperationalPromotion{Known: false, Note: "output evidence unavailable"}
+			report.Warnings = append(report.Warnings, fmt.Sprintf("query output for pipeline %q: %v", ch.Name, err))
+		} else {
+			op.Output.Known = true
+			if len(spage.Jobs) > 0 {
+				sj := spage.Jobs[0]
+				op.Output.LastSuccessAt = sj.Finished
+				if sj.OutputCommit != "" {
+					op.Output.Available = true
+					op.Output.Commit = sj.OutputCommit
+				}
+				exJob, jerr := c.ExplainJob(sj.ID)
+				if jerr != nil {
+					op.Promotion = OperationalPromotion{Known: false, Note: "assessment unavailable"}
+					report.Warnings = append(report.Warnings, fmt.Sprintf("explain job %s: %v", sj.ID, jerr))
+				} else {
+					op.Promotion = operationalPromotionFromAssessment(exJob.Assessment)
+				}
+			} else {
+				op.Promotion = OperationalPromotion{Known: false, Note: "no successful output revision"}
+			}
+		}
+		healthStates[ch.Name] = ps.Health.State
+		report.Operational.Pipelines = append(report.Operational.Pipelines, op)
 		report.Pipelines = append(report.Pipelines, ps)
 	}
 
@@ -521,6 +604,28 @@ func StatusLive(c StatusClient, p *Project, file string) (*StatusReport, error) 
 	default:
 		report.Status = StatusInSync
 	}
+
+	opState := OperationalDefinitionInSync
+	switch {
+	case !anyDeployed:
+		opState = OperationalDefinitionNotDeployed
+	case report.Drift.Changed:
+		opState = OperationalDefinitionDrifted
+	}
+	opState, inSync := operationalConfigurationState(opState)
+	deployedPipes := 0
+	for _, op := range report.Operational.Pipelines {
+		if op.DefinitionSync.Deployed {
+			deployedPipes++
+		}
+	}
+	report.Operational.Configuration = OperationalConfiguration{
+		State:             opState,
+		DefinitionInSync:  inSync,
+		DeployedPipelines: deployedPipes,
+		TotalPipelines:    len(report.Operational.Pipelines),
+	}
+	report.Operational.Data = operationalDataState(report.Operational.Pipelines, healthStates, len(plan.Pipelines))
 	return report, nil
 }
 
