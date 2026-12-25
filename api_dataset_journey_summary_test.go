@@ -829,7 +829,7 @@ func TestDatasetJourneyIncidentSummaryContentUnknownsStalenessAndPinnedLink(t *t
 		t.Fatal("incident summary missing")
 	}
 	inc := *first.IncidentSummary
-	if first.Reproducible == nil || inc.InvestigationLink != first.Reproducible.Route {
+	if first.Reproducible == nil || inc.InvestigationLink != "http://example.com/"+first.Reproducible.Route {
 		t.Fatalf("incident link = %q, reusable route = %+v", inc.InvestigationLink, first.Reproducible)
 	}
 	if !inc.SnapshotAvailable || inc.FindingsSnapshot != first.Reproducible.FindingsSnapshot ||
@@ -844,9 +844,9 @@ func TestDatasetJourneyIncidentSummaryContentUnknownsStalenessAndPinnedLink(t *t
 		"Cause: ",
 		"Output: data@" + c2.ID,
 		"Promotion: ",
-		"Previous: data@",
+		"Parent revision: data at commit ",
 		"Evidence: ",
-		"Investigation link: " + first.Reproducible.Route,
+		"Investigation link: http://example.com/" + first.Reproducible.Route,
 		"Snapshot: available (findings snapshot " + first.Reproducible.FindingsSnapshot + ")",
 		"no actions were inferred",
 	} {
@@ -881,7 +881,7 @@ func TestDatasetJourneyIncidentSummaryContentUnknownsStalenessAndPinnedLink(t *t
 	}
 	ainc := *afterMove.IncidentSummary
 	if ainc.InvestigationLink != inc.InvestigationLink || ainc.FindingsSnapshot != inc.FindingsSnapshot ||
-		ainc.Execution != inc.Execution || ainc.Cause != inc.Cause || ainc.Output != inc.Output || ainc.Previous != inc.Previous {
+		ainc.Execution != inc.Execution || ainc.Cause != inc.Cause || ainc.Output != inc.Output || ainc.Base != inc.Base || ainc.BaseRelationship != inc.BaseRelationship || ainc.BaseLabel != inc.BaseLabel {
 		t.Fatalf("live destination movement mutated pinned incident summary:\nbefore=%+v\nafter=%+v", inc, ainc)
 	}
 	if ainc.SnapshotStatus != "available; matches shared snapshot" {
@@ -925,8 +925,8 @@ func TestDatasetJourneyIncidentSummaryContentUnknownsStalenessAndPinnedLink(t *t
 		"Execution: unknown — producer provenance evidence is unavailable",
 		"Cause: unknown: producer provenance evidence is unavailable",
 		"Promotion: unknown — destination promotion policy evidence is unavailable",
-		"Previous: none resolved",
-		"Evidence: incomplete — evidence incomplete: Evidence gap (provenance_unavailable)",
+		"Comparison base: none resolved",
+		"Evidence: incomplete — Evidence gap (provenance_unavailable)",
 		"Investigation link: unavailable",
 		"Snapshot: unavailable (findings snapshot is unavailable)",
 	} {
@@ -1011,4 +1011,159 @@ func TestDatasetJourneySummaryFactsForCompareCostAvailability(t *testing.T) {
 	if facts.CostAvailable || !strings.Contains(facts.CostReason, "usage_not_recorded") {
 		t.Fatalf("unavailable producer cost facts = %+v", facts)
 	}
+}
+
+// TestDatasetJourneyManualRevisionIncidentCauseIsLimitation reproduces the
+// manual-revision regression: missing optional quality evidence must be an
+// explicit evidence limitation, never presented as an incident cause, and the
+// evidence-incomplete phrase must not be repeated.
+func TestDatasetJourneyManualRevisionIncidentCauseIsLimitation(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	c := datasetTestCommit(t, d, "data", "master", map[string]string{"a.txt": "one"}, nil, nil)
+	mux := http.NewServeMux()
+	d.registerDatasetPageRoutes(mux)
+	h := http.Handler(mux)
+	var out client.DatasetJourney
+	if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref="+c.ID, &out); code != http.StatusOK {
+		t.Fatalf("journey status = %d", code)
+	}
+	if out.Summary == nil || out.Summary.Execution.Status != client.DatasetJourneyExecutionNotApplicable {
+		t.Fatalf("manual summary execution = %+v", out.Summary)
+	}
+	inc := out.IncidentSummary
+	if inc == nil {
+		t.Fatal("manual incident summary missing")
+	}
+	if inc.CauseKind != client.DatasetJourneyCauseNone || inc.Cause != "no execution failure identified" {
+		t.Fatalf("manual cause = kind %q text %q, want none/no execution failure identified", inc.CauseKind, inc.Cause)
+	}
+	if strings.Contains(strings.ToLower(inc.Cause), "quality") {
+		t.Fatalf("manual cause presented quality evidence as cause: %q", inc.Cause)
+	}
+	if len(inc.Limitations) == 0 {
+		t.Fatal("manual incident limitations missing")
+	}
+	var qualityLimitation bool
+	for _, l := range inc.Limitations {
+		if strings.Contains(l, "Quality policy") {
+			qualityLimitation = true
+		}
+	}
+	if !qualityLimitation {
+		t.Fatalf("manual limitations = %v, want quality policy limitation", inc.Limitations)
+	}
+	if strings.Count(strings.ToLower(inc.Text), "evidence incomplete") != 0 {
+		t.Fatalf("incident text repeats evidence-incomplete phrasing:\n%s", inc.Text)
+	}
+	if !strings.Contains(inc.Text, "Cause: no execution failure identified") ||
+		!strings.Contains(inc.Text, "Limitations: ") {
+		t.Fatalf("manual incident text missing cause/limitations lines:\n%s", inc.Text)
+	}
+}
+
+// TestDatasetJourneyIncidentCauseMatrix encodes cause vs blocked-explanation
+// vs evidence-limitation semantics across execution failure, quality failure,
+// promotion block, successful execution, manual/no producer, missing history,
+// and missing optional evidence.
+func TestDatasetJourneyIncidentCauseMatrix(t *testing.T) {
+	makeIncident := func(mutate func([]client.DatasetJourneyStage), qualityOutcome string, facts journeySummaryFacts) *client.DatasetJourneyIncidentSummary {
+		stages := summaryThreeQuestionStages()
+		mutate(stages)
+		doc := summaryThreeQuestionDoc(stages)
+		doc.Gaps = []client.DatasetGap{}
+		for _, st := range stages {
+			doc.Gaps = append(doc.Gaps, st.Gaps...)
+		}
+		summary := journeySummaryFor(&doc, qualityOutcome, facts)
+		doc.Summary = &summary
+		return journeyIncidentSummaryFor(&doc)
+	}
+	const costReason = "1 producer job(s) have no measured usage for a cost estimate"
+
+	t.Run("execution failure", func(t *testing.T) {
+		inc := makeIncident(func(st []client.DatasetJourneyStage) {
+			st[2].Status = client.DatasetJourneyStatusBlocked
+			st[2].Counts = map[string]int64{"producers": 1, "failure": 1}
+			st[2].Reasons = []client.DatasetJourneyReason{{Code: "producer_job_failed", Blocking: true, Message: "producer job job-1 is failure"}}
+		}, "", journeySummaryFacts{CostAvailable: true})
+		if inc.CauseKind != client.DatasetJourneyCauseExecutionFailed || !strings.Contains(inc.Cause, "producer_job_failed") {
+			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
+		}
+	})
+	t.Run("quality failure", func(t *testing.T) {
+		inc := makeIncident(func(st []client.DatasetJourneyStage) {
+			st[5].Status = client.DatasetJourneyStatusBlocked
+			st[5].Reasons = []client.DatasetJourneyReason{{Code: "quality_failed", Blocking: true, Message: "quality reports or contract evaluations failed"}}
+		}, "failed", journeySummaryFacts{CostAvailable: true})
+		if inc.CauseKind != client.DatasetJourneyCauseQualityFailed || !strings.Contains(inc.Cause, "quality_failed") {
+			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
+		}
+	})
+	t.Run("promotion blocked explanation", func(t *testing.T) {
+		inc := makeIncident(func(st []client.DatasetJourneyStage) {
+			st[7].Status = client.DatasetJourneyStatusBlocked
+			st[7].Counts = map[string]int64{"blocking": 1}
+			st[7].Reasons = []client.DatasetJourneyReason{{Code: "promotion_blocked", Blocking: true, Message: "destination promotion plan is not applyable (1 blocking check(s))"}}
+		}, "passed", journeySummaryFacts{CostAvailable: true})
+		if inc.CauseKind != client.DatasetJourneyCausePromotionBlocked || !strings.Contains(inc.Cause, "promotion_blocked") {
+			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
+		}
+	})
+	t.Run("successful execution with missing optional evidence", func(t *testing.T) {
+		inc := makeIncident(func(st []client.DatasetJourneyStage) {
+			st[5].Status = client.DatasetJourneyStatusNotApplicable
+			st[5].Reasons = []client.DatasetJourneyReason{{Code: "no_quality_policy", Blocking: false, Message: "no quality policy, contract, or producer quality evidence applies"}}
+		}, "", journeySummaryFacts{CostAvailable: false, CostReason: costReason})
+		if inc.CauseKind != client.DatasetJourneyCauseNone || inc.Cause != "no execution failure identified" {
+			t.Fatalf("cause = %q kind=%q", inc.Cause, inc.CauseKind)
+		}
+		limits := strings.Join(inc.Limitations, "; ")
+		if !strings.Contains(limits, "Quality policy not configured") || !strings.Contains(limits, "Cost estimate unavailable") {
+			t.Fatalf("limitations = %v", inc.Limitations)
+		}
+		if strings.Contains(strings.ToLower(inc.Cause), "quality") || strings.Contains(strings.ToLower(inc.Cause), "evidence") {
+			t.Fatalf("optional evidence leaked into cause: %q", inc.Cause)
+		}
+		if strings.Contains(inc.Text, "Evidence: incomplete — evidence incomplete") || strings.Contains(inc.Text, "evidence complete:") {
+			t.Fatalf("evidence phrasing repeated:\n%s", inc.Text)
+		}
+		if !strings.Contains(inc.Text, "Cause: no execution failure identified") ||
+			!strings.Contains(inc.Text, "Limitations: Quality policy not configured; Cost estimate unavailable") {
+			t.Fatalf("clean cause/limitations wording missing:\n%s", inc.Text)
+		}
+	})
+	t.Run("manual no producer", func(t *testing.T) {
+		inc := makeIncident(func(st []client.DatasetJourneyStage) {
+			for i := range st {
+				st[i].Status = client.DatasetJourneyStatusNotApplicable
+				st[i].Reasons = []client.DatasetJourneyReason{}
+				st[i].Counts = map[string]int64{}
+				st[i].Summary = ""
+				st[i].Gaps = []client.DatasetGap{}
+			}
+			st[2].Reasons = []client.DatasetJourneyReason{{Code: "no_producer_job", Blocking: false, Message: "revision has no managed producing job"}}
+			st[5].Reasons = []client.DatasetJourneyReason{{Code: "no_quality_policy", Blocking: false, Message: "no quality policy, contract, or producer quality evidence applies"}}
+		}, "", journeySummaryFacts{CostAvailable: false, CostReason: costReason})
+		if inc.CauseKind != client.DatasetJourneyCauseNone || inc.Cause != "no execution failure identified" {
+			t.Fatalf("manual cause = %q kind=%q", inc.Cause, inc.CauseKind)
+		}
+		if !strings.Contains(strings.Join(inc.Limitations, "; "), "Quality policy not configured") {
+			t.Fatalf("manual limitations = %v", inc.Limitations)
+		}
+	})
+	t.Run("missing history unknown", func(t *testing.T) {
+		inc := makeIncident(func(st []client.DatasetJourneyStage) {
+			st[2].Status = client.DatasetJourneyStatusUnknown
+			st[2].Counts = map[string]int64{}
+			st[2].Gaps = []client.DatasetGap{{Code: "provenance_unavailable", Subject: "2222222222222222", Message: "producer provenance evidence is unavailable"}}
+		}, "", journeySummaryFacts{CostAvailable: true})
+		// The stage gap makes the execution unknown; the cause stays unknown
+		// and the gap is also an explicit evidence limitation.
+		if inc.CauseKind != client.DatasetJourneyCauseUnknown || !strings.HasPrefix(inc.Cause, "unknown:") {
+			t.Fatalf("unknown cause = %q kind=%q", inc.Cause, inc.CauseKind)
+		}
+		if !strings.Contains(strings.Join(inc.Limitations, "; "), "Evidence gap (provenance_unavailable)") {
+			t.Fatalf("unknown limitations = %v", inc.Limitations)
+		}
+	})
 }

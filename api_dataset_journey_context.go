@@ -245,3 +245,34 @@ func (d *daemon) callJourneyDestinationPlanHook() {
 		fn()
 	}
 }
+
+// journeyBaseRelationshipFor derives the explicit relationship between the
+// resolved subject and base: a base commit equal to the subject's immediate
+// parent is a verified Parent revision (even when explicitly requested);
+// any other base is a Comparison base. It never infers chronology from
+// argument order.
+func journeyBaseRelationshipFor(ctx journeyResolvedContext) *client.DatasetJourneyBaseRelationship {
+	rel := &client.DatasetJourneyBaseRelationship{
+		Kind:   client.DatasetJourneyBaseRelationshipNone,
+		Label:  client.DatasetJourneyBaseRelationshipLabelComparisonBase,
+		Source: "none",
+	}
+	if ctx.Base == nil || ctx.Base.Ref.Commit == "" {
+		return rel
+	}
+	rel.Repo = ctx.Base.Ref.Repo
+	rel.Ref = ctx.Base.Ref.Ref
+	rel.Commit = ctx.Base.Ref.Commit
+	rel.Source = ctx.BaseSource
+	if rel.Source == "" || rel.Source == "none" {
+		rel.Source = "explicit"
+	}
+	if ctx.Subject.Rec != nil && ctx.Subject.Rec.ParentID != "" && ctx.Subject.Rec.ParentID == ctx.Base.Ref.Commit {
+		rel.Kind = client.DatasetJourneyBaseRelationshipParent
+		rel.Label = client.DatasetJourneyBaseRelationshipLabelParent
+		return rel
+	}
+	rel.Kind = client.DatasetJourneyBaseRelationshipComparisonBase
+	rel.Label = client.DatasetJourneyBaseRelationshipLabelComparisonBase
+	return rel
+}

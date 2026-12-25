@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -1376,5 +1379,258 @@ func TestDatasetJourneySharedDestinationResultConsumedByComparisonAndPromotion(t
 	}
 	if state2.compare.Head.Commit != ctx.Subject.Ref.Commit {
 		t.Fatalf("historical comparison unavailable after destination deletion: %+v", state2.compare.Head)
+	}
+}
+
+// TestDatasetJourneyDeletedProducerFocusHistoricalRegression reproduces the
+// shared-link regression: a focused investigation captured while the producing
+// job existed must still open after that job record is deleted when durable
+// producer disposition evidence proves the relationship. The historical
+// findings stay available with an explicit unavailable-focus status, an
+// honest snapshot mismatch, no fabricated manifest/execution details, and the
+// same unfocused revision remains available.
+func TestDatasetJourneyDeletedProducerFocusHistoricalRegression(t *testing.T) {
+	d, h, c1, c2 := datasetPagesFixture(t)
+	path := "/api/v1/datasets/journey?repo=data&ref=master&base=" + c1.ID + "&job=job-page-producer"
+	var before client.DatasetJourney
+	if code := datasetTestGet(t, h, path, &before); code != http.StatusOK {
+		t.Fatalf("before deletion status = %d", code)
+	}
+	if before.Focus.Stage != "job" || before.Focus.JobID != "job-page-producer" || !before.Focus.Available || before.Focus.Historical {
+		t.Fatalf("before deletion focus = %+v", before.Focus)
+	}
+	if before.Reproducible == nil || before.Reproducible.Route == "" || before.Reproducible.FindingsSnapshot == "" {
+		t.Fatalf("before deletion reproducible = %+v", before.Reproducible)
+	}
+	route := before.Reproducible.Route
+	if err := d.deleteJobDirect("job-page-producer"); err != nil {
+		t.Fatalf("delete producing job: %v", err)
+	}
+	if _, err := d.loadJobRec("job-page-producer"); err == nil {
+		t.Fatal("deleted job record still readable")
+	}
+
+	// Same immutable revision without focus stays available.
+	var unfocused client.DatasetJourney
+	if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID, &unfocused); code != http.StatusOK {
+		t.Fatalf("unfocused revision status = %d", code)
+	}
+	if unfocused.Subject.Commit != c2.ID {
+		t.Fatalf("unfocused subject = %+v", unfocused.Subject)
+	}
+
+	// Reopening the captured shared link returns historical findings with an
+	// explicit unavailable producer-focus status.
+	var after client.DatasetJourney
+	if code := datasetTestGet(t, h, journeyRouteAPIPath(t, route), &after); code != http.StatusOK {
+		t.Fatalf("reopen focused link after job deletion status = %d", code)
+	}
+	if after.Subject.Commit != c2.ID || after.Focus.Stage != "job" || after.Focus.JobID != "job-page-producer" ||
+		after.Focus.Pipeline != "producer" || after.Focus.Available || !after.Focus.Historical ||
+		after.Focus.UnavailableReason == "" {
+		t.Fatalf("historical focus = %+v", after.Focus)
+	}
+	if after.Requested == nil || after.Requested.Job != "job-page-producer" {
+		t.Fatalf("requested focus = %+v", after.Requested)
+	}
+	if after.Reproducible == nil || after.Reproducible.JobID != "job-page-producer" {
+		t.Fatalf("reproducible focus = %+v", after.Reproducible)
+	}
+	if after.Reproducible.SnapshotMatch == nil || *after.Reproducible.SnapshotMatch {
+		t.Fatalf("snapshot match after job deletion = %+v, want explicit mismatch", after.Reproducible)
+	}
+	if after.IncidentSummary == nil ||
+		!strings.Contains(after.IncidentSummary.SnapshotStatus, "differs from shared snapshot") ||
+		!strings.Contains(after.IncidentSummary.Output, "historical focus; producer record unavailable") {
+		t.Fatalf("incident after deletion = %+v", after.IncidentSummary)
+	}
+	byKey := journeyStagesByKey(after)
+	jobStage := byKey[client.DatasetJourneyStageJob]
+	var gapOK bool
+	for _, g := range jobStage.Gaps {
+		if g.Code == "producer_job_unreadable" && strings.Contains(g.Message, "durable producer disposition") {
+			gapOK = true
+		}
+	}
+	if !gapOK {
+		t.Fatalf("job stage gaps = %+v, want durable disposition evidence gap", jobStage.Gaps)
+	}
+	for _, ev := range jobStage.Evidence {
+		if ev.Kind == "manifest" || ev.Kind == "job" || ev.Kind == "explain-job" {
+			t.Fatalf("deleted producer fabricated evidence %+v", ev)
+		}
+	}
+	var dispositionEvidence bool
+	for _, ev := range jobStage.Evidence {
+		if ev.Kind == "producer-disposition" {
+			dispositionEvidence = true
+		}
+	}
+	if !dispositionEvidence {
+		t.Fatalf("job stage evidence missing durable producer disposition: %+v", jobStage.Evidence)
+	}
+	for _, lk := range jobStage.Links {
+		if lk.Rel == "manifest" || lk.Rel == "job" {
+			t.Fatalf("deleted producer emitted unavailable job link %+v", lk)
+		}
+	}
+}
+
+// TestDatasetJourneyDeletedProducerUnprovableFocusAndRecoveryLink verifies
+// that an unprovable deleted producer or an unrelated existing producer is
+// rejected with an actionable error and a revision-only recovery link, both
+// in the API envelope and via the client error type.
+func TestDatasetJourneyDeletedProducerUnprovableFocusAndRecoveryLink(t *testing.T) {
+	d, h, c1, c2 := datasetPagesFixture(t)
+	jobPath := "/api/v1/datasets/journey?repo=data&ref=master&base=" + c1.ID + "&job=job-page-producer"
+	var before client.DatasetJourney
+	if code := datasetTestGet(t, h, jobPath, &before); code != http.StatusOK {
+		t.Fatalf("before deletion status = %d", code)
+	}
+	if err := d.deleteJobDirect("job-page-producer"); err != nil {
+		t.Fatalf("delete job: %v", err)
+	}
+	// Remove the durable disposition so no relationship proof remains.
+	if err := os.RemoveAll(filepath.Join(d.dispositionsRoot(), c2.ID)); err != nil {
+		t.Fatalf("remove disposition evidence: %v", err)
+	}
+	recoveryLink := "#/investigate/data/" + c2.ID
+	code, raw := journeyTestDo(t, h, http.MethodGet, jobPath, "")
+	if code != http.StatusBadRequest || journeyTestErrorCode(t, raw) != "job_not_related" {
+		t.Fatalf("unprovable deleted producer = %d %s", code, raw)
+	}
+	var env map[string]string
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("decode error envelope %s: %v", raw, err)
+	}
+	if env["recoveryLink"] != recoveryLink {
+		t.Fatalf("recoveryLink = %q, want %q (%s)", env["recoveryLink"], recoveryLink, raw)
+	}
+	if !strings.Contains(env["error"], recoveryLink) || !strings.Contains(env["error"], "no verified producer relationship") {
+		t.Fatalf("actionable error missing recovery link/reason: %q", env["error"])
+	}
+
+	// The same rejection is observable through the Go client with the stable
+	// recovery link field.
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c := client.New(strings.TrimPrefix(srv.URL, "http://"))
+	_, err := c.DatasetJourney(client.DatasetJourneyQuery{Repo: "data", Ref: "master", Base: c1.ID, Job: "job-page-producer"})
+	var apiErr *client.Error
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("client error = %v, want *client.Error", err)
+	}
+	if apiErr.Status != http.StatusBadRequest || apiErr.Code != "job_not_related" || apiErr.RecoveryLink != recoveryLink {
+		t.Fatalf("client error = %+v, want 400 job_not_related recovery %q", apiErr, recoveryLink)
+	}
+
+	// An existing unrelated producer remains rejected with the same recovery
+	// link, and the unfocused revision remains available.
+	unrelated := promotionTestJobRec("job-unrelated-producer", "other", c1.ID, "manifest-other", nil)
+	promotionTestWriteJob(t, d, unrelated)
+	unrelatedPath := "/api/v1/datasets/journey?repo=data&ref=" + c2.ID + "&job=job-unrelated-producer"
+	code, raw = journeyTestDo(t, h, http.MethodGet, unrelatedPath, "")
+	if code != http.StatusBadRequest || journeyTestErrorCode(t, raw) != "job_not_related" ||
+		!strings.Contains(string(raw), recoveryLink) {
+		t.Fatalf("unrelated existing producer = %d %s", code, raw)
+	}
+	var unfocused client.DatasetJourney
+	if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref="+c2.ID, &unfocused); code != http.StatusOK {
+		t.Fatalf("unfocused revision after rejection status = %d", code)
+	}
+}
+
+// TestDatasetJourneyDeletedSourceRevisionWithFocusUnavailable verifies that a
+// deleted source revision reports the revision as unavailable (404) rather
+// than a misleading producer-focus error.
+func TestDatasetJourneyDeletedSourceRevisionWithFocusUnavailable(t *testing.T) {
+	d, h, c1, c2 := datasetPagesFixture(t)
+	path := "/api/v1/datasets/journey?repo=data&ref=" + c2.ID + "&base=" + c1.ID + "&job=job-page-producer"
+	if code := datasetTestGet(t, h, path, nil); code != http.StatusOK {
+		t.Fatalf("journey before revision deletion status = %d", code)
+	}
+	if err := d.deleteCommit(c2.ID); err != nil {
+		t.Fatalf("delete source revision: %v", err)
+	}
+	code, raw := journeyTestDo(t, h, http.MethodGet, path, "")
+	if code != http.StatusNotFound {
+		t.Fatalf("deleted source revision status = %d, want 404: %s", code, raw)
+	}
+	if strings.Contains(string(raw), "job_not_related") || strings.Contains(string(raw), "focus_mismatch") {
+		t.Fatalf("deleted source revision returned misleading focus error: %s", raw)
+	}
+	if !strings.Contains(string(raw), "not found") {
+		t.Fatalf("deleted source revision error is not explicit: %s", raw)
+	}
+}
+
+// TestDatasetJourneyBaseRelationshipLabels covers the relationship label
+// model across API fields, summary, and incident output for newer base, older
+// non-parent base, other-branch base, immediate parent (implicit and explicit),
+// and no base. Argument order never implies chronology.
+func TestDatasetJourneyBaseRelationshipLabels(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	c0 := datasetTestCommit(t, d, "data", "master", map[string]string{"a.txt": "0"}, nil, nil)
+	c1 := datasetTestCommit(t, d, "data", "master", map[string]string{"a.txt": "1"}, nil, nil)
+	c2 := datasetTestCommit(t, d, "data", "master", map[string]string{"a.txt": "2"}, nil, nil)
+	if _, err := d.store.RetargetBranch("data", "other", c0.ID); err != nil {
+		t.Fatalf("create other branch: %v", err)
+	}
+	cOther := datasetTestCommit(t, d, "data", "other", map[string]string{"a.txt": "other"}, nil, nil)
+	h := datasetPagesHandler(d)
+
+	cases := []struct {
+		name       string
+		path       string
+		wantKind   string
+		wantLabel  string
+		wantSource string
+		wantBase   string
+	}{
+		{"newer base", "/api/v1/datasets/journey?repo=data&ref=" + c1.ID + "&base=" + c2.ID,
+			client.DatasetJourneyBaseRelationshipComparisonBase, client.DatasetJourneyBaseRelationshipLabelComparisonBase, "explicit", c2.ID},
+		{"older non-parent base", "/api/v1/datasets/journey?repo=data&ref=" + c2.ID + "&base=" + c0.ID,
+			client.DatasetJourneyBaseRelationshipComparisonBase, client.DatasetJourneyBaseRelationshipLabelComparisonBase, "explicit", c0.ID},
+		{"other branch base", "/api/v1/datasets/journey?repo=data&ref=" + c2.ID + "&base=" + cOther.ID,
+			client.DatasetJourneyBaseRelationshipComparisonBase, client.DatasetJourneyBaseRelationshipLabelComparisonBase, "explicit", cOther.ID},
+		{"implicit immediate parent", "/api/v1/datasets/journey?repo=data&ref=" + c2.ID,
+			client.DatasetJourneyBaseRelationshipParent, client.DatasetJourneyBaseRelationshipLabelParent, "parent", c1.ID},
+		{"explicit immediate parent simplified", "/api/v1/datasets/journey?repo=data&ref=" + c2.ID + "&base=" + c1.ID,
+			client.DatasetJourneyBaseRelationshipParent, client.DatasetJourneyBaseRelationshipLabelParent, "explicit", c1.ID},
+		{"no base", "/api/v1/datasets/journey?repo=data&ref=" + c0.ID,
+			client.DatasetJourneyBaseRelationshipNone, client.DatasetJourneyBaseRelationshipLabelComparisonBase, "none", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out client.DatasetJourney
+			if code := datasetTestGet(t, h, tc.path, &out); code != http.StatusOK {
+				t.Fatalf("journey status = %d", code)
+			}
+			rel := out.BaseRelationship
+			if rel == nil || rel.Kind != tc.wantKind || rel.Label != tc.wantLabel || rel.Source != tc.wantSource || rel.Commit != tc.wantBase {
+				t.Fatalf("baseRelationship = %+v, want kind=%s label=%s source=%s commit=%s", rel, tc.wantKind, tc.wantLabel, tc.wantSource, tc.wantBase)
+			}
+			if out.Summary == nil || out.Summary.DataChanged.BaseRelationship != tc.wantKind || out.Summary.DataChanged.BaseLabel != tc.wantLabel {
+				t.Fatalf("summary dataChanged = %+v", out.Summary)
+			}
+			inc := out.IncidentSummary
+			if inc == nil || inc.BaseRelationship != tc.wantKind || inc.BaseLabel != tc.wantLabel {
+				t.Fatalf("incident relationship = %+v", inc)
+			}
+			wantLine := tc.wantLabel + ": "
+			if tc.wantBase == "" {
+				wantLine += "none resolved"
+			} else if tc.wantKind == client.DatasetJourneyBaseRelationshipParent {
+				wantLine += "data at commit " + tc.wantBase
+			} else {
+				wantLine += "data at commit " + tc.wantBase
+			}
+			if !strings.Contains(inc.Text, wantLine) {
+				t.Fatalf("incident text missing %q:\n%s", wantLine, inc.Text)
+			}
+			if strings.Contains(inc.Text, "Previous:") {
+				t.Fatalf("incident text still uses Previous label:\n%s", inc.Text)
+			}
+		})
 	}
 }

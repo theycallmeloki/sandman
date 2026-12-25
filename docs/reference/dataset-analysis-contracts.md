@@ -58,27 +58,41 @@ and promotion plan are resolved once per request and shared by the comparison
 and promotion/recovery stages. `client.DatasetJourney` carries
 the requested display metadata in `requested` (`repo`, `ref`, optional
 `base`/`destination` and requested focus `job`/`pipeline`), the resolved
-immutable snapshot in `subject`/`base`, the resolved `focus`, and mutable
-branch-head observations separately in `observed`
-(`subjectHead`/`destinationHead`, each with `repo`, `branch`, `commit`,
-`snapshotCommit`, `available`, `moved`, `changedDuringRequest`). When an
-observed head differs from the snapshot or moves during the request, the
-document keeps the snapshot facts and reports explicit gaps
+immutable snapshot in `subject`/`base`, `baseRelationship` (`kind` `parent`
+with label `Parent revision` for a verified immediate parent — implicit or
+explicit — `comparison_base` with label `Comparison base` for any other base,
+or `none`; argument order never implies chronology), the resolved `focus`
+(`stage`, optional `jobId`/`pipeline`, `available`, optional `historical` and
+`unavailableReason`), and mutable branch-head observations separately in
+`observed` (`subjectHead`/`destinationHead`, each with `repo`, `branch`,
+`commit`, `snapshotCommit`, `available`, `moved`, `changedDuringRequest`).
+When an observed head differs from the snapshot or moves during the request,
+the document keeps the snapshot facts and reports explicit gaps
 (`current_head_moved`, `branch_moved_during_request`,
 `current_head_unavailable`, `destination_head_moved`,
 `destination_moved_during_request`, `destination_head_unavailable`) and the
 dataset-stage `branch_moved` reason. A deleted destination branch returns
 200 with the unchanged historical findings snapshot and explicit
 `promotion_plan_unavailable` and `recovery_target_unavailable` gaps; malformed
-destination refs stay 400 and promotion mutations stay strict. A contradictory
-job/pipeline focus returns `focus_mismatch` and an unrelated standalone
-pipeline returns `pipeline_not_related`. The reproducible route and CLI
-command both verify `--snapshot <findingsSnapshot>` and carry resolved
-focus/limits; the CLI/browser supplement the effective credential-free
-`--addr` when known. A branch request whose branch advances
-during the request returns the same stage facts as a direct commit-id request
-for the resolved commit. See [dataset-page-api.md](dataset-page-api.md) for
-the full nine-stage contract.
+destination refs stay 400 and promotion mutations stay strict. A deleted
+producer job whose relationship is proven by durable producer
+disposition/provenance/managed-output evidence returns 200 with
+`focus.available: false`, `focus.historical: true`, an explicit
+`unavailableReason`, a `producer_job_unreadable` gap stating that durable
+producer disposition evidence remains, `producer-disposition` evidence, and no
+fabricated job/manifest execution details; the findings snapshot changes
+honestly so a previously captured digest reports `snapshotMatch: false`. An
+unrelated or unprovable producer returns `400 job_not_related` with an
+actionable message and revision-only `recoveryLink`
+(`#/investigate/<repo>/<subjectCommit>`); a deleted source revision stays
+`404`. A contradictory job/pipeline focus returns `focus_mismatch` and an
+unrelated standalone pipeline returns `pipeline_not_related` (both carrying
+`recoveryLink`). The reproducible route and CLI command both verify
+`--snapshot <findingsSnapshot>` and carry resolved focus/limits; the
+CLI/browser supplement the effective credential-free `--addr` when known. A
+branch request whose branch advances during the request returns the same stage
+facts as a direct commit-id request for the resolved commit. See
+[dataset-page-api.md](dataset-page-api.md) for the full nine-stage contract.
 
 ## Wire conventions
 

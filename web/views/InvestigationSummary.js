@@ -159,7 +159,7 @@ export default {
         <template v-if="changed">
           <span class="k">data changed</span>
           <span>
-            <span v-if="changed.available">changed files: {{ changed.changedFiles }}<template v-if="changed.baseCommit"> · base <span class="ds-mono">{{ changed.baseCommit }}</span></template></span>
+            <span v-if="changed.available">changed files: {{ changed.changedFiles }}<template v-if="changed.baseCommit"> · {{ changed.baseLabel || "comparison base" }} <span class="ds-mono">{{ changed.baseCommit }}</span></template></span>
             <span v-else>{{ changed.message }}</span>
             <span class="muted"> · files {{ changed.files }} · bytes {{ changed.bytes }}</span>
           </span>

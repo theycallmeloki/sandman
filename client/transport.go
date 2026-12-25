@@ -15,6 +15,7 @@ type Error struct {
 	Status                int
 	Code                  string
 	Message               string
+	RecoveryLink          string
 	OldestAvailableSeq    int64
 	OldestAvailableCursor string
 }
@@ -122,6 +123,7 @@ func decodeError(status int, body []byte) error {
 		Branch                string `json:"branch"`
 		Expected              string `json:"expected"`
 		Actual                string `json:"actual"`
+		RecoveryLink          string `json:"recoveryLink"`
 		OldestAvailableSeq    int64  `json:"oldestAvailableSeq"`
 		OldestAvailableCursor string `json:"oldestAvailableCursor"`
 	}
@@ -130,6 +132,7 @@ func decodeError(status int, body []byte) error {
 			Status:                status,
 			Code:                  e.Code,
 			Message:               e.Error,
+			RecoveryLink:          e.RecoveryLink,
 			OldestAvailableSeq:    e.OldestAvailableSeq,
 			OldestAvailableCursor: e.OldestAvailableCursor,
 		}

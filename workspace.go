@@ -42,9 +42,10 @@ var errWorkspaceNewerState = errors.New("workspace state written by a newer sand
 // apiStatusError carries an HTTP status and stable machine-readable code
 // through hErr to the uniform error envelope.
 type apiStatusError struct {
-	status int
-	code   string
-	msg    string
+	status       int
+	code         string
+	msg          string
+	recoveryLink string
 }
 
 func (e *apiStatusError) Error() string { return e.msg }

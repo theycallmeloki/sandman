@@ -298,7 +298,11 @@ func hErr(h handler) http.HandlerFunc {
 			}
 			var statusErr *apiStatusError
 			if errors.As(err, &statusErr) {
-				writeErrCode(w, statusErr.status, statusErr.code, statusErr.msg)
+				if statusErr.recoveryLink != "" {
+					writeErrCodeWithRecovery(w, statusErr.status, statusErr.code, statusErr.msg, statusErr.recoveryLink)
+				} else {
+					writeErrCode(w, statusErr.status, statusErr.code, statusErr.msg)
+				}
 				return
 			}
 			code := http.StatusBadRequest

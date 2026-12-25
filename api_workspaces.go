@@ -185,3 +185,11 @@ func writeErrCode(w http.ResponseWriter, code int, errCode, msg string) {
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": errCode})
 }
+
+// writeErrCodeWithRecovery writes an error envelope carrying a stable
+// machine-readable code plus an actionable recovery link.
+func writeErrCodeWithRecovery(w http.ResponseWriter, code int, errCode, msg, recoveryLink string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": errCode, "recoveryLink": recoveryLink})
+}

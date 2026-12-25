@@ -56,7 +56,7 @@ import {
   waitForSpawn,
 } from "./browser/harness.mjs";
 import { BROWSER_FIXTURE } from "./browser/fixtures.mjs";
-import { exerciseDashboardFlow, exerciseQualityFailureFlow } from "./browser/investigation.mjs";
+import { exerciseDashboardFlow, exerciseHistoricalProducerFocusFlow, exerciseQualityFailureFlow } from "./browser/investigation.mjs";
 import { exerciseRevisionComparisonFlow } from "./browser/comparison.mjs";
 import { exerciseRecoveryFlow } from "./browser/recovery.mjs";
 import { exercisePromotionFlow } from "./browser/promotion.mjs";
@@ -313,6 +313,9 @@ async function runSmoke(opts) {
     const qualityFailureResult = await runStep("failed-quality investigation presentation", () =>
       exerciseQualityFailureFlow(cdp, sessionId, deadline, port, baseURL, flowResult.fixture),
     );
+    const historicalFocusResult = await runStep("historical producer focus after job deletion", () =>
+      exerciseHistoricalProducerFocusFlow(cdp, sessionId, deadline, port, baseURL, flowResult.fixture),
+    );
     const a11yChecks = [
       ...flowResult.a11y,
       ...compareResult.a11y,
@@ -321,6 +324,7 @@ async function runSmoke(opts) {
       ...promotionResult.a11y,
       ...keyboardResult.a11y,
       ...qualityFailureResult.a11y,
+      ...historicalFocusResult.a11y,
     ];
 
     const unexpectedBlocked = state.blocked.filter((b) => b.url !== probeURL);

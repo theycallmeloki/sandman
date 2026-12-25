@@ -491,8 +491,16 @@ func journeySummaryWhy(out *client.DatasetJourney) []client.DatasetJourneySummar
 
 func journeySummaryDataChanged(out *client.DatasetJourney, dataset, comparison client.DatasetJourneyStage) client.DatasetJourneySummaryDataChanged {
 	changed := client.DatasetJourneySummaryDataChanged{
-		Files: dataset.Counts["files"],
-		Bytes: dataset.Counts["bytes"],
+		Files:            dataset.Counts["files"],
+		Bytes:            dataset.Counts["bytes"],
+		BaseRelationship: client.DatasetJourneyBaseRelationshipNone,
+		BaseLabel:        client.DatasetJourneyBaseRelationshipLabelComparisonBase,
+	}
+	if out.BaseRelationship != nil {
+		changed.BaseRelationship = out.BaseRelationship.Kind
+		if out.BaseRelationship.Label != "" {
+			changed.BaseLabel = out.BaseRelationship.Label
+		}
 	}
 	if out.Base != nil && out.Base.Commit != "" {
 		changed.BaseCommit = out.Base.Commit
@@ -508,7 +516,7 @@ func journeySummaryDataChanged(out *client.DatasetJourney, dataset, comparison c
 	}
 	changed.Available = true
 	changed.ChangedFiles = count
-	changed.Message = fmt.Sprintf("%d changed file(s) vs %s", changed.ChangedFiles, journeyShortID(out.Base.Commit))
+	changed.Message = fmt.Sprintf("%d changed file(s) vs %s %s", changed.ChangedFiles, strings.ToLower(changed.BaseLabel), journeyShortID(out.Base.Commit))
 	if comparison.Status == client.DatasetJourneyStatusUnknown {
 		changed.Message += " (comparison evidence has gaps)"
 	}
@@ -683,15 +691,21 @@ func journeyFindingsSnapshot(out *client.DatasetJourney, limits journeyLimits) s
 		ComparisonBaseCommit string         `json:"comparisonBaseCommit"`
 		JobID                string         `json:"jobId"`
 		Pipeline             string         `json:"pipeline"`
+		FocusAvailable       bool           `json:"focusAvailable"`
+		FocusHistorical      bool           `json:"focusHistorical"`
+		FocusUnavailable     string         `json:"focusUnavailable"`
 		Limits               map[string]int `json:"limits"`
 		Stages               []snapStage    `json:"stages"`
 	}
 	doc := snapDoc{
-		SchemaVersion: client.DatasetJourneySchemaVersion,
-		SubjectRepo:   out.Subject.Repo,
-		SubjectCommit: out.Subject.Commit,
-		JobID:         out.Focus.JobID,
-		Pipeline:      out.Focus.Pipeline,
+		SchemaVersion:    client.DatasetJourneySchemaVersion,
+		SubjectRepo:      out.Subject.Repo,
+		SubjectCommit:    out.Subject.Commit,
+		JobID:            out.Focus.JobID,
+		Pipeline:         out.Focus.Pipeline,
+		FocusAvailable:   out.Focus.Available,
+		FocusHistorical:  out.Focus.Historical,
+		FocusUnavailable: out.Focus.UnavailableReason,
 		Limits: map[string]int{
 			"jobsLimit": limits.JobsLimit, "evaluationsLimit": limits.EvaluationsLimit,
 			"maxFiles": limits.MaxFiles, "maxRows": limits.MaxRows, "maxBytes": limits.MaxBytes,

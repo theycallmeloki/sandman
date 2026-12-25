@@ -46,13 +46,30 @@ page APIs below add bounded, composable views over the same durable evidence.
   `comparison`, `promotion`, `recovery_rollback`, in that order, always all
   nine). Optional query: `base` (same-repo ref), `destination`
   (`<repo>@<branch>` or branch; otherwise the inferred effective branch),
-  `job` (producer job or output-commit job for the revision; an unrelated
-  job returns `400 job_not_related`), `pipeline` (focus; a pipeline
-  contradicting a focused job's producing pipeline returns
+  `job` (producer job or output-commit job for the revision), `pipeline`
+  (focus; a pipeline contradicting a focused job's producing pipeline returns
   `400 focus_mismatch`, and a standalone pipeline not tied to the revision's
   producing pipelines returns `400 pipeline_not_related`), `jobsLimit`
   (100/1000), `evaluationsLimit` (20/100), `maxFiles` (50/200), `maxRows`
-  (500/5000), `maxBytes` (1048576/8388608). Each stage carries a closed
+  (500/5000), `maxBytes` (1048576/8388608). Producer-focus resilience:
+  - An existing related producer resolves normally (`focus.available: true`).
+  - A deleted producing job whose relationship is proven by durable producer
+    disposition, provenance, or managed-output evidence returns `200` with
+    the historical investigation and `focus: {stage: "job", jobId, pipeline,
+    available: false, historical: true, unavailableReason}`; the job stage
+    keeps the explicit `producer_job_unreadable` gap ("durable producer
+    disposition evidence remains"), emits `producer-disposition` evidence,
+    omits fabricated job/manifest evidence and links, and the findings
+    snapshot changes honestly (`snapshotMatch: false` on the old digest).
+  - A deleted producer without provable relationship, or an existing
+    unrelated producer, returns `400 job_not_related` with an actionable
+    message and a revision-only `recoveryLink` (and the same link in the
+    message) pointing at `#/investigate/<repo>/<subjectCommit>`. The same
+    `recoveryLink` accompanies `focus_mismatch`/`pipeline_not_related`.
+  - A deleted focused source revision returns `404` revision-not-found, never
+    a misleading focus error. Existing valid focus, contradiction rejection,
+    immutable navigation, snapshot checking, and strict promotion safety are
+    unchanged. Each stage carries a closed
   `status` with precedence `blocked` → `unknown` → `not_applicable` →
   `attention` → `ok`, `counts`, `reasons[]` (`code`, `blocking`,
   `message`), `gaps[]`, `evidence[]` (`kind`, `id`, `target`), `links[]`
@@ -95,9 +112,17 @@ page APIs below add bounded, composable views over the same durable evidence.
   recovery as applicable. The nine stage identities, order, labels, summary
   selection, and historical snapshot inclusion come from one stage
   definition; promotion and recovery are live observations excluded from the
-  findings snapshot. `focus` carries the resolved stage/job/pipeline (a job
-  focus derives its pipeline from the producing job) while `requested`
-  preserves the caller's requested job/pipeline metadata.
+  findings snapshot. `focus` carries the resolved stage/job/pipeline plus
+  `available`, optional `historical`, and `unavailableReason` (a job focus
+  derives its pipeline from the producing job) while `requested` preserves
+  the caller's requested job/pipeline metadata. Top-level `baseRelationship`
+  encodes the revision relationship model: `kind: "parent"` with label
+  `Parent revision` when the resolved base is the subject's verified
+  immediate parent (implicit or explicitly supplied),
+  `kind: "comparison_base"` with label `Comparison base` for any other base
+  (newer, older, or other branch), or `kind: "none"` when no base resolved;
+  chronology is never inferred from argument order. Summary `dataChanged`
+  repeats `baseRelationship`/`baseLabel` beside `baseCommit`.
 - **Immutable navigation identity.** The journey separates snapshot navigation
   from live-branch navigation. `navigation` carries `requestedRepo`,
   `requestedRef`, optional `requestedBase`/`requestedDestination`,
@@ -142,7 +167,9 @@ page APIs below add bounded, composable views over the same durable evidence.
   job, quality, and comparison stage summaries joined verbatim),
   `why[]` (`stage`, `code`, `blocking`, `message` collected from stage
   reasons and top-level gaps, capped deterministically), `dataChanged`
-  (`available`, `baseCommit`, `changedFiles`, `files`, `bytes`, `message`;
+  (`available`, `baseCommit`, optional `baseRelationship`/`baseLabel`,
+  `changedFiles`, `files`, `bytes`, `message` — for example `N changed
+  file(s) vs parent revision <commit>` or `vs comparison base <commit>`;
   unavailable when no base resolved and comparison evidence is missing),
   `trust` (`complete`, `truncated`, `gaps`, `qualityStatus`, optional
   `qualityOutcome`, `message`), and `nextSteps[]` (`rel`, `label`, `href`,
@@ -180,20 +207,37 @@ page APIs below add bounded, composable views over the same durable evidence.
   reuses the authoritative `summary`, pinned `reproducible` identity/route,
   stage facts, and evidence classification without a new endpoint, external
   service, or persistent entity. Structured fields are `dataset`, `execution`,
-  `cause`, `output`, `promotion`, `previous`, `evidence`,
-  `investigationLink` (the pinned hash route, or `unavailable`),
-  `snapshotAvailable`, `snapshotStatus` (including matches/differs from a
-  shared snapshot when verified), optional `findingsSnapshot`, and the
-  plain-text `text`. `text` has one labelled line per field (`Dataset:`,
-  `Execution:`, `Cause:`, `Output:`, `Promotion:`, `Previous:`, `Evidence:`,
-  `Investigation link:`, `Snapshot:`) plus a read-only note; blocking causes
-  are copied verbatim from summary reasons, unknown/unavailable execution,
-  promotion, evidence, link, or snapshot state is named explicitly, live
-  destination movement is reported separately from the pinned snapshot, and
-  no remediation actions are inferred. The CLI renders the incident summary
-  in human output and `sandman investigate --incident` prints only the
-  copyable text; the investigation summary card exposes an accessible
-  **Copy incident summary** action and read-only incident text.
+  `causeKind`, `cause`, `limitations[]`, `output`, `promotion`,
+  `baseRelationship`, `baseLabel`, `base`, `evidence`, `investigationLink`
+  (absolute dashboard URL when a safe request origin is known, otherwise the
+  pinned relative hash route or `unavailable`), optional
+  `investigationCommand` (reproducible CLI command fallback when only a
+  relative route is emitted), `snapshotAvailable`, `snapshotStatus` (including
+  matches/differs from a shared snapshot when verified), optional
+  `findingsSnapshot`, and the plain-text `text`. `text` has one labelled line
+  per field (`Dataset:`, `Execution:`, `Cause:`, `Limitations:`, `Output:`,
+  `Promotion:`, `Parent revision:` or `Comparison base:`, `Evidence:`,
+  `Investigation link:`, optional `Investigation command:`, `Snapshot:`) plus
+  a read-only note. Cause semantics are explicit: `causeKind` is
+  `execution_failed`, `quality_failed`, or `promotion_blocked` when recorded
+  blocking reasons demonstrate a failure or block; `unknown` when producer
+  execution evidence is unavailable; and `none` with `Cause: no execution
+  failure identified` for manual/no-producer or successful executions with no
+  blocking cause. Missing optional evidence (for example an inapplicable
+  quality policy, unavailable cost estimate, evidence gaps, or truncation) is
+  listed in `Limitations:` and `Evidence:` and is never presented as a cause;
+  evidence lines never repeat the `evidence incomplete` phrase already carried
+  by the status. Blocking causes are copied verbatim from summary reasons,
+  live destination movement is reported separately from the pinned snapshot,
+  and no remediation actions are inferred. The CLI renders the incident
+  summary in human output and `sandman investigate --incident` prints only the
+  copyable text: with a safe control-plane/dashboard origin it makes the link
+  absolute; without one it keeps the relative route and appends
+  `Investigation command:` with the reproducible credential-free command. The
+  dashboard keeps the server text unmutated, qualifies the copied link with
+  the current origin, and otherwise uses the same command fallback; the
+  investigation summary card exposes an accessible **Copy incident summary**
+  action and read-only incident text.
 - **Reproducible investigation link and command.** Top-level `reproducible`
   identifies the shareable investigation: `repo`, pinned `subjectCommit`,
   optional `comparisonBaseCommit`, `jobId`, `pipeline`, `destination`,
@@ -933,7 +977,7 @@ patterns (`web/app.js`):
 | `/datasets/file` | `maxBytes` 262144/1048576; `maxRows` 200/1000 | 400 invalid path/limits; 404 path; `previewAvailable:false` reason; `truncated`/`truncation`. |
 | `/datasets/changed-files` | `limit` 200/1000; offset; base same-repo | 400 invalid base/limits; 404 missing; `hasBase`, `baseSource`, pagination, summary full. |
 | `/datasets/compare` | `jobsLimit` 100/1000; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional same-repo `base`/`destination` | 400 invalid ref/base/bounds/assumptions; 404 missing repo/revision or unresolvable destination; deterministic document with explicit statuses, gaps, truncation, and evidence targets. |
-| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline`/`snapshot`/`destinationCommit` | 400 invalid query/ref/base/bounds or `job_not_related`/`focus_mismatch`/`pipeline_not_related`/invalid destination; 404 missing repo/revision/base; deleted/moved destination returns 200 historical findings with explicit promotion/recovery unavailability or movement gaps; fixed nine stages with closed statuses, reasons, gaps, evidence, links; additive concise `summary` and `reproducible` identity; subject/base/destination resolved once with separate `requested`, `navigation` identity, and `observed` head metadata; snapshot links/evidence pinned to resolved subject/base commits (`mode: "snapshot"`, `commit`, pinned `ref`/`base`) while explicitly labelled `mode: "live"` links follow mutable branch refs (`latest-browse`, `branch-history`, `destination-live`); promotion source pinned to subject commit with live destination observation separate from `findingsSnapshot`; snapshot mismatch reported via `snapshotMatch` rather than error; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
+| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline`/`snapshot`/`destinationCommit` | 400 invalid query/ref/base/bounds or `job_not_related`/`focus_mismatch`/`pipeline_not_related`/invalid destination (focus rejections carry `recoveryLink`); 404 missing repo/revision/base (deleted source revision stays 404); deleted verified producer returns 200 historical findings with explicit unavailable focus; deleted/moved destination returns 200 historical findings with explicit promotion/recovery unavailability or movement gaps; fixed nine stages with closed statuses, reasons, gaps, evidence, links; additive concise `summary`, `baseRelationship`, `reproducible`, and `incidentSummary` (cause vs limitations, parent/comparison-base labels, absolute link or command fallback); subject/base/destination resolved once with separate `requested`, `navigation` identity, and `observed` head metadata; snapshot links/evidence pinned to resolved subject/base commits (`mode: "snapshot"`, `commit`, pinned `ref`/`base`) while explicitly labelled `mode: "live"` links follow mutable branch refs (`latest-browse`, `branch-history`, `destination-live`); promotion source pinned to subject commit with live destination observation separate from `findingsSnapshot`; snapshot mismatch reported via `snapshotMatch` rather than error; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
 | `/datasets/quality` | `jobsLimit` 50/200; `evaluationsLimit` 20/100 | 404 missing repo/ref; unavailable/missing/truncated gaps; never pass on missing required evidence. |
 | `/datasets/consumers` | `jobsLimit` 100/1000 | 404 missing; warnings sorted; jobs bounded with count/truncated. |
 | `/datasets/history` | `limit` 50/200; cap 10000 ancestors | 404 missing; `truncated`/`gaps`; `total` may be explicit null when not counted within bounds. |

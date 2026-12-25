@@ -234,6 +234,9 @@ export function journeyFocus(journey) {
       stage: String(f.stage || "dataset"),
       jobId: String(f.jobId || ""),
       pipeline: String(f.pipeline || ""),
+      available: f.available !== false,
+      historical: f.historical === true,
+      unavailableReason: String(f.unavailableReason || ""),
     },
   };
 }
@@ -277,15 +280,23 @@ export function journeyAnswerState(status) {
 export function journeyIncidentSummary(journey) {
   const raw = journey && journey.incidentSummary && typeof journey.incidentSummary === "object" ? journey.incidentSummary : null;
   if (!raw) return null;
+  const limitations = Array.isArray(raw.limitations)
+    ? raw.limitations.map((v) => String(v || "")).filter((v) => v !== "")
+    : [];
   return {
     dataset: String(raw.dataset || ""),
     execution: String(raw.execution || ""),
+    causeKind: String(raw.causeKind || ""),
     cause: String(raw.cause || ""),
+    limitations,
     output: String(raw.output || ""),
     promotion: String(raw.promotion || ""),
-    previous: String(raw.previous || ""),
+    baseRelationship: String(raw.baseRelationship || ""),
+    baseLabel: String(raw.baseLabel || ""),
+    base: String(raw.base || ""),
     evidence: String(raw.evidence || ""),
     investigationLink: String(raw.investigationLink || ""),
+    investigationCommand: String(raw.investigationCommand || ""),
     snapshotAvailable: raw.snapshotAvailable === true,
     snapshotStatus: String(raw.snapshotStatus || ""),
     findingsSnapshot: String(raw.findingsSnapshot || ""),
@@ -293,17 +304,106 @@ export function journeyIncidentSummary(journey) {
   };
 }
 
-// journeyIncidentText returns the copyable incident summary text. When a
-// dashboard origin is known, the pinned investigation link is made absolute so
-// pasted text resolves against the same control plane; every other field stays
-// verbatim from the server.
+// journeyBaseRelationship exposes the explicit parent-vs-comparison-base
+// relationship model without inferring chronology from argument order.
+export function journeyBaseRelationship(journey) {
+  const rel = journey && journey.baseRelationship && typeof journey.baseRelationship === "object"
+    ? journey.baseRelationship
+    : null;
+  if (!rel) return null;
+  const kind = String(rel.kind || "none");
+  return {
+    kind,
+    label: String(rel.label || (kind === "parent" ? "Parent revision" : "Comparison base")),
+    source: String(rel.source || "none"),
+    repo: String(rel.repo || ""),
+    ref: String(rel.ref || ""),
+    commit: String(rel.commit || ""),
+  };
+}
+
+function setIncidentTextLine(lines, prefix, replacement) {
+  let found = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith(prefix)) {
+      lines[i] = replacement;
+      found = true;
+      break;
+    }
+  }
+  return { lines, found };
+}
+
+function insertAfterIncidentLine(lines, prefix, line) {
+  let at = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith(prefix)) {
+      at = i;
+      break;
+    }
+  }
+  if (at >= 0) {
+    lines.splice(at + 1, 0, line);
+  } else {
+    lines.push(line);
+  }
+  return lines;
+}
+
+function journeyAbsoluteIncidentLink(link, base) {
+  const raw = String(link || "").trim();
+  if (!raw || raw === "unavailable") return raw;
+  if (/^https?:\/\//.test(raw)) return raw;
+  if (!base) return raw;
+  return base + "/" + raw.replace(/^\/+/, "");
+}
+
+// journeyIncidentText returns the copyable incident summary text without
+// mutating the server document. When a dashboard origin is known the pinned
+// investigation link is made absolute (and any CLI-command fallback line is
+// removed); when the origin is unknown the relative route stays and the
+// reproducible CLI command is included alongside it. Credentials never enter
+// the origin (journeyConnectionAddr rejects userinfo).
 export function journeyIncidentText(journey, originAndPath = "") {
   const inc = journeyIncidentSummary(journey);
   if (!inc || !inc.text) return "";
-  const base = String(originAndPath || "").replace(/[#?].*$/, "").replace(/\/+$/, "");
-  if (!base || !inc.investigationLink || inc.investigationLink === "unavailable") return inc.text;
-  const pinned = base + "/" + inc.investigationLink.replace(/^\/+/, "");
-  return inc.text.split("Investigation link: " + inc.investigationLink).join("Investigation link: " + pinned);
+  for (const line of inc.text.split("\n")) {
+    if (line.startsWith("Investigation command:")) {
+      inc.investigationCommand = inc.investigationCommand || line.slice("Investigation command:".length).trim();
+      break;
+    }
+  }
+  let base = "";
+  if (originAndPath) {
+    const raw = String(originAndPath).replace(/\/+$/, "");
+    // Only a credential-free origin (no userinfo) qualifies the link.
+    const schemeAt = raw.indexOf("://");
+    if (schemeAt > 0) {
+      const scheme = raw.slice(0, schemeAt);
+      const rest = raw.slice(schemeAt + 3).replace(/[#?].*$/, "").replace(/\/+$/, "");
+      const host = rest.split("/")[0];
+      if ((scheme === "http" || scheme === "https") && host && !host.includes("@") && journeyConnectionAddr(host)) {
+        base = scheme + "://" + host;
+      }
+    }
+  }
+  let lines = inc.text.split("\n");
+  if (inc.investigationLink && inc.investigationLink !== "unavailable") {
+    const target = journeyAbsoluteIncidentLink(inc.investigationLink, base);
+    const updated = setIncidentTextLine(lines, "Investigation link:", "Investigation link: " + target);
+    if (updated.found) lines = updated.lines;
+    if (base) {
+      lines = lines.filter((line) => !line.startsWith("Investigation command:"));
+    } else {
+      const command = inc.investigationCommand || journeyCLICommand(journey, "");
+      if (command) {
+        const line = "Investigation command: " + command;
+        const updatedCmd = setIncidentTextLine(lines, "Investigation command:", line);
+        lines = updatedCmd.found ? updatedCmd.lines : insertAfterIncidentLine(lines, "Investigation link:", line);
+      }
+    }
+  }
+  return lines.join("\n");
 }
 
 // journeyStatusState maps the closed journey status vocabulary onto the Eva

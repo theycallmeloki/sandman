@@ -8,6 +8,7 @@ import {
   datasetHref,
   investigateHref,
   investigationShareLink,
+  journeyBaseRelationship,
   journeyCLICommand,
   journeyFocus,
   journeyLiveDestination,
@@ -64,6 +65,7 @@ export default {
     gaps() { return this.journey && Array.isArray(this.journey.gaps) ? this.journey.gaps : []; },
     snapshot() { return journeySnapshotSummary(this.journey); },
     navigation() { return journeyNavigation(this.journey); },
+    baseRelationship() { return journeyBaseRelationship(this.journey); },
     focusView() { return journeyFocus(this.journey); },
     reproducible() { return journeyReproducible(this.journey); },
     shareLink() {
@@ -316,7 +318,7 @@ export default {
                 <span class="k">promotion destination</span><span v-if="navigation.promotionDestination">{{ navigation.promotionDestination }} <span class="ds-mono">{{ shortCommit(navigation.promotionDestinationCommit) }}</span><template v-if="navigation.promotionDestinationHeadAvailable"> <span class="muted">(current head <span class="ds-mono">{{ shortCommit(navigation.promotionDestinationHead) }}</span>)</span></template></span><span v-else class="muted">none</span>
               </template>
               <span class="k">branch / tag</span><span>{{ journey.subject.branch || "—" }}<span v-if="journey.subject.tag"> · tag {{ journey.subject.tag }}</span></span>
-              <span class="k">base</span><span v-if="journey.base">{{ journey.base.repo }}@{{ journey.base.ref }} <span class="ds-mono">{{ shortCommit(journey.base.commit) }}</span></span><span v-else class="muted">none</span>
+              <span class="k">{{ baseRelationship ? baseRelationship.label : "base" }}</span><span v-if="journey.base">{{ journey.base.repo }}@{{ journey.base.ref }} <span class="ds-mono">{{ shortCommit(journey.base.commit) }}</span><span v-if="baseRelationship && baseRelationship.source" class="muted"> ({{ baseRelationship.source }})</span></span><span v-else class="muted">none</span>
               <span class="k">destination</span><span v-if="journey.destination">{{ destinationLabel(journey.destination) }} <span class="ds-mono">{{ shortCommit(journey.destination.commit) }}</span></span><span v-else class="muted">none</span>
               <span class="k" v-for="h in observedHeads" :key="'obs-' + h.role">{{ h.label }}</span>
               <span v-for="h in observedHeads" :key="'obs-val-' + h.role">
@@ -325,7 +327,7 @@ export default {
                 <span class="muted"> (snapshot <span class="ds-mono">{{ shortCommit(h.snapshotCommit) }}</span>)</span>
                 <span class="pill" :class="h.warning ? 'failure' : ''">{{ h.warning || "matches snapshot" }}</span>
               </span>
-              <span class="k">focus</span><span>stage {{ journey.focus.stage }}<template v-if="journey.focus.jobId"> · job {{ journey.focus.jobId }}</template><template v-if="journey.focus.pipeline"> · pipeline {{ journey.focus.pipeline }}</template></span>
+              <span class="k">focus</span><span>stage {{ journey.focus.stage }}<template v-if="journey.focus.jobId"> · job {{ journey.focus.jobId }}</template><template v-if="journey.focus.pipeline"> · pipeline {{ journey.focus.pipeline }}</template><template v-if="focusView && !focusView.resolved.available"> · <span class="pill failure">historical focus; producer record unavailable</span> <span class="muted">{{ focusView.resolved.unavailableReason }}</span></template></span>
               <span class="k">requested focus</span><span v-if="focusView && (focusView.requested.jobId || focusView.requested.pipeline)"><template v-if="focusView.requested.jobId">job {{ focusView.requested.jobId }}</template><template v-if="focusView.requested.jobId && focusView.requested.pipeline"> · </template><template v-if="focusView.requested.pipeline">pipeline {{ focusView.requested.pipeline }}</template></span><span v-else class="muted">none</span>
               <span class="k">complete</span><span>{{ journey.complete ? "yes" : "no" }}<template v-if="journey.truncated"> · truncated</template> · {{ gaps.length }} gap(s)</span>
             </div>

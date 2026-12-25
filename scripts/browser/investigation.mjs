@@ -316,7 +316,9 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
   assertIncludes(investigation.incidentText, "Cause: ", "incident summary cause");
   assertIncludes(investigation.incidentText, "Output: ", "incident summary output");
   assertIncludes(investigation.incidentText, "Promotion: ", "incident summary promotion");
-  assertIncludes(investigation.incidentText, "Previous: ", "incident summary previous");
+  assertIncludes(investigation.incidentText, "Parent revision: ", "incident summary verified parent relationship");
+  assertIncludes(investigation.incidentText, "Limitations: ", "incident summary explicit limitations");
+  assertIncludes(investigation.summaryText, "Parent revision", "investigation renders verified parent relationship label");
   assertIncludes(investigation.incidentText, "Evidence: incomplete", "incident summary evidence classification");
   assertIncludes(investigation.incidentText, "Investigation link: " + baseURL + "/#/investigate/", "incident summary pinned link");
   assertIncludes(investigation.incidentText, "Snapshot: available", "incident summary snapshot availability");
@@ -770,4 +772,105 @@ export async function exerciseQualityFailureFlow(cdp, sessionId, deadline, port,
   assertIncludes(view.incidentText, "Snapshot: available", "failed-quality incident snapshot availability");
   const a11y = [await assertViewAccessibility(cdp, sessionId, "failed-quality investigation view")];
   return { view, a11y };
+}
+
+// exerciseHistoricalProducerFocusFlow reproduces the shared focused-link
+// regression in the real browser: capture a focused investigation link while
+// the producing job exists, delete the job record through the API, then
+// reopen the shared link. Durable producer disposition evidence proves the
+// historical relationship, so the page stays 200 with an explicit unavailable
+// focus indicator, an honest findings-snapshot mismatch, and no fabricated
+// execution details; the unfocused revision remains available.
+export async function exerciseHistoricalProducerFocusFlow(cdp, sessionId, deadline, port, baseURL, fixture) {
+  const f = BROWSER_FIXTURE;
+  const enc = encodeURIComponent;
+  const baseJob = (fixture.jobs || []).find((j) => j && j.state === "success" && j.outputCommit === fixture.baseDatasetCommit);
+  if (!baseJob || !baseJob.id) {
+    throw new Error(`historical focus fixture base job not found for ${fixture.baseDatasetCommit}: ${JSON.stringify((fixture.jobs || []).map((j) => ({ id: j.id, state: j.state, outputCommit: j.outputCommit })))}`);
+  }
+  const focusHref = `#/investigate/${enc(f.datasetRepo)}/${enc(fixture.baseDatasetCommit)}?job=${enc(baseJob.id)}`;
+  const nav = await cdp.send("Page.navigate", { url: baseURL + "/" + focusHref }, sessionId);
+  if (nav.errorText) throw new Error(`historical producer focus navigation failed: ${nav.errorText}`);
+  const captured = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const input = document.querySelector('input[aria-label="reproducible investigation link"]');
+          const incident = document.querySelector('textarea[aria-label="incident investigation summary"]');
+          const text = (document.querySelector("main")?.innerText || "").replace(/\\s+/g, " ").trim();
+          const ready = location.hash === ${JSON.stringify(focusHref)} &&
+            Boolean(input && input.value) && Boolean(incident && incident.value) &&
+            text.includes(${JSON.stringify(baseJob.id)});
+          return { ready, shareLink: input ? input.value : "", incidentText: incident ? incident.value : "", text: text.slice(0, 1200) };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "focused historical investigation page",
+  );
+  if (!captured.shareLink.includes(`job=${enc(baseJob.id)}`)) {
+    throw new Error(`captured focus share link missing job focus: ${captured.shareLink}`);
+  }
+  const deleted = await seedJSON(port, "DELETE", `/api/v1/jobs/${enc(baseJob.id)}`);
+  if (!deleted || deleted.ok !== "true") {
+    throw new Error(`delete producing job ${baseJob.id} failed: ${JSON.stringify(deleted)}`);
+  }
+  // Reopen the same shared link: historical findings remain available, with
+  // explicit unavailable focus and snapshot mismatch.
+  const reopen = await cdp.send("Page.navigate", { url: captured.shareLink }, sessionId);
+  if (reopen.errorText) throw new Error(`historical producer focus reopen failed: ${reopen.errorText}`);
+  const historical = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const main = document.querySelector("main");
+          const text = (main?.innerText || "").replace(/\\s+/g, " ").trim();
+          const incident = document.querySelector('textarea[aria-label="incident investigation summary"]');
+          const cards = Array.from(document.querySelectorAll(".journey-stages [data-stage]"));
+          const ready = cards.length === 9 &&
+            text.includes("historical focus; producer record unavailable") &&
+            Boolean(incident && incident.value.includes("historical focus; producer record unavailable") &&
+              incident.value.includes("differs from shared snapshot"));
+          return {
+            ready, text: text.slice(0, 3000),
+            incidentText: incident ? incident.value : "",
+            stageCount: cards.length,
+          };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "historical producer focus after job deletion",
+  );
+  assertIncludes(historical.incidentText, "Investigation link: " + baseURL + "/#/investigate/", "historical focus incident link");
+  assertIncludes(historical.incidentText, "Snapshot: available; differs from shared snapshot", "historical focus honest snapshot mismatch");
+  assertIncludes(historical.text, "producer_job_unreadable", "historical focus evidence gap");
+  if (historical.text.includes("revision not found")) {
+    throw new Error(`historical focus rendered revision-not-found error: ${historical.text}`);
+  }
+  const unfocusedNav = await cdp.send("Page.navigate", { url: baseURL + "/#/investigate/" + enc(f.datasetRepo) + "/" + enc(fixture.baseDatasetCommit) }, sessionId);
+  if (unfocusedNav.errorText) throw new Error(`unfocused revision navigation failed: ${unfocusedNav.errorText}`);
+  await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const cards = document.querySelectorAll(".journey-stages [data-stage]");
+          return { ready: cards.length === 9, count: cards.length };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "unfocused historical revision after job deletion",
+  );
+  const a11y = [await assertViewAccessibility(cdp, sessionId, "historical producer focus view")];
+  return { baseJob, shareLink: captured.shareLink, historical, a11y };
 }
