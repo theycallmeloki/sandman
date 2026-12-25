@@ -14,7 +14,12 @@ control-plane state:
   `--max-files`, `--max-rows`, `--max-bytes`). `--json` emits
   `client.DatasetJourney` (`client.DatasetJourneySchemaVersion`). Missing or
   bounded evidence is reported in `gaps`/`truncated` and never converted to
-  `ok`.
+  `ok`. A focused job's pipeline is derived from the actual producing job;
+  contradictory job/pipeline focus fails with `focus_mismatch` and a
+  standalone unrelated pipeline fails with `pipeline_not_related`. Deleting
+  or moving the promotion destination does not hide historical findings: the
+  journey stays available with explicit promotion/recovery unavailability or
+  movement gaps, while promotion mutations remain strict.
 
 Stage facts are **observed** when they come from the pinned commit, job,
 manifest, quality report, or contract evaluation. Statuses and summaries

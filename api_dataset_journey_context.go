@@ -20,6 +20,24 @@ type journeyRequestedRef struct {
 	Ref         string
 	Base        string
 	Destination string
+	Job         string
+	Pipeline    string
+}
+
+// journeyDestinationResolution is the single destination identity/plan
+// resolution shared by the comparison and promotion/recovery stages. Raw is
+// the requested or inferred destination ref; Repo/Branch identify the
+// destination branch even when its plan is unavailable; Plan is non-nil only
+// when the destination plan resolved; Err carries the explicit unavailable
+// reason; PinnedCommit is the caller-supplied captured destination head used
+// to report movement without rewriting the historical snapshot.
+type journeyDestinationResolution struct {
+	Raw          string
+	Repo         string
+	Branch       string
+	Plan         *client.RevisionComparisonDestinationPlan
+	Err          error
+	PinnedCommit string
 }
 
 type journeyLimits struct {
@@ -108,6 +126,8 @@ func (d *daemon) resolveJourneyContext(p journeyParams) (journeyResolvedContext,
 			Ref:         p.ref,
 			Base:        p.base,
 			Destination: p.destination,
+			Job:         p.job,
+			Pipeline:    p.pipeline,
 		},
 		Subject:    subject,
 		BaseSource: "none",
@@ -204,5 +224,24 @@ func (d *daemon) callJourneyStageHook(stage string) {
 	rt.journeyHookMu.Unlock()
 	if fn != nil {
 		fn(stage)
+	}
+}
+
+// setJourneyDestinationPlanHook installs a deterministic test seam invoked
+// once per destination plan resolution; production leaves it nil.
+func (d *daemon) setJourneyDestinationPlanHook(fn func()) {
+	rt := d.runtime()
+	rt.journeyHookMu.Lock()
+	rt.journeyDestinationPlanHook = fn
+	rt.journeyHookMu.Unlock()
+}
+
+func (d *daemon) callJourneyDestinationPlanHook() {
+	rt := d.runtime()
+	rt.journeyHookMu.Lock()
+	fn := rt.journeyDestinationPlanHook
+	rt.journeyHookMu.Unlock()
+	if fn != nil {
+		fn()
 	}
 }

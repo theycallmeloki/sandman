@@ -24,7 +24,10 @@ import {
   journeySnapshotSummary,
   journeyNavigation,
   journeyReproducible,
+  journeyFocus,
   investigationShareLink,
+  journeyCLICommand,
+  journeyConnectionAddr,
   journeyLiveDestination,
   journeyLinkMode,
   journeyLinkIsLive,
@@ -368,6 +371,29 @@ test("reproducible investigation identity exposes pinned route, snapshot, and se
   assert.equal(journeyLiveDestination({ reproducible: { ...journey.reproducible, liveDestination: undefined } }), null);
   assert.equal(journeyReproducible(null), null);
   assert.equal(investigationShareLink({ reproducible: { route: "" } }, "http://x/"), "");
+
+  // The browser supplements the server-owned canonical command with its
+  // effective connection address, preserves snapshot verification/focus/
+  // limits, replaces a stale --addr, and never emits credentials.
+  const canonical = "sandman investigate data@2222222222222222 --base 1111111111111111 --destination data@prod --destination-commit 4444444444444444 --job job-1 --pipeline pipe --snapshot abc123 --jobs-limit 10";
+  const withCommand = { reproducible: { ...journey.reproducible, cliCommand: canonical } };
+  assert.equal(
+    journeyCLICommand(withCommand, { addr: "127.0.0.1:14242" }),
+    canonical + " --addr 127.0.0.1:14242",
+  );
+  assert.equal(
+    journeyCLICommand(withCommand, "127.0.0.1:4242"),
+    canonical + " --addr 127.0.0.1:4242",
+  );
+  assert.equal(
+    journeyCLICommand({ reproducible: { ...journey.reproducible, cliCommand: canonical + " --addr 127.0.0.1:14242" } }, { addr: "127.0.0.1:4343" }),
+    canonical + " --addr 127.0.0.1:4343",
+  );
+  assert.equal(journeyCLICommand(withCommand, { addr: "alice:secret@127.0.0.1:14242" }), canonical);
+  assert.equal(journeyCLICommand(withCommand, { addr: "http://127.0.0.1:14242/path" }), canonical);
+  assert.equal(journeyCLICommand({ reproducible: { ...journey.reproducible, cliCommand: "" } }, { addr: "127.0.0.1:14242" }), "");
+  assert.equal(journeyConnectionAddr("alice@host:1"), "");
+  assert.equal(journeyConnectionAddr("127.0.0.1:14242"), "127.0.0.1:14242");
 });
 
 test("journey link modes label snapshot links and explicit live links", () => {
@@ -378,4 +404,55 @@ test("journey link modes label snapshot links and explicit live links", () => {
   assert.equal(journeyLinkMode({ rel: "browse" }), "snapshot");
   assert.equal(journeyLinkIsLive({ rel: "latest-browse", mode: "live" }), true);
   assert.equal(journeyLinkIsLive({ rel: "browse", mode: "snapshot" }), false);
+});
+
+test("journey query path carries focus, snapshot verification, and bounds", () => {
+  const path = journeyQueryPath({
+    repo: "data",
+    ref: "c222222222222222",
+    base: "c111111111111111",
+    destination: "data@prod",
+    destinationCommit: "c333333333333333",
+    job: "job-1",
+    pipeline: "pipe",
+    snapshot: "abc123",
+    jobsLimit: 10,
+    evaluationsLimit: 5,
+    maxFiles: 20,
+    maxRows: 100,
+    maxBytes: 2048,
+  });
+  for (const needle of [
+    "repo=data",
+    "ref=c222222222222222",
+    "base=c111111111111111",
+    "destination=data%40prod",
+    "destinationCommit=c333333333333333",
+    "job=job-1",
+    "pipeline=pipe",
+    "snapshot=abc123",
+    "jobsLimit=10",
+    "evaluationsLimit=5",
+    "maxFiles=20",
+    "maxRows=100",
+    "maxBytes=2048",
+  ]) {
+    assert.ok(path.includes(needle), `journey query path missing ${needle}: ${path}`);
+  }
+});
+
+test("journey focus separates requested metadata from validated resolved focus", () => {
+  const resolvedFromJob = journeyFocus({
+    requested: { job: "job-1", pipeline: "" },
+    focus: { stage: "job", jobId: "job-1", pipeline: "producer" },
+  });
+  assert.deepEqual(resolvedFromJob.requested, { jobId: "job-1", pipeline: "" });
+  assert.deepEqual(resolvedFromJob.resolved, { stage: "job", jobId: "job-1", pipeline: "producer" });
+  const standalone = journeyFocus({
+    requested: { pipeline: "producer" },
+    focus: { stage: "pipeline", pipeline: "producer" },
+  });
+  assert.deepEqual(standalone.requested, { jobId: "", pipeline: "producer" });
+  assert.deepEqual(standalone.resolved, { stage: "pipeline", jobId: "", pipeline: "producer" });
+  assert.equal(journeyFocus(null), null);
 });

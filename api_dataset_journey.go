@@ -38,6 +38,81 @@ type journeyParams struct {
 	maxBytes          int
 	snapshot          string
 	destinationCommit string
+	// connectionAddr is the effective control-plane address supplied by the
+	// CLI/browser connection (request Host), never credentials.
+	connectionAddr string
+}
+
+// journeyStageDefinition is the single stage identity/order model for the
+// fixed nine-stage investigation. Historical marks the stages included in the
+// immutable findings snapshot (dataset through comparison); promotion and
+// recovery remain live observations. Summary marks the stage summaries joined
+// into the concise whatHappened clause.
+type journeyStageDefinition struct {
+	Key        string
+	Order      int
+	Label      string
+	Historical bool
+	Summary    bool
+}
+
+var journeyStageDefinitions = []journeyStageDefinition{
+	{Key: client.DatasetJourneyStageDataset, Order: 1, Label: "Dataset", Historical: true, Summary: true},
+	{Key: client.DatasetJourneyStageRevision, Order: 2, Label: "Revision", Historical: true, Summary: true},
+	{Key: client.DatasetJourneyStageJob, Order: 3, Label: "Producing job", Historical: true, Summary: true},
+	{Key: client.DatasetJourneyStageInputs, Order: 4, Label: "Input revisions", Historical: true},
+	{Key: client.DatasetJourneyStagePipeline, Order: 5, Label: "Pipeline definition", Historical: true},
+	{Key: client.DatasetJourneyStageQuality, Order: 6, Label: "Quality assessment", Historical: true, Summary: true},
+	{Key: client.DatasetJourneyStageComparison, Order: 7, Label: "Comparison", Historical: true, Summary: true},
+	{Key: client.DatasetJourneyStagePromotion, Order: 8, Label: "Promotion eligibility"},
+	{Key: client.DatasetJourneyStageRecoveryRollback, Order: 9, Label: "Recovery and rollback"},
+}
+
+func journeyStageDefinitionFor(key string) (journeyStageDefinition, bool) {
+	for _, def := range journeyStageDefinitions {
+		if def.Key == key {
+			return def, true
+		}
+	}
+	return journeyStageDefinition{}, false
+}
+
+func journeyHistoricalStageDefinitions() []journeyStageDefinition {
+	out := make([]journeyStageDefinition, 0, len(journeyStageDefinitions))
+	for _, def := range journeyStageDefinitions {
+		if def.Historical {
+			out = append(out, def)
+		}
+	}
+	return out
+}
+
+func journeySummaryStageDefinitions() []journeyStageDefinition {
+	out := make([]journeyStageDefinition, 0, len(journeyStageDefinitions))
+	for _, def := range journeyStageDefinitions {
+		if def.Summary {
+			out = append(out, def)
+		}
+	}
+	return out
+}
+
+// journeyConnectionAddr sanitizes the connection address supplied by the
+// caller (HTTP Host) into a credential-free --addr value. Any userinfo, path,
+// query, fragment, or whitespace is rejected so credentials can never enter a
+// generated CLI command.
+func journeyConnectionAddr(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 255 {
+		return ""
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			strings.ContainsRune(".-:[]_", r)) {
+			return ""
+		}
+	}
+	return s
 }
 
 func (d *daemon) registerJourneyRoutes(mux *http.ServeMux) {
@@ -85,6 +160,7 @@ func (d *daemon) datasetJourneyH(w http.ResponseWriter, r *http.Request) error {
 		maxBytes:          maxBytes,
 		snapshot:          strings.TrimSpace(q.Get("snapshot")),
 		destinationCommit: strings.TrimSpace(q.Get("destinationCommit")),
+		connectionAddr:    journeyConnectionAddr(r.Host),
 	})
 	if err != nil {
 		return err
@@ -175,17 +251,34 @@ func journeyLiveLink(rel, label, repo, ref, tab string, query url.Values) client
 	}
 }
 
-func newJourneyStage(key string, order int, label string) client.DatasetJourneyStage {
+func newJourneyStage(key string) client.DatasetJourneyStage {
+	def, ok := journeyStageDefinitionFor(key)
+	if !ok {
+		panic("unknown journey stage: " + key)
+	}
 	return client.DatasetJourneyStage{
-		Key:      key,
-		Order:    order,
-		Label:    label,
+		Key:      def.Key,
+		Order:    def.Order,
+		Label:    def.Label,
 		Counts:   map[string]int64{},
 		Reasons:  []client.DatasetJourneyReason{},
 		Gaps:     []client.DatasetGap{},
 		Evidence: []client.DatasetJourneyEvidence{},
 		Links:    []client.DatasetJourneyLink{},
 	}
+}
+
+// journeyStageByKey returns the finalized stage with key from out.
+func journeyStageByKey(view *client.DatasetJourney, key string) *client.DatasetJourneyStage {
+	if view == nil {
+		return nil
+	}
+	for i := range view.Stages {
+		if view.Stages[i].Key == key {
+			return &view.Stages[i]
+		}
+	}
+	return nil
 }
 
 func journeyAddReason(stage *client.DatasetJourneyStage, code string, blocking bool, message string) {
@@ -310,6 +403,8 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 			Ref:         ctx.Requested.Ref,
 			Base:        ctx.Requested.Base,
 			Destination: ctx.Requested.Destination,
+			Job:         ctx.Requested.Job,
+			Pipeline:    ctx.Requested.Pipeline,
 		},
 		Subject: state.resolved.Ref,
 		Focus:   state.focus,
@@ -320,12 +415,16 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 		baseCopy := ctx.Base.Ref
 		out.Base = &baseCopy
 	}
-	if state.destPlan != nil {
-		out.Destination = &client.DatasetJourneyDestination{
-			Repo:   state.destPlan.Repo,
-			Ref:    state.destPlan.Ref,
-			Commit: state.destPlan.ExpectedDestinationHead,
+	if state.dest.Raw != "" {
+		dest := &client.DatasetJourneyDestination{
+			Repo: state.dest.Repo,
+			Ref:  state.dest.Raw,
 		}
+		if state.dest.Plan != nil {
+			dest.Ref = state.dest.Plan.Ref
+			dest.Commit = state.dest.Plan.ExpectedDestinationHead
+		}
+		out.Destination = dest
 	}
 
 	out.Stages = append(out.Stages,
@@ -401,9 +500,11 @@ func journeyNavigationIdentity(ctx journeyResolvedContext, state *journeyState, 
 		nav.ComparisonBaseRef = ctx.Base.Ref.Ref
 		nav.ComparisonBaseCommit = ctx.Base.Ref.Commit
 	}
-	if state.destPlan != nil {
-		nav.PromotionDestination = state.destRaw
-		nav.PromotionDestinationCommit = state.destPlan.ExpectedDestinationHead
+	if state.dest.Raw != "" {
+		nav.PromotionDestination = state.dest.Raw
+		if state.dest.Plan != nil {
+			nav.PromotionDestinationCommit = state.dest.Plan.ExpectedDestinationHead
+		}
 	}
 	if out != nil && out.Observed != nil && out.Observed.DestinationHead != nil {
 		head := out.Observed.DestinationHead

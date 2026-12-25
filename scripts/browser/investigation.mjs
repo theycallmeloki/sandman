@@ -382,13 +382,13 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
   // Opening the copied link restores the same pinned commit/base/focus,
   // summary, quality findings, and findings snapshot; live destination is
   // shown explicitly and remains separate from the snapshot.
-  const sharedRoute = shareLink.slice(baseURL.length).replace(/^\//, "");
-  const openShared = async (label, reset = false) => {
+  const openShared = async (label, reset = false, shareUrl = shareLink) => {
     if (reset) {
       const away = await cdp.send("Page.navigate", { url: baseURL + "/#/investigate" }, sessionId);
       if (away.errorText) throw new Error(`${label} reset navigation failed: ${away.errorText}`);
     }
-    const nav = await cdp.send("Page.navigate", { url: shareLink }, sessionId);
+    const sharedRoute = shareUrl.slice(baseURL.length).replace(/^\//, "");
+    const nav = await cdp.send("Page.navigate", { url: shareUrl }, sessionId);
     if (nav.errorText) throw new Error(`${label} navigation failed: ${nav.errorText}`);
     return waitFor(
       async () => {
@@ -402,14 +402,16 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
             const quality = document.querySelector('.journey-stages [data-stage="quality"]');
             const live = document.querySelector('[data-live-destination]');
             const qualityText = quality ? quality.innerText.replace(/\\s+/g, " ").trim() : "";
+            const cards = Array.from(document.querySelectorAll(".journey-stages [data-stage]"));
             const ready = location.hash === ${JSON.stringify(sharedRoute)} &&
               Boolean(summary) &&
               text.includes("findings snapshot matches") &&
-              Boolean(input && input.value === ${JSON.stringify(shareLink)}) &&
+              Boolean(input && input.value === ${JSON.stringify(shareUrl)}) &&
               Boolean(live);
             return {
-              ready, hash: location.hash, text: text.slice(0, 6000), qualityText,
+              ready, hash: location.hash, text: text.slice(0, 8000), qualityText,
               liveStatus: live ? (live.getAttribute("data-live-destination") || "") : "",
+              stageCount: cards.length,
             };
           })()`,
         );
@@ -459,6 +461,59 @@ export async function exerciseDashboardFlow(cdp, sessionId, deadline, port, base
     throw new Error(`shared link live destination status after advance = ${JSON.stringify(sharedMoved.liveStatus)}, want changed`);
   }
   a11y.push(await assertViewAccessibility(cdp, sessionId, "shared investigation link after destination advance"));
+
+  // Delete a populated non-default destination branch entirely. Reopening a
+  // pinned shared link captured while it existed must still render the
+  // historical evidence with the matching findings snapshot, explicit
+  // promotion unavailability, and the recovery-target limitation — no live
+  // destination branch or 404 is required.
+  const retireBranch = "retire-destination";
+  await seedJSON(port, "POST", `/api/v1/repos/${enc(f.datasetRepo)}/branches/${enc(retireBranch)}`, { head: fixture.baseDatasetCommit });
+  const retireHref = `#/investigate/${enc(f.datasetRepo)}/${enc(fixture.datasetHead)}?base=${enc(fixture.baseDatasetCommit)}&destination=${enc(f.datasetRepo + "@" + retireBranch)}`;
+  const retireNav = await cdp.send("Page.navigate", { url: baseURL + "/" + retireHref }, sessionId);
+  if (retireNav.errorText) throw new Error(`retire destination investigation navigation failed: ${retireNav.errorText}`);
+  const retireReady = await waitFor(
+    async () => {
+      const value = await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          const input = document.querySelector('input[aria-label="reproducible investigation link"]');
+          const cards = Array.from(document.querySelectorAll(".journey-stages [data-stage]"));
+          const ready = location.hash === ${JSON.stringify(retireHref)} &&
+            cards.length === 9 && Boolean(input && input.value) &&
+            input.value.includes(${JSON.stringify(`destination=${enc(f.datasetRepo + "@" + retireBranch)}`)});
+          return { ready, shareLink: input ? input.value : "" };
+        })()`,
+      );
+      return { ready: Boolean(value && value.ready), value };
+    },
+    deadline,
+    "retire destination investigation ready",
+  );
+  const retireShare = retireReady.shareLink;
+  await seedJSON(port, "DELETE", `/api/v1/repos/${enc(f.datasetRepo)}/branches/${enc(retireBranch)}`);
+  const sharedDeleted = await openShared("shared investigation link after destination deletion", true, retireShare);
+  assertIncludes(sharedDeleted.text, fixture.datasetHead, "deleted destination shared link keeps pinned subject commit");
+  assertIncludes(sharedDeleted.text, "findings snapshot matches", "deleted destination shared link snapshot match");
+  if (sharedDeleted.stageCount !== 9) {
+    throw new Error(`deleted destination shared link stages = ${sharedDeleted.stageCount}, want 9`);
+  }
+  if (sharedDeleted.qualityText !== investigation.qualityText) {
+    throw new Error(`deleted destination shared link changed quality findings:\nbefore=${investigation.qualityText}\nafter=${sharedDeleted.qualityText}`);
+  }
+  if (!retireShare.includes(`destination=${enc(f.datasetRepo + "@" + retireBranch)}`)) {
+    throw new Error(`retire destination shared link missing destination pin: ${retireShare}`);
+  }
+  if (sharedDeleted.liveStatus !== "unavailable") {
+    throw new Error(`shared link live destination status after deletion = ${JSON.stringify(sharedDeleted.liveStatus)}, want unavailable`);
+  }
+  assertIncludes(sharedDeleted.text, "promotion_plan_unavailable", "deleted destination promotion unavailable gap");
+  assertIncludes(sharedDeleted.text, "recovery_target_unavailable", "deleted destination recovery target limitation");
+  if (sharedDeleted.text.includes("revision not found")) {
+    throw new Error(`deleted destination shared link rendered revision-not-found error: ${sharedDeleted.text}`);
+  }
+  a11y.push(await assertViewAccessibility(cdp, sessionId, "shared investigation link after destination deletion"));
 
   const followPinned = async (href, label, needle) => {
     const nav = await cdp.send("Page.navigate", { url: baseURL + "/" + href }, sessionId);

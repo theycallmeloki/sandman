@@ -90,6 +90,7 @@ test("decomposed templates preserve dataset forms, routes, and tabs", () => {
   assert.match(investigationView, /Copy investigation link/, "investigation view must expose the copy-link action");
   assert.match(investigationView, /investigationShareLink\(/, "investigation view must copy the server-owned reproducible route");
   assert.match(investigationView, /snapshot:\s*this\.sharedSnapshot/, "investigation query must carry the shared findings snapshot");
+  assert.match(investigationView, /journeyCLICommand\(/, "investigation view must supplement the server CLI command with the browser connection address");
   assert.match(investigationView, /liveDestination/, "investigation view must show the live destination observation separately");
   const summaryView = read("web/views/InvestigationSummary.js");
   assert.match(summaryView, /summary\.whatHappened/);

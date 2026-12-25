@@ -30,19 +30,17 @@ func journeySummaryFor(out *client.DatasetJourney, qualityOutcome string) client
 		byKey[st.Key] = st
 	}
 	dataset := byKey[client.DatasetJourneyStageDataset]
-	revision := byKey[client.DatasetJourneyStageRevision]
-	job := byKey[client.DatasetJourneyStageJob]
 	quality := byKey[client.DatasetJourneyStageQuality]
 	comparison := byKey[client.DatasetJourneyStageComparison]
 
 	outcome, headline := journeySummaryOutcome(out)
-	what := journeyJoinClauses([]string{
-		dataset.Summary,
-		revision.Summary,
-		job.Summary,
-		quality.Summary,
-		comparison.Summary,
-	})
+	summaryParts := make([]string, 0, len(journeySummaryStageDefinitions()))
+	for _, def := range journeySummaryStageDefinitions() {
+		if st, ok := byKey[def.Key]; ok {
+			summaryParts = append(summaryParts, st.Summary)
+		}
+	}
+	what := journeyJoinClauses(summaryParts)
 	why := journeySummaryWhy(out)
 	changed := journeySummaryDataChanged(out, dataset, comparison)
 	trust := journeySummaryTrust(out, quality, qualityOutcome)
@@ -61,16 +59,9 @@ func journeySummaryFor(out *client.DatasetJourney, qualityOutcome string) client
 // (blocked > unknown/incomplete > attention > ok > not_applicable) and derives
 // a deterministic human headline from the first authoritative reason or gap.
 func journeySummaryOutcome(out *client.DatasetJourney) (string, string) {
-	order := []string{
-		client.DatasetJourneyStageDataset,
-		client.DatasetJourneyStageRevision,
-		client.DatasetJourneyStageJob,
-		client.DatasetJourneyStageInputs,
-		client.DatasetJourneyStagePipeline,
-		client.DatasetJourneyStageQuality,
-		client.DatasetJourneyStageComparison,
-		client.DatasetJourneyStagePromotion,
-		client.DatasetJourneyStageRecoveryRollback,
+	order := make([]string, 0, len(journeyStageDefinitions))
+	for _, def := range journeyStageDefinitions {
+		order = append(order, def.Key)
 	}
 	byKey := map[string]client.DatasetJourneyStage{}
 	for _, st := range out.Stages {
@@ -383,21 +374,12 @@ func journeyFindingsSnapshot(out *client.DatasetJourney, limits journeyLimits) s
 	if out.Base != nil {
 		doc.ComparisonBaseCommit = out.Base.Commit
 	}
-	included := []string{
-		client.DatasetJourneyStageDataset,
-		client.DatasetJourneyStageRevision,
-		client.DatasetJourneyStageJob,
-		client.DatasetJourneyStageInputs,
-		client.DatasetJourneyStagePipeline,
-		client.DatasetJourneyStageQuality,
-		client.DatasetJourneyStageComparison,
-	}
 	byKey := map[string]client.DatasetJourneyStage{}
 	for _, st := range out.Stages {
 		byKey[st.Key] = st
 	}
-	for _, key := range included {
-		st, ok := byKey[key]
+	for _, def := range journeyHistoricalStageDefinitions() {
+		st, ok := byKey[def.Key]
 		if !ok {
 			continue
 		}
@@ -428,12 +410,12 @@ func journeyReproducibleFor(ctx journeyResolvedContext, state *journeyState, out
 		SubjectCommit:    out.Subject.Commit,
 		JobID:            out.Focus.JobID,
 		Pipeline:         out.Focus.Pipeline,
-		Destination:      state.destRaw,
+		Destination:      state.dest.Raw,
 		FindingsSnapshot: snapshot,
 	}
 	destCommit := pinnedDestinationCommit
-	if destCommit == "" && state.destPlan != nil {
-		destCommit = state.destPlan.ExpectedDestinationHead
+	if destCommit == "" && state.dest.Plan != nil {
+		destCommit = state.dest.Plan.ExpectedDestinationHead
 	}
 	rep.DestinationCommit = destCommit
 	if out.Base != nil {
@@ -478,7 +460,7 @@ func journeyReproducibleFor(ctx journeyResolvedContext, state *journeyState, out
 		route += "?" + enc
 	}
 	rep.Route = route
-	rep.CLICommand = journeyReproducibleCLI(rep)
+	rep.CLICommand = journeyReproducibleCLI(rep, state.connectionAddr)
 	if out.Observed != nil && out.Observed.DestinationHead != nil {
 		head := *out.Observed.DestinationHead
 		if rep.DestinationCommit != "" {
@@ -499,8 +481,10 @@ func journeyReproducibleFor(ctx journeyResolvedContext, state *journeyState, out
 }
 
 // journeyReproducibleCLI renders the deterministic copyable CLI command with
-// commit-pinned subject and comparison base.
-func journeyReproducibleCLI(rep *client.DatasetJourneyReproducible) string {
+// commit-pinned subject and comparison base, findings snapshot verification,
+// focus, and non-default limits. When the effective control-plane connection
+// address is known it is appended as a credential-free --addr supplement.
+func journeyReproducibleCLI(rep *client.DatasetJourneyReproducible, connectionAddr string) string {
 	args := []string{"sandman", "investigate", journeyShellArg(rep.Repo + "@" + rep.SubjectCommit)}
 	if rep.ComparisonBaseCommit != "" {
 		args = append(args, "--base", journeyShellArg(rep.ComparisonBaseCommit))
@@ -517,6 +501,9 @@ func journeyReproducibleCLI(rep *client.DatasetJourneyReproducible) string {
 	if rep.Pipeline != "" {
 		args = append(args, "--pipeline", journeyShellArg(rep.Pipeline))
 	}
+	if rep.FindingsSnapshot != "" {
+		args = append(args, "--snapshot", journeyShellArg(rep.FindingsSnapshot))
+	}
 	if rep.Limits != nil {
 		keys := make([]string, 0, len(rep.Limits))
 		for k := range rep.Limits {
@@ -526,6 +513,9 @@ func journeyReproducibleCLI(rep *client.DatasetJourneyReproducible) string {
 		for _, k := range keys {
 			args = append(args, "--"+journeyLimitFlag(k), strconv.Itoa(rep.Limits[k]))
 		}
+	}
+	if addr := journeyConnectionAddr(connectionAddr); addr != "" {
+		args = append(args, "--addr", journeyShellArg(addr))
 	}
 	return strings.Join(args, " ")
 }

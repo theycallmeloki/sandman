@@ -47,7 +47,10 @@ page APIs below add bounded, composable views over the same durable evidence.
   nine). Optional query: `base` (same-repo ref), `destination`
   (`<repo>@<branch>` or branch; otherwise the inferred effective branch),
   `job` (producer job or output-commit job for the revision; an unrelated
-  job returns `400 job_not_related`), `pipeline` (focus), `jobsLimit`
+  job returns `400 job_not_related`), `pipeline` (focus; a pipeline
+  contradicting a focused job's producing pipeline returns
+  `400 focus_mismatch`, and a standalone pipeline not tied to the revision's
+  producing pipelines returns `400 pipeline_not_related`), `jobsLimit`
   (100/1000), `evaluationsLimit` (20/100), `maxFiles` (50/200), `maxRows`
   (500/5000), `maxBytes` (1048576/8388608). Each stage carries a closed
   `status` with precedence `blocked` → `unknown` → `not_applicable` →
@@ -56,15 +59,25 @@ page APIs below add bounded, composable views over the same durable evidence.
   (`rel`, `label`, `href`, optional `mode` and `commit`), and `truncated`.
   The top-level document carries
   `schemaVersion: 1` (`client.DatasetJourneySchemaVersion`), `requested`
-  display metadata (`repo`, `ref`, optional `base`/`destination` exactly as
-  requested), resolved `subject`, optional `base`/`destination`, `observed`
+  display metadata (`repo`, `ref`, optional `base`/`destination` and
+  requested focus `job`/`pipeline` exactly as requested), resolved `subject`,
+  optional `base`/`destination`, `observed`
   mutable branch-head observations, `navigation` identity, `focus`, all nine
   `stages`, normalized `gaps[]`, `truncated`, and `complete` (true only when
   there are no gaps and no truncation across stages). The entrypoint resolves the requested subject
   and comparison base exactly once and pins those immutable commit records;
   every stage (dataset overview/files, producer/inputs, pipeline, comparison,
   quality, promotion, recovery) derives from the same resolved snapshot and
-  never re-resolves an ambient branch ref. `observed.subjectHead` and
+  never re-resolves an ambient branch ref. The optional destination identity
+  and promotion plan are resolved once per request and shared by the
+  comparison and promotion/recovery stages; a missing or deleted destination
+  branch does not fail the historical investigation. It returns `200` with
+  the unchanged historical stages/findings snapshot, an explicit
+  `promotion_plan_unavailable` promotion gap (status `unknown`), and an
+  explicit `recovery_target_unavailable` recovery limitation, while a
+  malformed destination ref remains `400` and actual promotion plan/apply
+  mutations remain strict (`404 destination_branch_not_found`).
+  `observed.subjectHead` and
   `observed.destinationHead` carry `{repo, branch, commit, snapshotCommit,
   available, moved, changedDuringRequest}` and are kept separate from the
   snapshot facts: `subject.commit` and `base.commit` never change when a
@@ -79,7 +92,12 @@ page APIs below add bounded, composable views over the same durable evidence.
   `branch_moved` reason for console compatibility. Missing or unreadable
   required evidence stays `unknown` with an explicit gap (never fabricated
   `ok`); manual/unmanaged commits expose `not_applicable` for job/quality/
-  recovery as applicable.
+  recovery as applicable. The nine stage identities, order, labels, summary
+  selection, and historical snapshot inclusion come from one stage
+  definition; promotion and recovery are live observations excluded from the
+  findings snapshot. `focus` carries the resolved stage/job/pipeline (a job
+  focus derives its pipeline from the producing job) while `requested`
+  preserves the caller's requested job/pipeline metadata.
 - **Immutable navigation identity.** The journey separates snapshot navigation
   from live-branch navigation. `navigation` carries `requestedRepo`,
   `requestedRef`, optional `requestedBase`/`requestedDestination`,
@@ -150,6 +168,14 @@ page APIs below add bounded, composable views over the same durable evidence.
   `cliCommand`. The route has the form
   `#/investigate/<repo>/<subjectCommit>?base=<baseCommit>&destination=<dest>&destinationCommit=<destHead>&job=<jobId>&pipeline=<pipeline>&snapshot=<findingsSnapshot>`
   (values omitted when absent, non-default bounds included when used). The
+  generated CLI command carries the same pinned subject/base, resolved
+  job/pipeline focus, destination/destination-commit, non-default limits, and
+  `--snapshot <findingsSnapshot>` verification as the route; the effective
+  control-plane address is included as `--addr <host:port>` (including dev
+  daemon ports) when supplied by the CLI/browser connection, and credentials
+  are never included. Browser and CLI share the server-owned canonical
+  arguments and supplement only connection identity, so both request
+  equivalent snapshot verification. The
   CLI exposes `--snapshot <digest>` and `--destination-commit <commit>`;
   providing a snapshot reports `snapshotMatch` (true/false) without rejecting
   the request or mutating the pinned snapshot. Opening the route restores the
@@ -871,7 +897,7 @@ patterns (`web/app.js`):
 | `/datasets/file` | `maxBytes` 262144/1048576; `maxRows` 200/1000 | 400 invalid path/limits; 404 path; `previewAvailable:false` reason; `truncated`/`truncation`. |
 | `/datasets/changed-files` | `limit` 200/1000; offset; base same-repo | 400 invalid base/limits; 404 missing; `hasBase`, `baseSource`, pagination, summary full. |
 | `/datasets/compare` | `jobsLimit` 100/1000; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional same-repo `base`/`destination` | 400 invalid ref/base/bounds/assumptions; 404 missing repo/revision or unresolvable destination; deterministic document with explicit statuses, gaps, truncation, and evidence targets. |
-| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline`/`snapshot`/`destinationCommit` | 400 invalid query/ref/base/bounds or `job_not_related`; 404 missing repo/revision/base; fixed nine stages with closed statuses, reasons, gaps, evidence, links; additive concise `summary` and `reproducible` identity; subject/base resolved once with separate `requested`, `navigation` identity, and `observed` head metadata; snapshot links/evidence pinned to resolved subject/base commits (`mode: "snapshot"`, `commit`, pinned `ref`/`base`) while explicitly labelled `mode: "live"` links follow mutable branch refs (`latest-browse`, `branch-history`, `destination-live`); promotion source pinned to subject commit with live destination observation separate from `findingsSnapshot`; snapshot mismatch reported via `snapshotMatch` rather than error; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
+| `/datasets/journey` | `jobsLimit` 100/1000; `evaluationsLimit` 20/100; `maxFiles` 50/200; `maxRows` 500/5000; `maxBytes` 1048576/8388608; optional `base`/`destination`/`job`/`pipeline`/`snapshot`/`destinationCommit` | 400 invalid query/ref/base/bounds or `job_not_related`/`focus_mismatch`/`pipeline_not_related`/invalid destination; 404 missing repo/revision/base; deleted/moved destination returns 200 historical findings with explicit promotion/recovery unavailability or movement gaps; fixed nine stages with closed statuses, reasons, gaps, evidence, links; additive concise `summary` and `reproducible` identity; subject/base/destination resolved once with separate `requested`, `navigation` identity, and `observed` head metadata; snapshot links/evidence pinned to resolved subject/base commits (`mode: "snapshot"`, `commit`, pinned `ref`/`base`) while explicitly labelled `mode: "live"` links follow mutable branch refs (`latest-browse`, `branch-history`, `destination-live`); promotion source pinned to subject commit with live destination observation separate from `findingsSnapshot`; snapshot mismatch reported via `snapshotMatch` rather than error; explicit `current_head_moved`/`branch_moved_during_request`/`current_head_unavailable`/`destination_head_moved`/`destination_moved_during_request`/`destination_head_unavailable` gaps; deterministic aggregation, `complete` false on any gap/truncation. |
 | `/datasets/quality` | `jobsLimit` 50/200; `evaluationsLimit` 20/100 | 404 missing repo/ref; unavailable/missing/truncated gaps; never pass on missing required evidence. |
 | `/datasets/consumers` | `jobsLimit` 100/1000 | 404 missing; warnings sorted; jobs bounded with count/truncated. |
 | `/datasets/history` | `limit` 50/200; cap 10000 ancestors | 404 missing; `truncated`/`gaps`; `total` may be explicit null when not counted within bounds. |

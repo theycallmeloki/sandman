@@ -6,8 +6,11 @@ package main
 // re-resolve the subject/base refs or repeat provenance/quality queries.
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -41,12 +44,69 @@ type journeyState struct {
 	failedProducers []journeyProducer
 	provTruncated   bool
 
-	destRaw  string
-	destPlan *client.RevisionComparisonDestinationPlan
-	destErr  error
+	// dest is the single shared destination resolution consumed by the
+	// comparison stage and the promotion/recovery stages.
+	dest journeyDestinationResolution
+
+	connectionAddr string
 
 	subjectHeadTracker *journeyHeadTracker
 	destHeadTracker    *journeyHeadTracker
+}
+
+// destAvailable reports whether the shared destination plan resolved.
+func (s *journeyState) destAvailable() bool {
+	return s != nil && s.dest.Plan != nil
+}
+
+// resolveJourneyDestination resolves the destination identity and promotion
+// plan once. A malformed ref is a validation error; an unresolvable/missing
+// destination branch is captured as an explicit unavailable resolution so
+// historical investigation stages remain available.
+func (d *daemon) resolveJourneyDestination(headRef client.DatasetRevisionRef, raw, pinnedCommit string) (journeyDestinationResolution, error) {
+	res := journeyDestinationResolution{Raw: raw, PinnedCommit: pinnedCommit}
+	if raw == "" {
+		return res, nil
+	}
+	destRef, perr := promotion.ParseDestinationRef(raw)
+	if perr != nil {
+		return res, fmt.Errorf("invalid destination: %w", perr)
+	}
+	res.Repo = destRef.Repo
+	if destRef.Bare {
+		res.Repo = headRef.Repo
+	}
+	res.Branch = destRef.Branch
+	plan, planErr := d.comparisonDestinationPlan(headRef, raw)
+	if planErr != nil {
+		var statusErr *apiStatusError
+		if errors.As(planErr, &statusErr) && statusErr.status == http.StatusBadRequest {
+			return res, planErr
+		}
+		res.Err = planErr
+		return res, nil
+	}
+	res.Plan = plan
+	res.Repo = plan.Repo
+	res.Branch = plan.Branch
+	return res, nil
+}
+
+// relevantPipelines returns the pipeline names tied to this revision's
+// producing jobs (provenance producers and comparison head producers).
+func journeyRelevantPipelines(producers []journeyProducer, compare client.RevisionComparison) map[string]bool {
+	out := map[string]bool{}
+	for _, pr := range producers {
+		if pr.job != nil && pr.job.Pipeline != "" {
+			out[pr.job.Pipeline] = true
+		}
+	}
+	for _, p := range compare.Answers.Pipeline.Head.Producers {
+		if p.Pipeline != "" {
+			out[p.Pipeline] = true
+		}
+	}
+	return out
 }
 
 // pinnedBaseCommit returns the immutable comparison base commit for
@@ -98,13 +158,14 @@ func (s *journeyState) liveBranchLink(rel, label, tab string) (client.DatasetJou
 // destination promotion plan.
 func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) (*journeyState, error) {
 	s := &journeyState{
-		d:             d,
-		ctx:           ctx,
-		resolved:      ctx.Subject,
-		limits:        ctx.Limits,
-		requested:     ctx.Requested,
-		focusJob:      p.job,
-		focusPipeline: p.pipeline,
+		d:              d,
+		ctx:            ctx,
+		resolved:       ctx.Subject,
+		limits:         ctx.Limits,
+		requested:      ctx.Requested,
+		focusJob:       p.job,
+		focusPipeline:  p.pipeline,
+		connectionAddr: p.connectionAddr,
 	}
 	resolved := s.resolved
 	// Deterministic seamed boundary: subject/base are resolved once and
@@ -137,18 +198,36 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 	}
 	s.overview = overview
 
+	// Resolve the destination identity and optional promotion plan exactly
+	// once. Comparison and promotion/recovery stages consume this shared
+	// resolution; an unavailable destination degrades explicitly instead of
+	// failing the historical investigation.
+	destRaw := s.requested.Destination
+	if destRaw == "" {
+		destRaw = overview.Promotion.Destination
+	}
+	if destRaw == "" {
+		destRaw = resolved.Ref.Repo + "@" + datasetEffectiveBranch(resolved.Ref.Branch)
+	}
+	destResolution, derr := d.resolveJourneyDestination(resolved.Ref, destRaw, p.destinationCommit)
+	if derr != nil {
+		return nil, derr
+	}
+	s.dest = destResolution
+
 	pair := ctx.comparisonPair()
 	compare, err := d.revisionCompare(revisionComparisonParams{
-		repo:        s.requested.Repo,
-		ref:         s.requested.Ref,
-		base:        s.requested.Base,
-		destination: s.requested.Destination,
-		jobsLimit:   s.limits.JobsLimit,
-		maxFiles:    s.limits.MaxFiles,
-		maxRows:     s.limits.MaxRows,
-		maxBytes:    s.limits.MaxBytes,
-		assumptions: client.DefaultCostAssumptions(),
-		resolved:    &pair,
+		repo:                s.requested.Repo,
+		ref:                 s.requested.Ref,
+		base:                s.requested.Base,
+		destination:         s.dest.Raw,
+		jobsLimit:           s.limits.JobsLimit,
+		maxFiles:            s.limits.MaxFiles,
+		maxRows:             s.limits.MaxRows,
+		maxBytes:            s.limits.MaxBytes,
+		assumptions:         client.DefaultCostAssumptions(),
+		resolved:            &pair,
+		resolvedDestination: &revision.DestinationResolution{Raw: s.dest.Raw, Plan: s.dest.Plan},
 	})
 	if err != nil {
 		return nil, err
@@ -216,37 +295,49 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 			}
 		}
 		if !related {
-			return nil, fmt.Errorf("job_not_related: job %q is not a producer or output-commit job for %s@%s", s.focusJob, resolved.Ref.Repo, resolved.Ref.Commit)
+			return nil, &apiStatusError{status: http.StatusBadRequest, code: "job_not_related",
+				msg: fmt.Sprintf("job_not_related: job %q is not a producer or output-commit job for %s@%s", s.focusJob, resolved.Ref.Repo, resolved.Ref.Commit)}
 		}
 		focus.Stage = "job"
 		focus.JobID = rec.ID
 		focus.Pipeline = rec.Pipeline
-	}
-	if s.focusPipeline != "" {
-		focus.Pipeline = s.focusPipeline
-		if focus.JobID == "" && focus.Stage == "dataset" {
-			focus.Stage = "pipeline"
+		if s.focusPipeline != "" && s.focusPipeline != rec.Pipeline {
+			return nil, &apiStatusError{status: http.StatusBadRequest, code: "focus_mismatch",
+				msg: fmt.Sprintf("focus_mismatch: requested pipeline %q does not match producing job %q pipeline %q for %s@%s; omit --pipeline or use the producing pipeline",
+					s.focusPipeline, rec.ID, rec.Pipeline, resolved.Ref.Repo, resolved.Ref.Commit)}
 		}
+	}
+	if s.focusPipeline != "" && focus.JobID == "" {
+		relevant := journeyRelevantPipelines(producers, compare)
+		if !relevant[s.focusPipeline] {
+			names := make([]string, 0, len(relevant))
+			for name := range relevant {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			known := "none"
+			if len(names) > 0 {
+				known = strings.Join(names, ", ")
+			}
+			return nil, &apiStatusError{status: http.StatusBadRequest, code: "pipeline_not_related",
+				msg: fmt.Sprintf("pipeline_not_related: pipeline %q is not a producer pipeline for %s@%s (relevant pipelines: %s)",
+					s.focusPipeline, resolved.Ref.Repo, resolved.Ref.Commit, known)}
+		}
+		focus.Stage = "pipeline"
+		focus.Pipeline = s.focusPipeline
 	}
 	s.focus = focus
 
-	// Resolve the destination plan (requested or inferred) once for the
-	// promotion stage.
-	destRaw := s.requested.Destination
-	if destRaw == "" {
-		destRaw = overview.Promotion.Destination
-	}
-	if destRaw == "" {
-		destRaw = resolved.Ref.Repo + "@" + datasetEffectiveBranch(resolved.Ref.Branch)
-	}
-	s.destRaw = destRaw
-	if destRaw != "" {
-		s.destPlan, s.destErr = d.comparisonDestinationPlan(resolved.Ref, destRaw)
-	}
 	d.callJourneyStageHook("plan")
-	if s.destPlan != nil {
-		s.destHeadTracker = newJourneyHeadTracker(s.destPlan.Repo, s.destPlan.Branch, s.destPlan.ExpectedDestinationHead)
-		s.destHeadTracker.observe(d.observeJourneyHead(s.destPlan.Repo, s.destPlan.Branch))
+	pin := ""
+	if s.dest.Plan != nil {
+		pin = s.dest.Plan.ExpectedDestinationHead
+	} else if s.dest.PinnedCommit != "" {
+		pin = s.dest.PinnedCommit
+	}
+	if s.dest.Repo != "" && s.dest.Branch != "" {
+		s.destHeadTracker = newJourneyHeadTracker(s.dest.Repo, s.dest.Branch, pin)
+		s.destHeadTracker.observe(d.observeJourneyHead(s.dest.Repo, s.dest.Branch))
 	}
 	if s.subjectHeadTracker != nil {
 		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
@@ -258,7 +349,7 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 func (s *journeyState) datasetStage() client.DatasetJourneyStage {
 	resolved := s.resolved
 	overview := s.overview
-	st := newJourneyStage(client.DatasetJourneyStageDataset, 1, "Dataset")
+	st := newJourneyStage(client.DatasetJourneyStageDataset)
 	st.Summary = fmt.Sprintf("%s@%s has %d files at commit %s", resolved.Ref.Repo, resolved.Ref.Ref, overview.Files.Count, journeyShortID(resolved.Ref.Commit))
 	st.Counts["files"] = int64(overview.Files.Count)
 	st.Counts["bytes"] = int64(overview.Files.TotalBytes)
@@ -306,7 +397,7 @@ func (s *journeyState) revisionStage() client.DatasetJourneyStage {
 	resolved := s.resolved
 	overview := s.overview
 	compare := s.compare
-	st := newJourneyStage(client.DatasetJourneyStageRevision, 2, "Revision")
+	st := newJourneyStage(client.DatasetJourneyStageRevision)
 	lifecycle := overview.Commit.Lifecycle
 	if lifecycle == "" {
 		lifecycle = datasetEffectiveLifecycle(resolved.Rec)
@@ -363,7 +454,7 @@ func (s *journeyState) revisionStage() client.DatasetJourneyStage {
 func (s *journeyState) jobStage() client.DatasetJourneyStage {
 	resolved := s.resolved
 	producers := s.producers
-	st := newJourneyStage(client.DatasetJourneyStageJob, 3, "Producing job")
+	st := newJourneyStage(client.DatasetJourneyStageJob)
 	jobStates := map[string]int64{}
 	failedProducers := []journeyProducer{}
 	var jobGaps []client.DatasetGap
@@ -462,7 +553,7 @@ func (s *journeyState) jobStage() client.DatasetJourneyStage {
 func (s *journeyState) inputsStage() client.DatasetJourneyStage {
 	resolved := s.resolved
 	inAns := s.compare.Answers.Inputs
-	st := newJourneyStage(client.DatasetJourneyStageInputs, 4, "Input revisions")
+	st := newJourneyStage(client.DatasetJourneyStageInputs)
 	st.Summary = fmt.Sprintf("%d input commit(s), %d producer(s), %d changed binding(s), %d missing commit(s)",
 		len(inAns.Head.InputCommits), len(inAns.Head.Producers), len(inAns.Changes), len(inAns.MissingCommits))
 	st.Counts["inputCommits"] = int64(len(inAns.Head.InputCommits))
@@ -512,7 +603,7 @@ func (s *journeyState) inputsStage() client.DatasetJourneyStage {
 func (s *journeyState) pipelineStage() client.DatasetJourneyStage {
 	resolved := s.resolved
 	pipeAns := s.compare.Answers.Pipeline
-	st := newJourneyStage(client.DatasetJourneyStagePipeline, 5, "Pipeline definition")
+	st := newJourneyStage(client.DatasetJourneyStagePipeline)
 	st.Summary = fmt.Sprintf("%d pipeline producer(s), %d change(s)", len(pipeAns.Head.Producers), len(pipeAns.Changes))
 	st.Counts["producers"] = int64(len(pipeAns.Head.Producers))
 	st.Counts["changes"] = int64(len(pipeAns.Changes))
@@ -561,7 +652,7 @@ func (s *journeyState) pipelineStage() client.DatasetJourneyStage {
 // qualityStage builds stage 6: quality evidence, reports, and contract evaluations.
 func (s *journeyState) qualityStage() client.DatasetJourneyStage {
 	resolved := s.resolved
-	st := newJourneyStage(client.DatasetJourneyStageQuality, 6, "Quality assessment")
+	st := newJourneyStage(client.DatasetJourneyStageQuality)
 	declared := client.DatasetJourneyStatusOK
 	if s.qerr != nil {
 		st.Summary = "quality evidence is unavailable"
@@ -630,7 +721,7 @@ func (s *journeyState) qualityStage() client.DatasetJourneyStage {
 func (s *journeyState) comparisonStage() client.DatasetJourneyStage {
 	resolved := s.resolved
 	compare := s.compare
-	st := newJourneyStage(client.DatasetJourneyStageComparison, 7, "Comparison")
+	st := newJourneyStage(client.DatasetJourneyStageComparison)
 	st.Counts["answers"] = 8
 	st.Counts["gaps"] = int64(len(compare.Gaps))
 	if compare.Answers.WhatChanged.Summary.TotalChanges > 0 || compare.Base != nil {
@@ -666,12 +757,16 @@ func (s *journeyState) comparisonStage() client.DatasetJourneyStage {
 func (s *journeyState) promotionStage() client.DatasetJourneyStage {
 	overview := s.overview
 	headAssess := s.compare.Assessment.Head
-	st := newJourneyStage(client.DatasetJourneyStagePromotion, 8, "Promotion eligibility")
+	st := newJourneyStage(client.DatasetJourneyStagePromotion)
 	declared := client.DatasetJourneyStatusOK
 	st.Counts["blocking"] = 0
 	st.Counts["warnings"] = 0
-	if s.destPlan != nil {
-		destPlan := s.destPlan
+	if s.dest.Plan != nil {
+		destPlan := s.dest.Plan
+		if s.dest.PinnedCommit != "" && destPlan.ExpectedDestinationHead != s.dest.PinnedCommit {
+			journeyAddGap(&st, "destination_head_moved", s.dest.Raw, fmt.Sprintf("destination head is %s; captured destination commit is %s",
+				journeyShortID(destPlan.ExpectedDestinationHead), journeyShortID(s.dest.PinnedCommit)))
+		}
 		st.Counts["blocking"] = int64(len(destPlan.Blocking))
 		st.Counts["warnings"] = int64(len(destPlan.Warnings))
 		if destPlan.Applyable {
@@ -702,8 +797,12 @@ func (s *journeyState) promotionStage() client.DatasetJourneyStage {
 			}
 		}
 	} else {
-		st.Summary = fmt.Sprintf("destination %s plan evidence is unavailable", s.destRaw)
-		journeyAddGap(&st, "promotion_plan_unavailable", s.destRaw, fmt.Sprintf("destination promotion plan is unavailable: %v", s.destErr))
+		st.Summary = fmt.Sprintf("promotion unavailable for destination %s: plan evidence could not be resolved", s.dest.Raw)
+		if destResolutionErr := s.dest.Err; destResolutionErr != nil {
+			journeyAddGap(&st, "promotion_plan_unavailable", s.dest.Raw, fmt.Sprintf("destination promotion plan is unavailable: %v", destResolutionErr))
+		} else {
+			journeyAddGap(&st, "promotion_plan_unavailable", s.dest.Raw, "destination promotion plan is unavailable")
+		}
 		declared = client.DatasetJourneyStatusUnknown
 	}
 	if overview.Promotion.LatestRecordID != "" {
@@ -731,13 +830,13 @@ func (s *journeyState) promotionStage() client.DatasetJourneyStage {
 		}
 	}
 	promoteQuery := url.Values{}
-	if s.destRaw != "" {
-		promoteQuery.Set("destination", s.destRaw)
+	if s.dest.Raw != "" {
+		promoteQuery.Set("destination", s.dest.Raw)
 	}
 	st.Links = append(st.Links, s.snapshotDatasetLink("promote", "Promote revision", "promote", promoteQuery))
 	st.Links = append(st.Links, s.snapshotDatasetLink("rollback", "Rollback", "rollback", nil))
-	if s.destPlan != nil {
-		st.Links = append(st.Links, journeyLiveLink("destination-live", "Observe destination head", s.destPlan.Repo, s.destPlan.Branch, "browse", nil))
+	if s.dest.Repo != "" && s.dest.Branch != "" {
+		st.Links = append(st.Links, journeyLiveLink("destination-live", "Observe destination head", s.dest.Repo, s.dest.Branch, "browse", nil))
 	}
 	return journeyFinalizeStage(&st, declared)
 }
@@ -745,7 +844,7 @@ func (s *journeyState) promotionStage() client.DatasetJourneyStage {
 // recoveryStage builds stage 9: failed-producer recovery and rollback evidence.
 func (s *journeyState) recoveryStage() client.DatasetJourneyStage {
 	overview := s.overview
-	st := newJourneyStage(client.DatasetJourneyStageRecoveryRollback, 9, "Recovery and rollback")
+	st := newJourneyStage(client.DatasetJourneyStageRecoveryRollback)
 	declared := client.DatasetJourneyStatusOK
 	recoverySummaries := map[string]*client.RecoverySummary{}
 	unreplayable := false
@@ -816,11 +915,20 @@ func (s *journeyState) recoveryStage() client.DatasetJourneyStage {
 		journeyAddReason(&st, "rollback_refused", true, fmt.Sprintf("latest applied promotion %s has no available rollback candidate", overview.Promotion.LatestRecordID))
 		declared = client.DatasetJourneyStatusBlocked
 	}
-	if s.destPlan != nil && s.destPlan.DownstreamSummary.Inconsistent > 0 {
-		journeyAddReason(&st, "downstream_inconsistent", false, fmt.Sprintf("%d downstream dataset(s) are inconsistent", s.destPlan.DownstreamSummary.Inconsistent))
+	if s.dest.Plan != nil && s.dest.Plan.DownstreamSummary.Inconsistent > 0 {
+		journeyAddReason(&st, "downstream_inconsistent", false, fmt.Sprintf("%d downstream dataset(s) are inconsistent", s.dest.Plan.DownstreamSummary.Inconsistent))
 		if declared == client.DatasetJourneyStatusOK {
 			declared = client.DatasetJourneyStatusAttention
 		}
+	}
+	if s.dest.Raw != "" && (s.dest.Plan == nil || (s.destHeadTracker != nil && !s.destHeadTracker.snapshot().Available)) {
+		reason := "destination plan is unavailable"
+		if s.dest.Err != nil {
+			reason = s.dest.Err.Error()
+		} else if s.destHeadTracker != nil {
+			reason = "destination branch is no longer observable"
+		}
+		journeyAddGap(&st, "recovery_target_unavailable", s.dest.Raw, fmt.Sprintf("recovery target destination %s is unavailable: %s", s.dest.Raw, reason))
 	}
 	if len(s.failedProducers) == 0 && !overview.Promotion.RollbackAvailable {
 		declared = client.DatasetJourneyStatusNotApplicable
@@ -843,8 +951,8 @@ func (s *journeyState) recoveryStage() client.DatasetJourneyStage {
 	if overview.Promotion.LatestRecordID != "" {
 		st.Evidence = append(st.Evidence, journeyEvidence("promotion-record", overview.Promotion.LatestRecordID, "/api/v1/promotions/"+url.PathEscape(overview.Promotion.LatestRecordID)))
 	}
-	if s.destPlan != nil {
-		st.Evidence = append(st.Evidence, journeyEvidence("promotion-plan", s.destPlan.PlanHash, "/api/v1/promotions/plan"))
+	if s.dest.Plan != nil {
+		st.Evidence = append(st.Evidence, journeyEvidence("promotion-plan", s.dest.Plan.PlanHash, "/api/v1/promotions/plan"))
 	}
 	st.Links = append(st.Links, s.snapshotDatasetLink("rollback", "Rollback", "rollback", nil))
 	return journeyFinalizeStage(&st, declared)
@@ -858,14 +966,17 @@ func (s *journeyState) observeJourneyHeads(out *client.DatasetJourney) {
 	if s.subjectHeadTracker != nil {
 		s.subjectHeadTracker.observe(s.d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
 	}
-	if s.destHeadTracker != nil && s.destPlan != nil {
-		s.destHeadTracker.observe(s.d.observeJourneyHead(s.destPlan.Repo, s.destPlan.Branch))
+	if s.destHeadTracker != nil {
+		s.destHeadTracker.observe(s.d.observeJourneyHead(s.dest.Repo, s.dest.Branch))
 	}
 	var observed client.DatasetJourneyObserved
 	if s.subjectHeadTracker != nil {
 		head := s.subjectHeadTracker.snapshot()
 		observed.SubjectHead = &head
-		ds := &out.Stages[0]
+		ds := journeyStageByKey(out, client.DatasetJourneyStageDataset)
+		if ds == nil {
+			ds = &client.DatasetJourneyStage{Key: client.DatasetJourneyStageDataset}
+		}
 		switch {
 		case !head.Available:
 			journeyAddReason(ds, "branch_moved", false, fmt.Sprintf("current head of %s@%s is unavailable", head.Repo, head.Branch))
@@ -879,20 +990,26 @@ func (s *journeyState) observeJourneyHeads(out *client.DatasetJourney) {
 		}
 		*ds = journeyFinalizeStage(ds, ds.Status)
 	}
-	if s.destHeadTracker != nil && s.destPlan != nil {
+	if s.destHeadTracker != nil {
 		head := s.destHeadTracker.snapshot()
 		observed.DestinationHead = &head
-		ps := &out.Stages[7]
-		if head.ChangedDuringRequest {
+		ps := journeyStageByKey(out, client.DatasetJourneyStagePromotion)
+		if ps != nil {
+			changed := false
 			switch {
 			case !head.Available:
 				journeyAddGap(ps, "destination_head_unavailable", head.Repo+"@"+head.Branch, fmt.Sprintf("observed destination branch %s@%s no longer resolves; promotion plan expected head %s", head.Repo, head.Branch, journeyShortID(head.SnapshotCommit)))
-			case head.Commit != head.SnapshotCommit && head.SnapshotCommit != "":
+				changed = true
+			case head.ChangedDuringRequest && head.Commit != head.SnapshotCommit && head.SnapshotCommit != "":
 				journeyAddGap(ps, "destination_head_moved", head.Repo+"@"+head.Branch, fmt.Sprintf("destination head moved to %s after the plan expected %s", journeyShortID(head.Commit), journeyShortID(head.SnapshotCommit)))
-			default:
+				changed = true
+			case head.ChangedDuringRequest:
 				journeyAddGap(ps, "destination_moved_during_request", head.Repo+"@"+head.Branch, fmt.Sprintf("destination branch %s@%s moved during the request", head.Repo, head.Branch))
+				changed = true
 			}
-			*ps = journeyFinalizeStage(ps, ps.Status)
+			if changed {
+				*ps = journeyFinalizeStage(ps, ps.Status)
+			}
 		}
 	}
 	if observed.SubjectHead != nil || observed.DestinationHead != nil {

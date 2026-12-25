@@ -8,6 +8,8 @@ import {
   datasetHref,
   investigateHref,
   investigationShareLink,
+  journeyCLICommand,
+  journeyFocus,
   journeyLiveDestination,
   journeyNavigation,
   journeyObservedHeads,
@@ -62,6 +64,7 @@ export default {
     gaps() { return this.journey && Array.isArray(this.journey.gaps) ? this.journey.gaps : []; },
     snapshot() { return journeySnapshotSummary(this.journey); },
     navigation() { return journeyNavigation(this.journey); },
+    focusView() { return journeyFocus(this.journey); },
     reproducible() { return journeyReproducible(this.journey); },
     shareLink() {
       const rep = this.reproducible;
@@ -237,7 +240,10 @@ export default {
       this.copyErr = "copy unavailable; select the investigation link to copy";
     },
     cliCommand() {
-      if (this.reproducible && this.reproducible.cliCommand) return this.reproducible.cliCommand;
+      if (this.reproducible && this.reproducible.cliCommand) {
+        const host = typeof window !== "undefined" && window.location ? window.location.host : "";
+        return journeyCLICommand(this.journey, { addr: host });
+      }
       if (!this.hasSubject) return "";
       let cmd = "sandman investigate " + this.repo + "@" + this.revision;
       if (this.base) cmd += " --base " + this.base;
@@ -320,6 +326,7 @@ export default {
                 <span class="pill" :class="h.warning ? 'failure' : ''">{{ h.warning || "matches snapshot" }}</span>
               </span>
               <span class="k">focus</span><span>stage {{ journey.focus.stage }}<template v-if="journey.focus.jobId"> · job {{ journey.focus.jobId }}</template><template v-if="journey.focus.pipeline"> · pipeline {{ journey.focus.pipeline }}</template></span>
+              <span class="k">requested focus</span><span v-if="focusView && (focusView.requested.jobId || focusView.requested.pipeline)"><template v-if="focusView.requested.jobId">job {{ focusView.requested.jobId }}</template><template v-if="focusView.requested.jobId && focusView.requested.pipeline"> · </template><template v-if="focusView.requested.pipeline">pipeline {{ focusView.requested.pipeline }}</template></span><span v-else class="muted">none</span>
               <span class="k">complete</span><span>{{ journey.complete ? "yes" : "no" }}<template v-if="journey.truncated"> · truncated</template> · {{ gaps.length }} gap(s)</span>
             </div>
           </EvaCard>
@@ -337,7 +344,7 @@ export default {
               <span>reproducible investigation link</span>
               <input class="ds-input ds-mono" readonly :value="shareLink" aria-label="reproducible investigation link">
             </label>
-            <p class="muted ds-mono">CLI: {{ reproducible.cliCommand }}</p>
+            <p class="muted ds-mono">CLI: {{ cliCommand() }}</p>
             <p class="muted ds-mono">findings snapshot: {{ reproducible.findingsSnapshot }}</p>
             <p v-if="copyStatus" class="muted" role="status" aria-live="polite">{{ copyStatus }}</p>
             <p v-if="copyErr" class="muted" role="status" aria-live="polite">{{ copyErr }}</p>

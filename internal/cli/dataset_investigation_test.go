@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -68,7 +70,7 @@ func datasetJourneyTestServer(t *testing.T, lastQuery map[string]string) *httpte
 				Repo: "data", SubjectCommit: "c222222222222222", ComparisonBaseCommit: "c111111111111111",
 				JobID: "job-1", Pipeline: "pipe", Destination: "data@prod", DestinationCommit: "c333333333333333", FindingsSnapshot: "abc123",
 				Route:      "#/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
-				CLICommand: "sandman investigate data@c222222222222222 --base c111111111111111 --destination data@prod --destination-commit c333333333333333 --job job-1 --pipeline pipe",
+				CLICommand: "sandman investigate data@c222222222222222 --base c111111111111111 --destination data@prod --destination-commit c333333333333333 --job job-1 --pipeline pipe --snapshot abc123",
 				LiveDestination: &client.DatasetJourneyHeadObservation{
 					Repo: "data", Branch: "prod", Commit: "c333333333333333", SnapshotCommit: "c333333333333333",
 					Available: true,
@@ -146,7 +148,7 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 		"- [inspect-quality] Inspect failed quality check -> #/datasets/data/c222222222222222/quality (stage=quality kind=link mode=snapshot)",
 		"reproducible:",
 		"route: #/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&snapshot=abc123",
-		"command: sandman investigate data@c222222222222222 --base c111111111111111 --destination data@prod --destination-commit c333333333333333 --job job-1 --pipeline pipe",
+		"command: sandman investigate data@c222222222222222 --base c111111111111111 --destination data@prod --destination-commit c333333333333333 --job job-1 --pipeline pipe --snapshot abc123 --addr " + strings.TrimPrefix(srv.URL, "http://"),
 		"destination_commit: c333333333333333",
 		"findings_snapshot: abc123",
 		"snapshot_match: not_requested",
@@ -181,6 +183,100 @@ func TestDatasetInvestigateCLIJSONAndHuman(t *testing.T) {
 	}
 	if !strings.Contains(verified, "snapshot_match: true") {
 		t.Fatalf("snapshot verification output missing match:\n%s", verified)
+	}
+
+	// Generated command carries the server-owned snapshot verification and
+	// the CLI's effective credential-free connection address.
+	jsonOut, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master")
+	if err != nil || errOut != "" {
+		t.Fatalf("investigate human for command extraction: %v stderr=%s", err, errOut)
+	}
+	if !strings.Contains(jsonOut, "--snapshot abc123") || !strings.Contains(jsonOut, "--addr "+strings.TrimPrefix(srv.URL, "http://")) {
+		t.Fatalf("generated command missing snapshot/addr:\n%s", jsonOut)
+	}
+	SetAuth("alice", "super-secret")
+	t.Cleanup(func() { SetAuth("", "") })
+	authed, _, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--json")
+	if err != nil {
+		t.Fatalf("investigate authed: %v", err)
+	}
+	if strings.Contains(authed, "alice") || strings.Contains(authed, "super-secret") {
+		t.Fatalf("credentials leaked into generated command:\n%s", authed)
+	}
+}
+
+func TestDatasetInvestigateGeneratedCommandParityWithRoute(t *testing.T) {
+	var lastQuery url.Values
+	var serverAddr string
+	route := "#/investigate/data/c222222222222222?base=c111111111111111&destination=data%40prod&destinationCommit=c333333333333333&job=job-1&pipeline=pipe&jobsLimit=10&maxFiles=20&snapshot=abc123"
+	cmdLine := "sandman investigate data@c222222222222222 --base c111111111111111 --destination data@prod --destination-commit c333333333333333 --job job-1 --pipeline pipe --snapshot abc123 --jobs-limit 10 --max-files 20"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		var match *bool
+		if r.URL.Query().Get("snapshot") == "abc123" {
+			m := true
+			match = &m
+		}
+		_ = json.NewEncoder(w).Encode(client.DatasetJourney{
+			SchemaVersion: client.DatasetJourneySchemaVersion,
+			Subject:       client.DatasetRevisionRef{Repo: "data", Ref: "c222222222222222", Kind: "commit", Commit: "c222222222222222"},
+			Focus:         client.DatasetJourneyFocus{Stage: "job", JobID: "job-1", Pipeline: "pipe"},
+			Reproducible: &client.DatasetJourneyReproducible{
+				Repo: "data", SubjectCommit: "c222222222222222", JobID: "job-1", Pipeline: "pipe",
+				FindingsSnapshot: "abc123", Route: route, CLICommand: cmdLine,
+				RequestedSnapshot: r.URL.Query().Get("snapshot"), SnapshotMatch: match,
+			},
+			Stages: []client.DatasetJourneyStage{}, Gaps: []client.DatasetGap{},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	serverAddr = strings.TrimPrefix(srv.URL, "http://")
+	oldAddr := addr
+	SetAddr(serverAddr)
+	SetAuth("", "")
+	t.Cleanup(func() { SetAddr(oldAddr) })
+
+	out, errOut, err := runJSONContractCommand(t, newDatasetInvestigateCmd(), "data@master", "--json", "--jobs-limit", "10", "--max-files", "20", "--job", "job-1", "--pipeline", "pipe", "--snapshot", "abc123")
+	if err != nil || errOut != "" {
+		t.Fatalf("investigate generated command json: %v stderr=%s", err, errOut)
+	}
+	var decoded struct {
+		Reproducible client.DatasetJourneyReproducible `json:"reproducible"`
+	}
+	if err := json.Unmarshal([]byte(out), &decoded); err != nil {
+		t.Fatalf("decode generated json: %v", err)
+	}
+	generated := decoded.Reproducible.CLICommand
+	if !strings.Contains(generated, "--snapshot abc123") || !strings.Contains(generated, "--addr "+serverAddr) {
+		t.Fatalf("generated command = %q, want snapshot and addr", generated)
+	}
+	if strings.Contains(generated, "alice") || strings.Contains(generated, "secret") {
+		t.Fatalf("generated command leaked credentials: %q", generated)
+	}
+
+	// Execute the generated command verbatim against the same control plane.
+	fields := strings.Fields(generated)
+	if len(fields) < 3 || fields[0] != "sandman" || fields[1] != "investigate" {
+		t.Fatalf("generated command shape = %q", generated)
+	}
+	execCmd := exec.Command(binPath, fields[1:]...)
+	var stdout, stderr strings.Builder
+	execCmd.Stdout = &stdout
+	execCmd.Stderr = &stderr
+	if err := execCmd.Run(); err != nil {
+		t.Fatalf("generated command failed: %v stderr=%s", err, stderr.String())
+	}
+	// The route query and the generated CLI request must be equivalent.
+	routeURL, err := url.Parse(strings.Replace(route, "#/investigate/data/c222222222222222?", "/api/v1/datasets/journey?repo=data&ref=c222222222222222&", 1))
+	if err != nil {
+		t.Fatalf("parse route: %v", err)
+	}
+	routeQ := routeURL.Query()
+	for _, key := range []string{"base", "destination", "destinationCommit", "job", "pipeline", "snapshot", "jobsLimit", "maxFiles"} {
+		if lastQuery.Get(key) != routeQ.Get(key) {
+			t.Fatalf("executed CLI query %s = %q, want route value %q (all=%v)", key, lastQuery.Get(key), routeQ.Get(key), lastQuery)
+		}
 	}
 }
 

@@ -53,10 +53,13 @@ Every resolved revision is one object with these fields:
 
 `sandman investigate` resolves the requested subject and comparison base once
 and pins both immutable commit records for all nine stages; it never
-re-resolves an ambient branch ref per stage. `client.DatasetJourney` carries
+re-resolves an ambient branch ref per stage. The optional destination identity
+and promotion plan are resolved once per request and shared by the comparison
+and promotion/recovery stages. `client.DatasetJourney` carries
 the requested display metadata in `requested` (`repo`, `ref`, optional
-`base`/`destination`), the resolved immutable snapshot in `subject`/`base`,
-and mutable branch-head observations separately in `observed`
+`base`/`destination` and requested focus `job`/`pipeline`), the resolved
+immutable snapshot in `subject`/`base`, the resolved `focus`, and mutable
+branch-head observations separately in `observed`
 (`subjectHead`/`destinationHead`, each with `repo`, `branch`, `commit`,
 `snapshotCommit`, `available`, `moved`, `changedDuringRequest`). When an
 observed head differs from the snapshot or moves during the request, the
@@ -64,7 +67,15 @@ document keeps the snapshot facts and reports explicit gaps
 (`current_head_moved`, `branch_moved_during_request`,
 `current_head_unavailable`, `destination_head_moved`,
 `destination_moved_during_request`, `destination_head_unavailable`) and the
-dataset-stage `branch_moved` reason. A branch request whose branch advances
+dataset-stage `branch_moved` reason. A deleted destination branch returns
+200 with the unchanged historical findings snapshot and explicit
+`promotion_plan_unavailable` and `recovery_target_unavailable` gaps; malformed
+destination refs stay 400 and promotion mutations stay strict. A contradictory
+job/pipeline focus returns `focus_mismatch` and an unrelated standalone
+pipeline returns `pipeline_not_related`. The reproducible route and CLI
+command both verify `--snapshot <findingsSnapshot>` and carry resolved
+focus/limits; the CLI/browser supplement the effective credential-free
+`--addr` when known. A branch request whose branch advances
 during the request returns the same stage facts as a direct commit-id request
 for the resolved commit. See [dataset-page-api.md](dataset-page-api.md) for
 the full nine-stage contract.
