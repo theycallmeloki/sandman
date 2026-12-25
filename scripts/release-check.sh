@@ -13,7 +13,8 @@
 #
 # Release qualification gates: pin/version checks are followed by bounded,
 # deterministic gates (lifecycle/state docs policy, historical-execution
-# cross-feature, investigation snapshot and historical attribution fixtures,
+# cross-feature, investigation correctness fixtures (snapshots, predecessor
+# attribution, destination lifecycle, focus, reproducible links),
 # binary installation and release discovery fixtures,
 # promotion-quality qualification (promotion/quality/recovery
 # and revision-assessment fixtures plus revision-assessment
@@ -162,7 +163,7 @@ if command -v go >/dev/null 2>&1; then
   # promotion-quality/consistency set through qualify-promotion-quality and
   # qualify-consistency without duplicating runs.
   run_make_gate "historical-execution cross-feature suite" test-historical-execution
-  run_make_gate "investigation snapshot and historical attribution fixtures" test-investigation-correctness
+  run_make_gate "investigation correctness fixtures (snapshots, attribution, destination lifecycle, focus, reproducible links)" test-investigation-correctness
   run_make_gate "binary install and release discovery fixtures" test-install-release-discovery
   run_make_gate "promotion-quality qualification suite" qualify-promotion-quality
   run_make_gate "deep-check consistency fixtures" test-deep-check

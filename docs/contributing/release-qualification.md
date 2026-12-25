@@ -23,7 +23,7 @@ authoritative for gate commands, failure labels, and CI/release wiring.
 |---|---|---|---|
 | Lifecycle/state docs policy | `make check-lifecycle-docs-policy` | `scripts/check-lifecycle-docs-policy.sh` (static doc/link checks plus targeted Go sync guards) | `lifecycle-docs-policy: FAIL: ...` naming the missing doc/link/anchor or failing guard |
 | Historical-execution cross-feature fixtures | `make test-historical-execution` | `scripts/run-test-group historical-execution` reads the `historical-execution` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/watch ./internal/cache` (24 selected tests; declared identities are verified before execution through `scripts/run-selected-tests`) | failing behavior test name names the interaction/invariant |
-| Investigation snapshot and historical attribution fixtures | `make test-investigation-correctness` | `scripts/run-test-group investigation-correctness` reads the `investigation-correctness` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/cli` (17 selected tests for pinned journey snapshots and historical incremental attribution immutability/uncertainty; declared identities are verified before execution through `scripts/run-selected-tests`) | failing snapshot/attribution behavior test name |
+| Investigation correctness (snapshots, attribution, destination lifecycle, focus, reproducible links) | `make test-investigation-correctness` | `scripts/run-test-group investigation-correctness` reads the `investigation-correctness` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/cli` (31 selected tests for pinned subject/base snapshots, historical attribution and predecessor provenance, destination deletion availability and lifecycle, focus validation/rejection, destination-plan-once resolution, and reproducible route/CLI parity; declared identities are verified before execution through `scripts/run-selected-tests`) | failing snapshot/attribution/destination/focus/reproducible-link behavior test name |
 | Binary installation and release discovery fixtures | `make test-install-release-discovery` | `scripts/run-test-group install-release-discovery` reads the `install-release-discovery` behavioral group in `scripts/test-inventory/selectors.json` across `. ./internal/cli` (9 selected tests: four core/SDK release-discovery tests in `.` and five real binary install/reuse/failure-safety tests in `./internal/cli`; offline local fixtures only) | failing install or release-discovery behavior test name |
 | Promotion, quality, recovery, and producer-disposition fixtures | `make test-promotion-quality-recovery` | `scripts/run-test-group promotion-quality-recovery` reads the `promotion-quality-recovery` behavioral group in `scripts/test-inventory/selectors.json`: promotion/quality/recovery over `. ./internal/quality ./internal/jobs`; producer-disposition lifecycle/backfill/parity over `.`; and disposition/promotion component matrices over `./internal/promotion` (70 selected tests; each declared identity is verified before execution through `scripts/run-selected-tests`) | failing behavior test or assessment-invariant name names the contract |
 | Promotion-quality qualification (revision-assessment plus promotion/operator surfaces) | `make qualify-promotion-quality` | aggregate target: `make test-promotion-quality-recovery` plus `make test-revision-assessment-surfaces` (`scripts/run-test-group revision-assessment-surfaces`, the `revision-assessment-surfaces` behavioral group in `scripts/test-inventory/selectors.json`; 24 selected tests covering assessment promotion/destination-policy and inspect/explain/promote-plan CLI/SDK surfaces; [promotion-quality-recovery-fixtures.md](promotion-quality-recovery-fixtures.md#revision-assessment-promotion-and-operator-surfaces)) | failing `TestPromotion...`, `TestRevisionAssessment...`, `TestBackupSemanticConsistency...`, `TestDeadlineCancellationPrecedence...`, or `TestPromotionDestinationPolicyMatrix`/`TestDestinationPromotionPolicyMatrix` name names the contract/surface |
@@ -114,8 +114,11 @@ tests before executing any test.
 | Promotion plan and apply agree | `.::TestPromotionManagedDispositionPlanApplyParity`; `.::TestPromotionManagedDispositionEligibilityMatrix`; `./internal/promotion::TestEvaluateProducerEligibilityDispositionIntegration`; `.::TestPromotionQualityEvidenceParitySharedVerifier` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
 | Recovery preserves disposition authority | `.::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed`; `.::TestDispositionLifecycleDeleteJobGuardPreservesAndMaterializesAuthority`; `.::TestDispositionLifecycleRetentionAndGCPreserveDispositionAuthority`; `.::TestDispositionLifecycleResetWipesDispositionsAndCorruptAborts`; `.::TestProducerDispositionRestartRecoveryIdempotent`; `.::TestProducerDispositionStartupRecoverySkipsLegacyClosedOutputs`; `.::TestProducerDispositionSurvivesJobDirRemoval` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
 | Backup and restore preserve promotion eligibility | `.::TestDispositionLifecycleBackupVerifyRestoreAndMissingDispositionFailClosed`; `.::TestBackupSemanticConsistencyDanglingJobOutputFixture`; `.::TestPromotionManagedDispositionEligibilityMatrix` | `promotion-quality` / `make test-promotion-quality-recovery` (inside `make qualify-promotion-quality`) | Same guard and gate wiring as above |
-| Investigation snapshot stays immutable | `.::TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot`; `.::TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance`; `.::TestDatasetJourneyMultipleBranchAdvancesDuringRequest`; `.::TestDatasetJourneyMissingBaseAndDeletedBaseRef`; `.::TestDatasetJourneyDeletedSubjectBranchIsExplicitGap`; `.::TestDatasetJourneyDestinationMovementIsExplicitGap`; `.::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent`; `.::TestJourneyResolvedContextInvariants` | `investigation-correctness` / `make test-investigation-correctness` | `check-test-inventory`; `make test-test-inventory`; CI `correctness`; `make release-qualify`; `scripts/release-check.sh` |
-| Historical attribution stays immutable and uncertainty explicit | `.::TestIncrementalExplainFutureJobDoesNotMutateEarlierJob`; `.::TestIncrementalHistoricalExplanationImmutability`; `.::TestIncrementalConcurrentAndEqualTimestampNonAttribution`; `.::TestIncrementalReplayBackfillNamespaceIsolation`; `.::TestIncrementalRecordedEvidenceWinsAndProvenance`; `.::TestIncrementalPrunedAndTruncatedHistoryGaps`; `.::TestIncrementalExplainScanTruncationBoundary`; `.::TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed`; `./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance` | `investigation-correctness` / `make test-investigation-correctness` | Same guard and gate wiring as above |
+| Investigation snapshot stays immutable | `.::TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot`; `.::TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance`; `.::TestDatasetJourneyMultipleBranchAdvancesDuringRequest`; `.::TestDatasetJourneyMissingBaseAndDeletedBaseRef`; `.::TestDatasetJourneyDeletedSubjectBranchIsExplicitGap`; `.::TestDatasetJourneyDestinationMovementIsExplicitGap`; `.::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent`; `.::TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance`; `.::TestJourneyResolvedContextInvariants` | `investigation-correctness` / `make test-investigation-correctness` | `check-test-inventory`; `make test-test-inventory`; CI `correctness`; `make release-qualify`; `scripts/release-check.sh`; release workflow `investigation-qualification` |
+| Historical attribution stays immutable and uncertainty explicit | `.::TestIncrementalExplainFutureJobDoesNotMutateEarlierJob`; `.::TestIncrementalHistoricalExplanationImmutability`; `.::TestIncrementalConcurrentAndEqualTimestampNonAttribution`; `.::TestIncrementalReplayBackfillNamespaceIsolation`; `.::TestIncrementalRecordedEvidenceWinsAndProvenance`; `.::TestIncrementalPrunedAndTruncatedHistoryGaps`; `.::TestIncrementalExplainScanTruncationBoundary`; `.::TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed`; `.::TestIncrementalPlannerPredecessorIdentityRoundTrip`; `./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance` | `investigation-correctness` / `make test-investigation-correctness` | Same guard and gate wiring as above |
+| Destination deletion keeps historical availability | `.::TestDatasetJourneyDeletedDestinationPreservesHistoricalFindings`; `.::TestDatasetJourneyDestinationLifecycleMatrix`; `.::TestDatasetJourneyClientContractDeletedDestination`; `.::TestDatasetJourneyDeletedProducerFocusHistoricalRegression`; `.::TestDatasetJourneyResolvesDestinationPlanOncePerRequest` | `investigation-correctness` / `make test-investigation-correctness` | Same guard and gate wiring as above |
+| Contradictory focus is rejected | `.::TestDatasetJourneyFocusValidationAndSharedLinks`; `.::TestDatasetJourneyDeletedProducerUnprovableFocusAndRecoveryLink`; `.::TestDatasetJourneyDeletedSourceRevisionWithFocusUnavailable` | `investigation-correctness` / `make test-investigation-correctness` | Same guard and gate wiring as above |
+| Reproducible link and CLI stay in parity | `.::TestDatasetJourneyReproducibleLinkDeterministicAndLiveDestinationSeparate`; `.::TestDatasetJourneyReproducibleCommandCarriesSnapshotAndEffectiveAddress`; `.::TestDatasetJourneyNavigationLinksResolveOriginalCommitAfterBranchAdvance` | `investigation-correctness` / `make test-investigation-correctness` | Same guard and gate wiring as above |
 | Real binary install, reuse, and failure safety | `./internal/cli::TestReadmeBinaryInstallWorkflowCleanEnv`; `./internal/cli::TestReadmeBinaryInstallWorkflowReusedDirectory`; `./internal/cli::TestInstallationGuideBinaryInstallCleanEnv`; `./internal/cli::TestBinaryInstallChecksumFailureLeavesDestinationUntouched`; `./internal/cli::TestBinaryInstallStaleDirectoryFailedDownloads` | `install-release-discovery` / `make test-install-release-discovery` | Same guard and gate wiring as above |
 | Core and SDK release discovery remain separate | `.::TestMakefileVersionDiscoveryMixedTags`; `.::TestWorkflowTagFamilies`; `.::TestCoreReleaseTag`; `.::TestLatestReleaseIgnoresSDKRelease` | `install-release-discovery` / `make test-install-release-discovery` | Same guard and gate wiring as above |
 
@@ -195,8 +198,9 @@ Release qualification also gates the declared feature qualification levels:
  qualification instead of silently re-labeling features.
 
  `make release-qualify` runs the deterministic gate set:
-lifecycle/state docs policy, historical-execution, investigation snapshot and
-historical attribution fixtures, binary installation and release discovery
+lifecycle/state docs policy, historical-execution, investigation correctness
+(snapshots, attribution, destination lifecycle, focus, reproducible links),
+binary installation and release discovery
 fixtures, promotion-quality
 qualification (`make qualify-promotion-quality`), consistency qualification
 (`make qualify-consistency`: deep-check fixtures, backup property/fault-
@@ -265,7 +269,10 @@ scripts/release-check.sh 0.3.30 --no-build
 Each failing gate is reported as `release-check: gate failed: <label>`, so the
 failed qualification area is visible without re-reading the log.
 Promotion-quality qualification enters through
-`make qualify-promotion-quality`; the consistency component gates
+`make qualify-promotion-quality`; investigation correctness runs as its own
+labeled `make test-investigation-correctness` gate, matching
+`make release-qualify` and the release workflow's
+`investigation-qualification` job; the consistency component gates
 (deep-check, backup properties, compatibility matrix, released-binary
 compatibility harness self-test, and the bounded qualification benchmark
 profile) plus workflow invariants and benchmark history tool tests run as
@@ -300,7 +307,8 @@ docs check only.
 - `build`: formatting, `go vet`, golangci-lint, metacontroller hook test,
   `make check-lifecycle-docs-policy`, build, root unit tests.
 - `correctness`: store/root/transactions correctness regressions,
-  `make test-historical-execution`, `make qualify-promotion-quality` (which
+  `make test-historical-execution`, `make test-investigation-correctness`,
+  `make qualify-promotion-quality` (which
   runs `make test-promotion-quality-recovery` and
   `make test-revision-assessment-surfaces`), `make test-deep-check`,
   `make test-backup-properties`, `make test-lifecycle`,
@@ -340,10 +348,12 @@ window before publication.
 
 `.github/workflows/release.yml` runs the qualification registry/matrix
 checks in its `hygiene` job, `make qualify-promotion-quality` in a dedicated
-`promotion-qualification` job, and `make qualify-consistency` plus separate
-`make test-workflow-invariants` and `make test-benchmark-history` steps in a
-dedicated `consistency-qualification` job (10-minute step timeouts; the
-workflow harness is not duplicated inside `qualify-consistency`). It adds
+`promotion-qualification` job, `make test-investigation-correctness` in a
+dedicated `investigation-qualification` job, and `make qualify-consistency`
+plus separate `make test-workflow-invariants` and
+`make test-benchmark-history` steps in a dedicated
+`consistency-qualification` job (10-minute step timeouts; the workflow
+harness is not duplicated inside `qualify-consistency`). It adds
 `compatibility-prepare` (builds the linux-amd64 tag asset, verifies it against
 the pinned release fixture, stages the two preceding published assets via
 `scripts/compat-release-stage.sh`), the same six-scenario
@@ -351,8 +361,9 @@ the pinned release fixture, stages the two preceding published assets via
 cases executed, and `compatibility-report` publishing the
 `sandman-verified-combinations` report and per-scenario artifacts. The
 `release` job depends on `compatibility-qualification` and
-`compatibility-report` as well as hygiene, promotion-quality, and
-consistency-qualification, copies the report into the release assets as
+`compatibility-report` as well as hygiene, promotion-quality,
+investigation-qualification, and consistency-qualification, copies the report
+into the release assets as
 `verified-combinations.json`, and therefore cannot publish on a missing or
 failed scenario, failed asset/fixture verification, unavailable Docker
 precondition, or non-zero exit. Moving qualification never runs in the
@@ -558,8 +569,9 @@ Latency expectations:
 ## Changing a gate
 
 - Follow the make target's explicit selector: the historical-execution,
-  promotion-quality-recovery, revision-assessment-surfaces, deep-check,
-  backup-properties, and compatibility targets use named behavioral groups in
+  investigation-correctness, promotion-quality-recovery,
+  revision-assessment-surfaces, deep-check, backup-properties, and
+  compatibility targets use named behavioral groups in
   `scripts/test-inventory/selectors.json` via `scripts/run-test-group`; the
   workflow-invariants and JSON/architecture targets use explicit bounded
   regexes in `Makefile`. Add a new test's exact package and behavior name to

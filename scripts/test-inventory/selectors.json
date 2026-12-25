@@ -123,12 +123,12 @@
     },
     {
       "id": "investigation-correctness",
-      "description": "Investigation snapshot immutability and historical incremental attribution immutability/uncertainty fixtures.",
+      "description": "Investigation snapshot/subject/base immutability, historical incremental attribution and predecessor provenance, destination deletion availability and lifecycle, focus validation rejection, destination-plan-once resolution, and reproducible route/CLI parity fixtures.",
       "clauses": [
         {
           "packages": [".", "./internal/cli"],
           "tests": {
-            ".": ["TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot", "TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance", "TestDatasetJourneyMultipleBranchAdvancesDuringRequest", "TestDatasetJourneyMissingBaseAndDeletedBaseRef", "TestDatasetJourneyDeletedSubjectBranchIsExplicitGap", "TestDatasetJourneyDestinationMovementIsExplicitGap", "TestDatasetJourneyRebasedSubjectKeepsSnapshotParent", "TestJourneyResolvedContextInvariants", "TestIncrementalExplainFutureJobDoesNotMutateEarlierJob", "TestIncrementalHistoricalExplanationImmutability", "TestIncrementalConcurrentAndEqualTimestampNonAttribution", "TestIncrementalReplayBackfillNamespaceIsolation", "TestIncrementalRecordedEvidenceWinsAndProvenance", "TestIncrementalPrunedAndTruncatedHistoryGaps", "TestIncrementalExplainScanTruncationBoundary", "TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed"],
+            ".": ["TestDatasetJourneyBranchAdvanceKeepsResolvedSnapshot", "TestDatasetJourneyFactsMatchPinnedCommitAfterAdvance", "TestDatasetJourneyMultipleBranchAdvancesDuringRequest", "TestDatasetJourneyMissingBaseAndDeletedBaseRef", "TestDatasetJourneyDeletedSubjectBranchIsExplicitGap", "TestDatasetJourneyDestinationMovementIsExplicitGap", "TestDatasetJourneyRebasedSubjectKeepsSnapshotParent", "TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance", "TestJourneyResolvedContextInvariants", "TestDatasetJourneyNavigationLinksResolveOriginalCommitAfterBranchAdvance", "TestDatasetJourneyDeletedDestinationPreservesHistoricalFindings", "TestDatasetJourneyDestinationLifecycleMatrix", "TestDatasetJourneyClientContractDeletedDestination", "TestDatasetJourneyFocusValidationAndSharedLinks", "TestDatasetJourneyResolvesDestinationPlanOncePerRequest", "TestDatasetJourneySharedDestinationResultConsumedByComparisonAndPromotion", "TestDatasetJourneyDeletedProducerFocusHistoricalRegression", "TestDatasetJourneyDeletedProducerUnprovableFocusAndRecoveryLink", "TestDatasetJourneyDeletedSourceRevisionWithFocusUnavailable", "TestDatasetJourneyReproducibleLinkDeterministicAndLiveDestinationSeparate", "TestDatasetJourneyReproducibleCommandCarriesSnapshotAndEffectiveAddress", "TestIncrementalExplainFutureJobDoesNotMutateEarlierJob", "TestIncrementalHistoricalExplanationImmutability", "TestIncrementalConcurrentAndEqualTimestampNonAttribution", "TestIncrementalReplayBackfillNamespaceIsolation", "TestIncrementalRecordedEvidenceWinsAndProvenance", "TestIncrementalPrunedAndTruncatedHistoryGaps", "TestIncrementalExplainScanTruncationBoundary", "TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed", "TestIncrementalPlannerPredecessorIdentityRoundTrip"],
             "./internal/cli": ["TestIncrementalCLIUnknownHistoryAndProvenance"]
           }
         }
@@ -196,7 +196,7 @@
     {
       "id": "investigation-correctness",
       "after": {
-        "selector": "make test-investigation-correctness (Makefile; .github/workflows/go.yml correctness; scripts/release-check.sh)",
+        "selector": "make test-investigation-correctness (Makefile; .github/workflows/go.yml correctness; .github/workflows/release.yml investigation-qualification; scripts/release-check.sh)",
         "groups": ["investigation-correctness"]
       }
     },

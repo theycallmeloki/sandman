@@ -70,6 +70,31 @@ jobs:
         timeout-minutes: 15
         run: make qualify-promotion-quality
 
+  investigation-qualification:
+    # Bounded investigation correctness qualification gates block release
+    # publishing: pinned subject/base snapshots, historical predecessor
+    # attribution, destination-deletion availability and lifecycle, focus
+    # validation/rejection, destination-plan-once resolution, and reproducible
+    # route/CLI parity fixtures. The tag path invokes the same
+    # `make test-investigation-correctness` gate as CI correctness,
+    # `make release-qualify`, and `scripts/release-check.sh`. No retries or
+    # continue-on-error; a failing gate stops the release job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Investigation correctness (snapshots, attribution, destination lifecycle, focus, reproducible links)
+        timeout-minutes: 10
+        run: make test-investigation-correctness
+
   consistency-qualification:
     # Bounded consistency qualification gates plus the workflow invariant
     # harness block release publishing: deep-check fixtures, backup property/
@@ -396,6 +421,7 @@ jobs:
     needs:
       - hygiene
       - promotion-qualification
+      - investigation-qualification
       - consistency-qualification
       - compatibility-qualification
       - compatibility-report
