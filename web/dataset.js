@@ -180,12 +180,61 @@ export function journeyReproducible(journey) {
     jobId: String(rep && rep.jobId || ""),
     pipeline: String(rep && rep.pipeline || ""),
     destination: String(rep && rep.destination || ""),
+    destinationCommit: String(rep && rep.destinationCommit || ""),
     findingsSnapshot: String(rep && rep.findingsSnapshot || ""),
     route: String(rep && rep.route || ""),
     cliCommand: String(rep && rep.cliCommand || ""),
     requestedSnapshot: String(rep && rep.requestedSnapshot || ""),
     snapshotMatch: typeof (rep && rep.snapshotMatch) === "boolean" ? rep.snapshotMatch : null,
     liveDestination,
+  };
+}
+
+// journeyConnectionAddr sanitizes a browser-supplied connection address
+// (typically window.location.host) into a credential-free --addr supplement.
+export function journeyConnectionAddr(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s.length > 255) return "";
+  return /^[A-Za-z0-9._:\-\[\]]+$/.test(s) ? s : "";
+}
+
+// journeyCLICommand returns the server-owned canonical reproducible CLI
+// command supplemented with the known effective control-plane --addr. The
+// server owns investigation arguments (subject/base/snapshot/destination/
+// focus/limits); the browser only adds its connection address and never
+// credentials. opts may be a string address or { addr }.
+export function journeyCLICommand(journey, opts) {
+  const rep = journeyReproducible(journey);
+  if (!rep || !rep.cliCommand) return "";
+  let rawAddr = "";
+  if (typeof opts === "string") rawAddr = opts;
+  else if (opts && typeof opts === "object" && opts.addr) rawAddr = opts.addr;
+  else if (typeof globalThis !== "undefined" && globalThis.location) rawAddr = globalThis.location.host || "";
+  const addr = journeyConnectionAddr(rawAddr);
+  if (!addr) return rep.cliCommand;
+  let cmd = rep.cliCommand.trim().replace(/ --addr [^ \t]+/g, "").trim();
+  return cmd + " --addr " + addr;
+}
+
+// journeyFocus exposes the server-owned requested vs resolved focus
+// distinction. Requested focus is display metadata only; resolved focus is the
+// validated stage/job/pipeline (a focused job derives its pipeline from the
+// producing job). Inconsistent combinations are rejected by the daemon and
+// never enter shared links.
+export function journeyFocus(journey) {
+  if (!journey || typeof journey !== "object") return null;
+  const req = journey.requested && typeof journey.requested === "object" ? journey.requested : {};
+  const f = journey.focus && typeof journey.focus === "object" ? journey.focus : {};
+  return {
+    requested: {
+      jobId: String(req.job || ""),
+      pipeline: String(req.pipeline || ""),
+    },
+    resolved: {
+      stage: String(f.stage || "dataset"),
+      jobId: String(f.jobId || ""),
+      pipeline: String(f.pipeline || ""),
+    },
   };
 }
 

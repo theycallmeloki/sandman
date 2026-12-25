@@ -219,6 +219,9 @@ type runtimeState struct {
 	// named resolution boundaries ("resolved", "plan"). Nil in production.
 	journeyHookMu    sync.Mutex
 	journeyStageHook func(stage string)
+	// journeyDestinationPlanHook observes destination plan resolutions for
+	// one-resolution assertions; nil in production.
+	journeyDestinationPlanHook func()
 
 	objectStoreInitMu    sync.Mutex
 	objectStoreMgr       *objectStoreManager

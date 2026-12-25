@@ -108,7 +108,7 @@ sandman retention apply --yes [--json]         # gated retention apply (review p
 sandman gc --dry-run [--json]                  # read-only reclaim plan (storage-retention.md)
 sandman job compare <job-a> <job-b> [--json]   # compare manifests and lineage (job-compare.md)
 sandman compare <base> <head> [--destination <repo@branch>] [--json]   # unified revision comparison (revision-comparison-and-promotion.md)
-sandman investigate <repo@rev> [--base <ref>] [--destination <repo@branch>] [--destination-commit <commit>] [--job <job>] [--pipeline <pipeline>] [--snapshot <digest>] [--json]  # concise summary + nine-stage read-only investigation journey (dataset-exploration.md)
+sandman investigate <repo@rev> [--base <ref>] [--destination <repo@branch>] [--destination-commit <commit>] [--job <job>] [--pipeline <pipeline>] [--snapshot <digest>] [--addr <host:port>] [--json]  # concise summary + nine-stage read-only investigation journey (dataset-exploration.md)
 sandman explain revision <repo@rev> [--destination <repo@branch>] [--json]   # compare one revision with its parent
 sandman backfill plan [repo] --json            # dry-run historical backfill plan (backfill.md)
 sandman backfill execute [repo]                # run a selective backfill (workflows.md)

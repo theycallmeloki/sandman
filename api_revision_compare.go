@@ -40,6 +40,9 @@ type revisionComparisonParams struct {
 	// resolved pins an already resolved head/base pair. When set, the
 	// comparison uses it directly and never re-resolves requested refs.
 	resolved *revision.ResolvedPair
+	// resolvedDestination shares one caller-owned destination resolution so
+	// the comparison consumes it without planning the destination again.
+	resolvedDestination *revision.DestinationResolution
 }
 
 func (d *daemon) registerRevisionCompareRoutes(mux *http.ServeMux) {
@@ -107,6 +110,7 @@ func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionCom
 		MaxBytes:                p.maxBytes,
 		QualityEvaluationsLimit: comparisonQualityEvaluationsLimit,
 		Assumptions:             p.assumptions,
+		ResolvedDestination:     p.resolvedDestination,
 	}
 	ports := revision.ComparePorts{
 		Resolver:    &revisionComparisonResolver{d: d},
@@ -446,6 +450,7 @@ func comparisonPromotionAPIErr(apiErr *promotionAPIError) error {
 }
 
 func (d *daemon) comparisonDestinationPlan(headRef client.DatasetRevisionRef, rawDestination string) (*client.RevisionComparisonDestinationPlan, error) {
+	d.callJourneyDestinationPlanHook()
 	destRef, err := promotion.ParseDestinationRef(rawDestination)
 	if err != nil {
 		return nil, fmt.Errorf("invalid destination: %w", err)

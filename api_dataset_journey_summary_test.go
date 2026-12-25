@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -453,5 +454,152 @@ func TestDatasetJourneyManualCommitSummaryHasNoFabricatedActions(t *testing.T) {
 		if step.Href == "" || step.Label == "" {
 			t.Fatalf("manual commit next step incomplete: %+v", step)
 		}
+	}
+}
+
+func TestDatasetJourneyStageDefinitionDrivesOrderHistoricalSnapshotAndSummary(t *testing.T) {
+	d, _, c1, _ := datasetPagesFixture(t)
+	params := journeyParams{
+		repo: "data", ref: "master", base: c1.ID, destination: "data@master",
+		jobsLimit: 100, evaluationsLimit: 20, maxFiles: 50, maxRows: 500, maxBytes: 1048576,
+	}
+	ctx, err := d.resolveJourneyContext(params)
+	if err != nil {
+		t.Fatalf("resolveJourneyContext: %v", err)
+	}
+	state, err := d.buildJourneyState(ctx, params)
+	if err != nil {
+		t.Fatalf("buildJourneyState: %v", err)
+	}
+	out, err := d.datasetJourney(params)
+	if err != nil {
+		t.Fatalf("datasetJourney: %v", err)
+	}
+	if len(journeyStageDefinitions) != len(out.Stages) {
+		t.Fatalf("stage definitions = %d, stages = %d", len(journeyStageDefinitions), len(out.Stages))
+	}
+	historicalKeys := []string{}
+	for i, def := range journeyStageDefinitions {
+		if out.Stages[i].Key != def.Key || out.Stages[i].Order != def.Order || out.Stages[i].Label != def.Label {
+			t.Fatalf("stage[%d] = %s/%d/%q, definition = %s/%d/%q", i, out.Stages[i].Key, out.Stages[i].Order, out.Stages[i].Label, def.Key, def.Order, def.Label)
+		}
+		if def.Historical {
+			historicalKeys = append(historicalKeys, def.Key)
+		}
+	}
+	if !reflect.DeepEqual(historicalKeys, []string{"dataset", "revision", "job", "inputs", "pipeline", "quality", "comparison"}) {
+		t.Fatalf("historical stage selection = %v", historicalKeys)
+	}
+	baseSnapshot := journeyFindingsSnapshot(&out, state.limits)
+	if baseSnapshot == "" {
+		t.Fatal("findings snapshot empty")
+	}
+	// Live promotion/recovery observations are excluded from the pinned
+	// snapshot; changing them must not alter the historical findings digest.
+	live := out
+	live.Stages = append([]client.DatasetJourneyStage{}, out.Stages...)
+	live.Stages[7].Status = client.DatasetJourneyStatusBlocked
+	live.Stages[7].Gaps = append(live.Stages[7].Gaps, client.DatasetGap{Code: "destination_head_unavailable", Subject: "data@master", Message: "gone"})
+	live.Stages[8].Status = client.DatasetJourneyStatusUnknown
+	live.Stages[8].Gaps = append(live.Stages[8].Gaps, client.DatasetGap{Code: "recovery_target_unavailable", Subject: "data@master", Message: "gone"})
+	if got := journeyFindingsSnapshot(&live, state.limits); got != baseSnapshot {
+		t.Fatalf("promotion/recovery live changes mutated historical findings snapshot: %s vs %s", got, baseSnapshot)
+	}
+	// Historical stage findings changes do alter the snapshot.
+	changed := out
+	changed.Stages = append([]client.DatasetJourneyStage{}, out.Stages...)
+	changed.Stages[6].Counts = map[string]int64{"answers": 99}
+	if got := journeyFindingsSnapshot(&changed, state.limits); got == baseSnapshot {
+		t.Fatal("historical comparison change did not alter findings snapshot")
+	}
+	// Summary outcome order and whatHappened selection follow the same
+	// definitions.
+	summary := journeySummaryFor(&out, "passed")
+	for _, def := range journeySummaryStageDefinitions() {
+		st := journeyStageByKey(&out, def.Key)
+		if st == nil || st.Summary == "" {
+			continue
+		}
+		if !strings.Contains(summary.WhatHappened, st.Summary) {
+			t.Fatalf("whatHappened missing summary-definition stage %s: %q", def.Key, summary.WhatHappened)
+		}
+	}
+	for _, def := range journeyStageDefinitions {
+		if def.Summary {
+			continue
+		}
+		st := journeyStageByKey(&out, def.Key)
+		if st != nil && st.Summary != "" && strings.Contains(summary.WhatHappened, st.Summary) {
+			t.Fatalf("whatHappened included non-summary stage %s: %q", def.Key, summary.WhatHappened)
+		}
+	}
+}
+
+func TestDatasetJourneyReproducibleCommandCarriesSnapshotAndEffectiveAddress(t *testing.T) {
+	d, h, c1, _ := datasetPagesFixture(t)
+	if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+		t.Fatalf("create staging: %v", err)
+	}
+	path := "/api/v1/datasets/journey?repo=data&ref=master&base=" + c1.ID + "&destination=data@staging&jobsLimit=10&evaluationsLimit=5&job=job-page-producer"
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1:14242"
+	req.SetBasicAuth("alice", "super-secret")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("journey status = %d: %s", rr.Code, rr.Body.String())
+	}
+	var out client.DatasetJourney
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode journey: %v", err)
+	}
+	if out.Reproducible == nil {
+		t.Fatal("reproducible identity missing")
+	}
+	rep := *out.Reproducible
+	if !strings.Contains(rep.CLICommand, "--snapshot "+rep.FindingsSnapshot) {
+		t.Fatalf("CLI command missing snapshot verification: %q (snapshot %s)", rep.CLICommand, rep.FindingsSnapshot)
+	}
+	if !strings.Contains(rep.CLICommand, "--addr 127.0.0.1:14242") {
+		t.Fatalf("CLI command missing effective address: %q", rep.CLICommand)
+	}
+	if !strings.Contains(rep.CLICommand, "--job job-page-producer --pipeline producer") {
+		t.Fatalf("CLI command missing resolved focus: %q", rep.CLICommand)
+	}
+	if !strings.Contains(rep.CLICommand, "--jobs-limit 10") || !strings.Contains(rep.CLICommand, "--evaluations-limit 5") {
+		t.Fatalf("CLI command missing non-default limits: %q", rep.CLICommand)
+	}
+	if strings.Contains(rep.CLICommand, "alice") || strings.Contains(rep.CLICommand, "super-secret") {
+		t.Fatalf("CLI command leaked credentials: %q", rep.CLICommand)
+	}
+	// Route uses repo/subjectCommit path segments; extract the query directly.
+	_, rawQuery, ok := strings.Cut(rep.Route, "?")
+	if !ok {
+		t.Fatalf("route missing query: %q", rep.Route)
+	}
+	routeQ, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		t.Fatalf("parse route query: %v", err)
+	}
+	if routeQ.Get("snapshot") != rep.FindingsSnapshot {
+		t.Fatalf("route snapshot = %q, want %q", routeQ.Get("snapshot"), rep.FindingsSnapshot)
+	}
+	if routeQ.Get("job") != out.Focus.JobID || routeQ.Get("pipeline") != out.Focus.Pipeline {
+		t.Fatalf("route focus = job %q pipeline %q, want %q/%q", routeQ.Get("job"), routeQ.Get("pipeline"), out.Focus.JobID, out.Focus.Pipeline)
+	}
+	// A malformed/credential-bearing Host never enters the generated command.
+	req2 := httptest.NewRequest(http.MethodGet, path, nil)
+	req2.Host = "alice:secret@127.0.0.1:14242"
+	rr2 := httptest.NewRecorder()
+	h.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusOK {
+		t.Fatalf("journey with unsafe host status = %d", rr2.Code)
+	}
+	var unsafeHost client.DatasetJourney
+	if err := json.Unmarshal(rr2.Body.Bytes(), &unsafeHost); err != nil {
+		t.Fatalf("decode unsafe host journey: %v", err)
+	}
+	if unsafeHost.Reproducible == nil || strings.Contains(unsafeHost.Reproducible.CLICommand, "--addr") {
+		t.Fatalf("unsafe connection address entered generated command: %q", unsafeHost.Reproducible.CLICommand)
 	}
 }

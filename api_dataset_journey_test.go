@@ -937,3 +937,444 @@ func TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance(t *testing.T) 
 		t.Fatalf("basebranch live head = %s, want advanced %s", liveBase.Revision.Commit, advancedBase.ID)
 	}
 }
+
+func journeyTestDo(t *testing.T, h http.Handler, method, path, body string) (int, []byte) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	return rr.Code, rr.Body.Bytes()
+}
+
+func journeyTestErrorCode(t *testing.T, raw []byte) string {
+	t.Helper()
+	var envelope map[string]string
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		t.Fatalf("decode error envelope %s: %v", raw, err)
+	}
+	return envelope["code"]
+}
+
+// TestDatasetJourneyDeletedDestinationPreservesHistoricalFindings is the
+// lifecycle regression: a shared reproducible investigation link captured
+// while the promotion destination branch existed must reopen after that
+// branch is deleted and return 200 with the identical historical stages and
+// findings snapshot, while the promotion stage reports explicit unavailability
+// and recovery reports the unavailable target limitation.
+func TestDatasetJourneyDeletedDestinationPreservesHistoricalFindings(t *testing.T) {
+	d, h, c1, c2 := datasetPagesFixture(t)
+	if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+		t.Fatalf("create staging branch: %v", err)
+	}
+	path := "/api/v1/datasets/journey?repo=data&ref=master&base=" + c1.ID + "&destination=data@staging"
+	var before client.DatasetJourney
+	if code := datasetTestGet(t, h, path, &before); code != http.StatusOK {
+		t.Fatalf("journey status = %d", code)
+	}
+	if before.Reproducible == nil || before.Reproducible.FindingsSnapshot == "" {
+		t.Fatal("captured reproducible identity missing")
+	}
+	snapshot := before.Reproducible.FindingsSnapshot
+	if before.Destination == nil || before.Destination.Commit != c1.ID {
+		t.Fatalf("captured destination = %+v", before.Destination)
+	}
+	routePath := journeyRouteAPIPath(t, before.Reproducible.Route)
+	if err := d.store.DeleteBranch("data", "staging"); err != nil {
+		t.Fatalf("delete staging branch: %v", err)
+	}
+
+	var after client.DatasetJourney
+	if code := datasetTestGet(t, h, routePath, &after); code != http.StatusOK {
+		t.Fatalf("reopen shared journey after destination deletion status = %d, want 200", code)
+	}
+	if after.Subject.Commit != c2.ID || after.Base == nil || after.Base.Commit != c1.ID {
+		t.Fatalf("subject/base after deletion = %+v / %+v", after.Subject, after.Base)
+	}
+	if after.Reproducible == nil {
+		t.Fatal("reopened reproducible identity missing")
+	}
+	if after.Reproducible.FindingsSnapshot != snapshot {
+		t.Fatalf("findings snapshot changed after destination deletion: got %s want %s", after.Reproducible.FindingsSnapshot, snapshot)
+	}
+	if after.Reproducible.SnapshotMatch == nil || !*after.Reproducible.SnapshotMatch {
+		t.Fatalf("shared snapshot verification = %+v", after.Reproducible.SnapshotMatch)
+	}
+	if after.Reproducible.Route != before.Reproducible.Route || after.Reproducible.DestinationCommit != c1.ID {
+		t.Fatalf("reproducible route/destination pin changed: got %+v want route=%q destCommit=%s", after.Reproducible, before.Reproducible.Route, c1.ID)
+	}
+	beforeByKey := journeyStagesByKey(before)
+	afterByKey := journeyStagesByKey(after)
+	stageFacts := func(st client.DatasetJourneyStage) client.DatasetJourneyStage {
+		return client.DatasetJourneyStage{
+			Key: st.Key, Order: st.Order, Label: st.Label, Status: st.Status,
+			Counts: st.Counts, Reasons: st.Reasons, Gaps: st.Gaps,
+			Evidence: st.Evidence, Truncated: st.Truncated,
+		}
+	}
+	for _, def := range journeyHistoricalStageDefinitions() {
+		if !reflect.DeepEqual(stageFacts(beforeByKey[def.Key]), stageFacts(afterByKey[def.Key])) {
+			t.Fatalf("historical stage %s changed after destination deletion:\nbefore=%+v\nafter=%+v", def.Key, beforeByKey[def.Key], afterByKey[def.Key])
+		}
+	}
+	prom := afterByKey[client.DatasetJourneyStagePromotion]
+	if prom.Status != client.DatasetJourneyStatusUnknown {
+		t.Fatalf("promotion stage status = %q, want unknown", prom.Status)
+	}
+	promGaps := journeyGapCodes(prom.Gaps)
+	if !promGaps["promotion_plan_unavailable"] || !promGaps["destination_head_unavailable"] {
+		t.Fatalf("promotion gaps = %+v, want promotion_plan_unavailable and destination_head_unavailable", prom.Gaps)
+	}
+	if !strings.Contains(prom.Summary, "unavailable") {
+		t.Fatalf("promotion summary not explicit: %q", prom.Summary)
+	}
+	rec := afterByKey[client.DatasetJourneyStageRecoveryRollback]
+	if !journeyGapCodes(rec.Gaps)["recovery_target_unavailable"] {
+		t.Fatalf("recovery stage missing explicit target limitation: %+v", rec.Gaps)
+	}
+	if rec.Status == client.DatasetJourneyStatusBlocked {
+		t.Fatalf("recovery target limitation must be non-fatal: %+v", rec)
+	}
+	if after.Destination == nil || after.Destination.Ref != "data@staging" || after.Destination.Commit != "" {
+		t.Fatalf("destination identity = %+v", after.Destination)
+	}
+	if after.Navigation == nil || after.Navigation.PromotionDestination != "data@staging" ||
+		after.Navigation.PromotionDestinationCommit != "" || after.Navigation.PromotionDestinationHeadAvailable {
+		t.Fatalf("navigation destination = %+v", after.Navigation)
+	}
+	if after.Observed == nil || after.Observed.DestinationHead == nil {
+		t.Fatalf("destination head observation missing: %+v", after.Observed)
+	}
+	dh := *after.Observed.DestinationHead
+	if dh.Available || dh.Commit != "" || dh.SnapshotCommit != c1.ID {
+		t.Fatalf("destination head observation = %+v", dh)
+	}
+	if after.Reproducible.LiveDestination == nil || after.Reproducible.LiveDestination.Available || after.Reproducible.LiveDestination.Moved ||
+		after.Reproducible.LiveDestination.SnapshotCommit != c1.ID {
+		t.Fatalf("live destination after deletion = %+v", after.Reproducible.LiveDestination)
+	}
+	if after.Summary == nil || after.Summary.Outcome != client.DatasetJourneyStatusUnknown {
+		t.Fatalf("summary outcome after deletion = %+v", after.Summary)
+	}
+	// The same pinned subject without a destination query reconstructs the
+	// exact historical findings snapshot as well.
+	var noDest client.DatasetJourney
+	if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref="+c2.ID+"&base="+c1.ID+"&snapshot="+snapshot, &noDest); code != http.StatusOK {
+		t.Fatalf("pinned no-destination journey status = %d", code)
+	}
+	if noDest.Reproducible == nil || noDest.Reproducible.FindingsSnapshot != snapshot ||
+		noDest.Reproducible.SnapshotMatch == nil || !*noDest.Reproducible.SnapshotMatch {
+		t.Fatalf("pinned no-destination snapshot = %+v", noDest.Reproducible)
+	}
+}
+
+func TestDatasetJourneyDestinationLifecycleMatrix(t *testing.T) {
+	t.Run("missing subject unavailable", func(t *testing.T) {
+		_, h, _, _ := datasetPagesFixture(t)
+		if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=missing", nil); code != http.StatusNotFound {
+			t.Fatalf("missing subject status = %d, want 404", code)
+		}
+	})
+	t.Run("missing base explicit error", func(t *testing.T) {
+		_, h, _, _ := datasetPagesFixture(t)
+		if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base=missing", nil); code != http.StatusNotFound {
+			t.Fatalf("missing base status = %d, want 404", code)
+		}
+	})
+	t.Run("malformed destination explicit error", func(t *testing.T) {
+		_, h, _, _ := datasetPagesFixture(t)
+		if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&destination=bad@", nil); code != http.StatusBadRequest {
+			t.Fatalf("malformed destination status = %d, want 400", code)
+		}
+	})
+	t.Run("deleted destination historical available promotion and recovery unavailable", func(t *testing.T) {
+		d, h, c1, c2 := datasetPagesFixture(t)
+		if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+			t.Fatalf("create staging: %v", err)
+		}
+		if err := d.store.DeleteBranch("data", "staging"); err != nil {
+			t.Fatalf("delete staging: %v", err)
+		}
+		var out client.DatasetJourney
+		code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID+"&destination=data@staging", &out)
+		if code != http.StatusOK {
+			t.Fatalf("deleted destination journey status = %d, want 200", code)
+		}
+		if out.Subject.Commit != c2.ID || out.Base == nil || out.Base.Commit != c1.ID {
+			t.Fatalf("historical subject/base = %+v / %+v", out.Subject, out.Base)
+		}
+		byKey := journeyStagesByKey(out)
+		if byKey[client.DatasetJourneyStageDataset].Status == client.DatasetJourneyStatusUnknown {
+			t.Fatalf("dataset stage should remain historical: %+v", byKey[client.DatasetJourneyStageDataset])
+		}
+		if !journeyGapCodes(byKey[client.DatasetJourneyStagePromotion].Gaps)["promotion_plan_unavailable"] {
+			t.Fatalf("promotion gaps = %+v", byKey[client.DatasetJourneyStagePromotion].Gaps)
+		}
+		if !journeyGapCodes(byKey[client.DatasetJourneyStageRecoveryRollback].Gaps)["recovery_target_unavailable"] {
+			t.Fatalf("recovery gaps = %+v", byKey[client.DatasetJourneyStageRecoveryRollback].Gaps)
+		}
+	})
+	t.Run("moved destination preserved and reported separately", func(t *testing.T) {
+		d, h, c1, c2 := datasetPagesFixture(t)
+		if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+			t.Fatalf("create staging: %v", err)
+		}
+		var first client.DatasetJourney
+		if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID+"&destination=data@staging", &first); code != http.StatusOK {
+			t.Fatalf("initial journey status = %d", code)
+		}
+		moved := datasetTestCommit(t, d, "data", "staging", map[string]string{"a.txt": "one", "d.txt": "four"}, nil, nil)
+		reopen := journeyRouteAPIPath(t, first.Reproducible.Route)
+		var after client.DatasetJourney
+		if code := datasetTestGet(t, h, reopen, &after); code != http.StatusOK {
+			t.Fatalf("reopen moved journey status = %d", code)
+		}
+		if after.Reproducible == nil || after.Reproducible.FindingsSnapshot != first.Reproducible.FindingsSnapshot ||
+			after.Reproducible.SnapshotMatch == nil || !*after.Reproducible.SnapshotMatch {
+			t.Fatalf("destination movement mutated findings snapshot: first=%+v after=%+v", first.Reproducible, after.Reproducible)
+		}
+		if after.Reproducible.LiveDestination == nil || !after.Reproducible.LiveDestination.Moved ||
+			after.Reproducible.LiveDestination.Commit != moved.ID || after.Reproducible.LiveDestination.SnapshotCommit != c1.ID {
+			t.Fatalf("live destination movement = %+v", after.Reproducible.LiveDestination)
+		}
+		prom := journeyStagesByKey(after)[client.DatasetJourneyStagePromotion]
+		if !journeyGapCodes(prom.Gaps)["destination_head_moved"] {
+			t.Fatalf("promotion gaps = %+v, want destination_head_moved", prom.Gaps)
+		}
+		if after.Subject.Commit != c2.ID || after.Base == nil || after.Base.Commit != c1.ID {
+			t.Fatalf("historical snapshot changed with destination movement: %+v / %+v", after.Subject, after.Base)
+		}
+	})
+	t.Run("promotion mutation remains strict on missing destination", func(t *testing.T) {
+		d, _, c1, c2 := datasetPagesFixture(t)
+		if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+			t.Fatalf("create staging: %v", err)
+		}
+		if err := d.store.DeleteBranch("data", "staging"); err != nil {
+			t.Fatalf("delete staging: %v", err)
+		}
+		mux := http.NewServeMux()
+		d.registerPromotionRoutes(mux)
+		h := http.Handler(mux)
+		body := fmt.Sprintf(`{"source":"data@%s","destination":"data@staging"}`, c2.ID)
+		code, raw := journeyTestDo(t, h, http.MethodPost, "/api/v1/promotions/plan", body)
+		if code != http.StatusNotFound || journeyTestErrorCode(t, raw) != "destination_branch_not_found" {
+			t.Fatalf("strict plan after deletion = %d %s", code, raw)
+		}
+		applyBody := fmt.Sprintf(`{"source":"data@%s","destination":"data@staging","expectedDestinationHead":"%s","idempotencyKey":"strict-apply-key"}`, c2.ID, c1.ID)
+		code, raw = journeyTestDo(t, h, http.MethodPost, "/api/v1/promotions", applyBody)
+		if code != http.StatusNotFound || journeyTestErrorCode(t, raw) != "destination_branch_not_found" {
+			t.Fatalf("strict apply after deletion = %d %s", code, raw)
+		}
+	})
+}
+
+func TestDatasetJourneyFocusValidationAndSharedLinks(t *testing.T) {
+	_, h, c1, c2 := datasetPagesFixture(t)
+
+	var jobFocus client.DatasetJourney
+	if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID+"&job=job-page-producer", &jobFocus); code != http.StatusOK {
+		t.Fatalf("job focus status = %d", code)
+	}
+	if jobFocus.Focus.Stage != "job" || jobFocus.Focus.JobID != "job-page-producer" || jobFocus.Focus.Pipeline != "producer" {
+		t.Fatalf("job focus = %+v", jobFocus.Focus)
+	}
+	if jobFocus.Requested == nil || jobFocus.Requested.Job != "job-page-producer" || jobFocus.Requested.Pipeline != "" {
+		t.Fatalf("requested focus = %+v", jobFocus.Requested)
+	}
+	if jobFocus.Reproducible == nil || jobFocus.Reproducible.JobID != "job-page-producer" || jobFocus.Reproducible.Pipeline != "producer" {
+		t.Fatalf("reproducible job focus = %+v", jobFocus.Reproducible)
+	}
+	var reopened client.DatasetJourney
+	if code := datasetTestGet(t, h, journeyRouteAPIPath(t, jobFocus.Reproducible.Route), &reopened); code != http.StatusOK {
+		t.Fatalf("reopen job focus link status = %d", code)
+	}
+	if reopened.Focus.Stage != "job" || reopened.Focus.JobID != "job-page-producer" || reopened.Focus.Pipeline != "producer" ||
+		reopened.Requested == nil || reopened.Requested.Job != "job-page-producer" || reopened.Requested.Pipeline != "producer" {
+		t.Fatalf("reopened focus = %+v requested=%+v", reopened.Focus, reopened.Requested)
+	}
+
+	var matching client.DatasetJourney
+	if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID+"&job=job-page-producer&pipeline=producer", &matching); code != http.StatusOK {
+		t.Fatalf("matching job+pipeline focus status = %d", code)
+	}
+	if matching.Focus.Pipeline != "producer" || matching.Requested.Pipeline != "producer" {
+		t.Fatalf("matching focus = %+v requested=%+v", matching.Focus, matching.Requested)
+	}
+
+	for _, tc := range []struct {
+		name       string
+		query      string
+		wantCode   string
+		messageBit string
+	}{
+		{"contradictory job pipeline", "job=job-page-producer&pipeline=ghost", "focus_mismatch", "producer"},
+		{"nonexistent standalone pipeline", "pipeline=ghost", "pipeline_not_related", "ghost"},
+		{"unrelated standalone pipeline", "pipeline=consumer", "pipeline_not_related", "consumer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, raw := journeyTestDo(t, h, http.MethodGet, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID+"&"+tc.query, "")
+			if code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400: %s", code, raw)
+			}
+			if got := journeyTestErrorCode(t, raw); got != tc.wantCode {
+				t.Fatalf("error code = %q, want %q: %s", got, tc.wantCode, raw)
+			}
+			if !strings.Contains(string(raw), tc.messageBit) {
+				t.Fatalf("error message missing %q: %s", tc.messageBit, raw)
+			}
+		})
+	}
+
+	var standalone client.DatasetJourney
+	if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID+"&pipeline=producer", &standalone); code != http.StatusOK {
+		t.Fatalf("standalone valid pipeline focus status = %d", code)
+	}
+	if standalone.Focus.Stage != "pipeline" || standalone.Focus.JobID != "" || standalone.Focus.Pipeline != "producer" {
+		t.Fatalf("standalone focus = %+v", standalone.Focus)
+	}
+	if standalone.Requested == nil || standalone.Requested.Pipeline != "producer" {
+		t.Fatalf("standalone requested = %+v", standalone.Requested)
+	}
+	if standalone.Reproducible == nil || standalone.Reproducible.Pipeline != "producer" || standalone.Reproducible.JobID != "" {
+		t.Fatalf("standalone reproducible = %+v", standalone.Reproducible)
+	}
+	var standaloneReopened client.DatasetJourney
+	if code := datasetTestGet(t, h, journeyRouteAPIPath(t, standalone.Reproducible.Route), &standaloneReopened); code != http.StatusOK {
+		t.Fatalf("reopen standalone pipeline link status = %d", code)
+	}
+	if standaloneReopened.Focus.Pipeline != "producer" || standaloneReopened.Requested.Pipeline != "producer" ||
+		standaloneReopened.Subject.Commit != c2.ID {
+		t.Fatalf("reopened standalone focus = %+v requested=%+v subject=%+v", standaloneReopened.Focus, standaloneReopened.Requested, standaloneReopened.Subject)
+	}
+}
+
+func TestDatasetJourneyClientContractDeletedDestination(t *testing.T) {
+	d, h, c1, _ := datasetPagesFixture(t)
+	if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+		t.Fatalf("create staging: %v", err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c := client.New(strings.TrimPrefix(srv.URL, "http://"))
+	before, err := c.DatasetJourney(client.DatasetJourneyQuery{Repo: "data", Ref: "master", Base: c1.ID, Destination: "data@staging"})
+	if err != nil {
+		t.Fatalf("client journey before deletion: %v", err)
+	}
+	if before.Reproducible == nil {
+		t.Fatal("before reproducible missing")
+	}
+	if err := d.store.DeleteBranch("data", "staging"); err != nil {
+		t.Fatalf("delete staging: %v", err)
+	}
+	after, err := c.DatasetJourney(client.DatasetJourneyQuery{
+		Repo: "data", Ref: before.Subject.Commit, Base: c1.ID,
+		Destination: "data@staging", DestinationCommit: before.Reproducible.DestinationCommit,
+		Snapshot: before.Reproducible.FindingsSnapshot,
+	})
+	if err != nil {
+		t.Fatalf("client journey after deletion: %v", err)
+	}
+	if after.Reproducible == nil || after.Reproducible.FindingsSnapshot != before.Reproducible.FindingsSnapshot ||
+		after.Reproducible.SnapshotMatch == nil || !*after.Reproducible.SnapshotMatch {
+		t.Fatalf("client after deletion reproducible = %+v", after.Reproducible)
+	}
+	byKey := journeyStagesByKey(after)
+	if byKey[client.DatasetJourneyStagePromotion].Status != client.DatasetJourneyStatusUnknown ||
+		!journeyGapCodes(byKey[client.DatasetJourneyStagePromotion].Gaps)["promotion_plan_unavailable"] {
+		t.Fatalf("client promotion stage = %+v", byKey[client.DatasetJourneyStagePromotion])
+	}
+	if !journeyGapCodes(after.Gaps)["recovery_target_unavailable"] {
+		t.Fatalf("client top-level gaps = %+v", after.Gaps)
+	}
+}
+
+func TestDatasetJourneyResolvesDestinationPlanOncePerRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		delete bool
+		move   bool
+	}{
+		{name: "available"},
+		{name: "moved", move: true},
+		{name: "deleted", delete: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, h, c1, _ := datasetPagesFixture(t)
+			if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+				t.Fatalf("create staging: %v", err)
+			}
+			if tc.delete {
+				if err := d.store.DeleteBranch("data", "staging"); err != nil {
+					t.Fatalf("delete staging: %v", err)
+				}
+			}
+			count := 0
+			d.setJourneyDestinationPlanHook(func() { count++ })
+			t.Cleanup(func() { d.setJourneyDestinationPlanHook(nil) })
+			if tc.move {
+				d.setJourneyStageHook(func(stage string) {
+					if stage == "plan" {
+						datasetTestCommit(t, d, "data", "staging", map[string]string{"a.txt": "one", "d.txt": "four"}, nil, nil)
+					}
+				})
+				t.Cleanup(func() { d.setJourneyStageHook(nil) })
+			}
+			var out client.DatasetJourney
+			if code := datasetTestGet(t, h, "/api/v1/datasets/journey?repo=data&ref=master&base="+c1.ID+"&destination=data@staging", &out); code != http.StatusOK {
+				t.Fatalf("journey status = %d", code)
+			}
+			if count != 1 {
+				t.Fatalf("destination plan resolutions = %d, want exactly 1", count)
+			}
+		})
+	}
+}
+
+func TestDatasetJourneySharedDestinationResultConsumedByComparisonAndPromotion(t *testing.T) {
+	d, _, c1, _ := datasetPagesFixture(t)
+	if _, err := d.store.RetargetBranch("data", "staging", c1.ID); err != nil {
+		t.Fatalf("create staging: %v", err)
+	}
+	params := journeyParams{
+		repo: "data", ref: "master", base: c1.ID, destination: "data@staging",
+		jobsLimit: 100, evaluationsLimit: 20, maxFiles: 50, maxRows: 500, maxBytes: 1048576,
+	}
+	ctx, err := d.resolveJourneyContext(params)
+	if err != nil {
+		t.Fatalf("resolveJourneyContext: %v", err)
+	}
+	state, err := d.buildJourneyState(ctx, params)
+	if err != nil {
+		t.Fatalf("buildJourneyState: %v", err)
+	}
+	if state.dest.Plan == nil || !state.destAvailable() {
+		t.Fatalf("shared destination plan missing: %+v", state.dest)
+	}
+	compDest := state.compare.Answers.Promotion.Destination
+	if compDest == nil || compDest.PlanHash != state.dest.Plan.PlanHash || compDest.ExpectedDestinationHead != state.dest.Plan.ExpectedDestinationHead {
+		t.Fatalf("comparison destination = %+v, shared plan = %+v", compDest, state.dest.Plan)
+	}
+	prom := state.promotionStage()
+	if !journeyEvidenceIDs(prom.Evidence)["promotion-plan:"+state.dest.Plan.PlanHash] {
+		t.Fatalf("promotion stage evidence = %+v", prom.Evidence)
+	}
+	if err := d.store.DeleteBranch("data", "staging"); err != nil {
+		t.Fatalf("delete staging: %v", err)
+	}
+	state2, err := d.buildJourneyState(ctx, params)
+	if err != nil {
+		t.Fatalf("buildJourneyState deleted destination: %v", err)
+	}
+	if state2.dest.Plan != nil || state2.destAvailable() {
+		t.Fatalf("deleted destination resolved plan: %+v", state2.dest)
+	}
+	if state2.compare.Answers.Promotion.Destination != nil {
+		t.Fatalf("deleted destination leaked plan into historical comparison: %+v", state2.compare.Answers.Promotion.Destination)
+	}
+	if state2.compare.Head.Commit != ctx.Subject.Ref.Commit {
+		t.Fatalf("historical comparison unavailable after destination deletion: %+v", state2.compare.Head)
+	}
+}

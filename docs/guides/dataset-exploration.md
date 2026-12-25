@@ -94,18 +94,32 @@ reports whether the current pinned findings still match the shared
 `findingsSnapshot`. The promotion destination remains a live observation,
 shown separately from the snapshot: if the destination branch head moved after
 the shared link was captured, the dashboard and CLI show the live destination
-change explicitly without mutating the historical findings snapshot. The same
-reproducible identity provides a deterministic CLI command:
+change explicitly without mutating the historical findings snapshot. If the
+destination branch was deleted, the shared link still opens the historical
+findings snapshot (HTTP 200) and reports explicit promotion unavailability
+(`promotion_plan_unavailable`) and the recovery-target limitation
+(`recovery_target_unavailable`) instead of failing the investigation; actual
+promotion plan/apply mutations remain strict and reject the missing
+destination. The same reproducible identity provides a deterministic CLI
+command carrying the pinned subject/base, resolved job/pipeline focus,
+destination, non-default limits, and the findings snapshot verification:
 
 ```sh
-sandman investigate data@<subjectCommit> --base <baseCommit> --destination data@staging --destination-commit <destHead> --job <jobId> --pipeline <pipeline>
-sandman investigate data@<subjectCommit> --base <baseCommit> --snapshot <findingsSnapshot>
+sandman investigate data@<subjectCommit> --base <baseCommit> --destination data@staging --destination-commit <destHead> --job <jobId> --pipeline <pipeline> --snapshot <findingsSnapshot> --addr <daemon-host>:<port>
 ```
 
-`--snapshot` verifies the pinned findings snapshot and reports
-`snapshot_match: true|false` (a mismatch is reported, not rejected).
-`--destination-commit` reports live destination movement against the captured
-head. Repeated requests over unchanged state remain byte-identical.
+The server owns the canonical investigation arguments; the CLI and browser
+supplement the known effective control-plane address (`--addr`, including a
+dev daemon port) without credentials. Generated CLI and browser links request
+equivalent `--snapshot` verification. `--snapshot` verifies the pinned
+findings snapshot and reports `snapshot_match: true|false` (a mismatch is
+reported, not rejected). `--destination-commit` reports live destination
+movement against the captured head. Job focus derives its pipeline from the
+actual producing job; a contradictory `--job`/`--pipeline` pair fails with
+`400 focus_mismatch` and a standalone unrelated pipeline fails with
+`400 pipeline_not_related`. Requested focus is preserved in `requested`
+separately from resolved `focus`. Repeated requests over unchanged state
+remain byte-identical.
 
 ## Read-only exploration flows
 

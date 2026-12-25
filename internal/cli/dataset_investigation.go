@@ -95,6 +95,7 @@ head.`,
 				if err != nil {
 					return fmt.Errorf("investigate: %w", err)
 				}
+				supplementJourneyConnection(&res, addr)
 				if asJSON {
 					return writeVersionedJSON(cmd.OutOrStdout(), client.DatasetJourneySchemaVersion, res)
 				}
@@ -117,6 +118,54 @@ head.`,
 	cmd.Flags().IntVar(&maxBytes, "max-bytes", cliJourneyDefaultMaxBytes, "maximum bytes read for derived evidence (0 uses the server default; capped at 8388608)")
 	productFlagErrors(cmd, &asJSON)
 	return cmd
+}
+
+// journeyConnectionAddrCLI sanitizes the effective CLI control-plane address
+// into a credential-free --addr supplement; it never includes auth material.
+func journeyConnectionAddrCLI(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 255 {
+		return ""
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			strings.ContainsRune(".-:[]_", r)) {
+			return ""
+		}
+	}
+	return s
+}
+
+// supplementJourneyConnection appends the CLI's effective --addr to the
+// server-owned canonical reproducible command (replacing any prior trailing
+// --addr) so copied commands target the same control plane without
+// credentials. It is a no-op when no safe address is known.
+func supplementJourneyConnection(res *client.DatasetJourney, effectiveAddr string) {
+	if res == nil || res.Reproducible == nil {
+		return
+	}
+	addr := journeyConnectionAddrCLI(effectiveAddr)
+	if addr == "" {
+		return
+	}
+	cmd := strings.TrimSpace(res.Reproducible.CLICommand)
+	if cmd == "" {
+		return
+	}
+	for {
+		idx := strings.Index(cmd, " --addr ")
+		if idx < 0 {
+			break
+		}
+		rest := cmd[idx+len(" --addr "):]
+		end := strings.IndexAny(rest, " \t")
+		if end < 0 {
+			cmd = cmd[:idx]
+			break
+		}
+		cmd = cmd[:idx] + rest[end:]
+	}
+	res.Reproducible.CLICommand = strings.TrimSpace(cmd) + " --addr " + addr
 }
 
 func printDatasetJourney(w io.Writer, r client.DatasetJourney) {

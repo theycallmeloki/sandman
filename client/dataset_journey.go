@@ -107,13 +107,15 @@ type DatasetJourneyDestination struct {
 }
 
 // DatasetJourneyRequest preserves the caller's requested display metadata
-// (repo, ref, optional base and destination) separate from resolved commit
-// snapshots.
+// (repo, ref, optional base and destination) and requested focus (optional job
+// and pipeline) separate from resolved commit snapshots and resolved focus.
 type DatasetJourneyRequest struct {
 	Repo        string `json:"repo"`
 	Ref         string `json:"ref"`
 	Base        string `json:"base,omitempty"`
 	Destination string `json:"destination,omitempty"`
+	Job         string `json:"job,omitempty"`
+	Pipeline    string `json:"pipeline,omitempty"`
 }
 
 // DatasetJourneyHeadObservation is a mutable branch-head observation kept
@@ -139,8 +141,10 @@ type DatasetJourneyObserved struct {
 	DestinationHead *DatasetJourneyHeadObservation `json:"destinationHead,omitempty"`
 }
 
-// DatasetJourneyFocus names the selected stage and optional related job or
-// pipeline the caller focused.
+// DatasetJourneyFocus names the resolved focus selection: the selected stage
+// and the resolved related job/pipeline. Requested job/pipeline metadata is
+// preserved separately in DatasetJourneyRequest so inconsistent caller focus
+// can never enter shared links.
 type DatasetJourneyFocus struct {
 	Stage    string `json:"stage"`
 	JobID    string `json:"jobId,omitempty"`

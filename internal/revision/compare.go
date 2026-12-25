@@ -119,6 +119,16 @@ type DestinationPlanner interface {
 	DestinationPlan(head client.DatasetRevisionRef, rawDestination string) (*client.RevisionComparisonDestinationPlan, error)
 }
 
+// DestinationResolution carries an optional destination plan already resolved
+// once by a caller (such as the investigation journey) so comparison answers
+// consume the shared result instead of resolving/planning the destination a
+// second time. A nil Plan means the destination was resolved but is currently
+// unavailable; comparison answers stay historical and omit destination plans.
+type DestinationResolution struct {
+	Raw  string
+	Plan *client.RevisionComparisonDestinationPlan
+}
+
 // CompareParams carries the resolved HTTP/CLI request parameters for one
 // unified revision comparison.
 type CompareParams struct {
@@ -132,6 +142,9 @@ type CompareParams struct {
 	MaxBytes                int
 	QualityEvaluationsLimit int
 	Assumptions             client.CostAssumptions
+	// ResolvedDestination, when non-nil, supplies the destination resolution
+	// already performed by the caller and suppresses the Destination port.
+	ResolvedDestination *DestinationResolution
 }
 
 // ComparePorts are the narrow daemon ports used by one comparison.
@@ -168,7 +181,9 @@ func CompareResolved(p CompareParams, pair ResolvedPair, ports ComparePorts) (cl
 		base = LoadSide(ports.Sources.NewSource(), *pair.Base)
 	}
 	var destPlan *client.RevisionComparisonDestinationPlan
-	if p.Destination != "" {
+	if p.ResolvedDestination != nil {
+		destPlan = p.ResolvedDestination.Plan
+	} else if p.Destination != "" {
 		var err error
 		destPlan, err = ports.Destination.DestinationPlan(pair.Head.Ref, p.Destination)
 		if err != nil {
