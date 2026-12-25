@@ -118,13 +118,14 @@ test-browser-smoke:
 test-historical-execution:
 	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group historical-execution
 
-# test-investigation-correctness: investigation snapshot immutability and
-# historical incremental attribution immutability/uncertainty fixtures.
-# Bounded, deterministic, in-process; failures name the snapshot or
-# attribution invariant.
+# test-investigation-correctness: investigation snapshot/subject/base
+# immutability, historical incremental attribution and predecessor provenance,
+# destination deletion availability/lifecycle, focus validation/rejection,
+# destination-plan-once resolution, and reproducible route/CLI parity
+# fixtures. Bounded, deterministic, in-process; failures name the invariant.
 .PHONY: test-investigation-correctness
 test-investigation-correctness:
-	@echo "==> investigation snapshot and historical attribution fixtures"
+	@echo "==> investigation correctness fixtures (snapshots, attribution, destination lifecycle, focus, reproducible links)"
 	GO="$(GO)" CGO_ENABLED=0 scripts/run-test-group investigation-correctness
 
 # test-install-release-discovery: real binary installation and separate

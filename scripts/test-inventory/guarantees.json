@@ -90,12 +90,13 @@
         ".::TestDatasetJourneyDeletedSubjectBranchIsExplicitGap",
         ".::TestDatasetJourneyDestinationMovementIsExplicitGap",
         ".::TestDatasetJourneyRebasedSubjectKeepsSnapshotParent",
+        ".::TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance",
         ".::TestJourneyResolvedContextInvariants"
       ]
     },
     {
       "id": "historical-attribution-immutability-uncertainty",
-      "description": "Incremental explanations keep durable execution-time attribution, prevent future/concurrent/replayed jobs from rewriting earlier explanations, and expose truncated or insufficient history as explicit uncertainty gaps.",
+      "description": "Incremental explanations keep durable execution-time attribution and predecessor job identity, prevent future/concurrent/replayed jobs from rewriting earlier explanations, and expose truncated or insufficient history as explicit uncertainty gaps.",
       "selector": "investigation-correctness",
       "gate": "make test-investigation-correctness",
       "tests": [
@@ -107,7 +108,43 @@
         ".::TestIncrementalPrunedAndTruncatedHistoryGaps",
         ".::TestIncrementalExplainScanTruncationBoundary",
         ".::TestIncrementalExplainHistoricalIdentityMismatchAndFailClosed",
+        ".::TestIncrementalPlannerPredecessorIdentityRoundTrip",
         "./internal/cli::TestIncrementalCLIUnknownHistoryAndProvenance"
+      ]
+    },
+    {
+      "id": "destination-deletion-historical-availability",
+      "description": "A shared reproducible investigation link keeps its historical subject/base, findings snapshot, lifecycle availability, and destination-plan-once semantics after the destination branch or producer record is deleted, while reporting promotion/recovery unavailability and preserving durable disposition evidence instead of fabricating details.",
+      "selector": "investigation-correctness",
+      "gate": "make test-investigation-correctness",
+      "tests": [
+        ".::TestDatasetJourneyDeletedDestinationPreservesHistoricalFindings",
+        ".::TestDatasetJourneyDestinationLifecycleMatrix",
+        ".::TestDatasetJourneyClientContractDeletedDestination",
+        ".::TestDatasetJourneyDeletedProducerFocusHistoricalRegression",
+        ".::TestDatasetJourneyResolvesDestinationPlanOncePerRequest"
+      ]
+    },
+    {
+      "id": "contradictory-focus-rejection",
+      "description": "Contradictory, unrelated, or unprovable job/pipeline focus is rejected with explicit errors and recovery links instead of silently falling back to an unfocused or misleading result, while matching focus and shared links reopen the same findings.",
+      "selector": "investigation-correctness",
+      "gate": "make test-investigation-correctness",
+      "tests": [
+        ".::TestDatasetJourneyFocusValidationAndSharedLinks",
+        ".::TestDatasetJourneyDeletedProducerUnprovableFocusAndRecoveryLink",
+        ".::TestDatasetJourneyDeletedSourceRevisionWithFocusUnavailable"
+      ]
+    },
+    {
+      "id": "reproducible-investigation-link-cli-parity",
+      "description": "Investigation reproducible route, findings snapshot, destination pin, and generated CLI command stay deterministic and pinned to the resolved subject/base/focus, carry the effective address without credentials, and reopen the identical historical investigation after branch movement.",
+      "selector": "investigation-correctness",
+      "gate": "make test-investigation-correctness",
+      "tests": [
+        ".::TestDatasetJourneyReproducibleLinkDeterministicAndLiveDestinationSeparate",
+        ".::TestDatasetJourneyReproducibleCommandCarriesSnapshotAndEffectiveAddress",
+        ".::TestDatasetJourneyNavigationLinksResolveOriginalCommitAfterBranchAdvance"
       ]
     },
     {
