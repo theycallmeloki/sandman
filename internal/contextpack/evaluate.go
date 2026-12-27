@@ -22,6 +22,7 @@ type Claim struct {
 	Source      string   `json:"source"`
 	Note        string   `json:"note"`
 	CertifiedBy string   `json:"certifiedBy,omitempty"`
+	SelfHash    string   `json:"selfHash,omitempty"`
 	Binding     *Binding `json:"binding,omitempty"`
 }
 
@@ -200,7 +201,7 @@ func evaluateRequirement(p *Pack, s *Subject, req Requirement, asOf time.Time) I
 	case KindFact:
 		return evaluateFact(p, s, req, asOf)
 	case KindClaim:
-		return evaluateClaim(p, s, req)
+		return evaluateClaim(p, s, req, asOf)
 	case KindArtifact:
 		return evaluateArtifact(s, req)
 	case KindRelation:
@@ -311,7 +312,7 @@ func evaluateFact(p *Pack, s *Subject, req Requirement, asOf time.Time) Item {
 	return item
 }
 
-func evaluateClaim(p *Pack, s *Subject, req Requirement) Item {
+func evaluateClaim(p *Pack, s *Subject, req Requirement, asOf time.Time) Item {
 	item := Item{
 		ID:     req.ID,
 		Kind:   req.Kind,
@@ -381,6 +382,29 @@ func evaluateClaim(p *Pack, s *Subject, req Requirement) Item {
 		if got < need {
 			item.Status = StatusMissing
 			item.Reason = fmt.Sprintf("claim grade %q is below required %q", claim.Grade, req.MinGrade)
+			return item
+		}
+	}
+	if req.MaxAgeDays > 0 {
+		if item.AsOf == "" {
+			item.Status = StatusStale
+			item.Reason = "as_of is missing"
+			return item
+		}
+		age, valid := ageDays(asOf, item.AsOf)
+		if !valid {
+			item.Status = StatusStale
+			item.Reason = fmt.Sprintf("as_of %q is not a valid date", item.AsOf)
+			return item
+		}
+		if age < 0 {
+			item.Status = StatusStale
+			item.Reason = fmt.Sprintf("as_of %q is in the future", item.AsOf)
+			return item
+		}
+		if age > req.MaxAgeDays {
+			item.Status = StatusStale
+			item.Reason = fmt.Sprintf("as_of %q is older than %d days", item.AsOf, req.MaxAgeDays)
 			return item
 		}
 	}

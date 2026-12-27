@@ -34,6 +34,15 @@ func fileSHA(t *testing.T, path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func resealClaim(t *testing.T, c *Claim) {
+	t.Helper()
+	selfHash, err := ClaimSelfHash(*c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SelfHash = selfHash
+}
+
 func writeClaimFile(t *testing.T, dir, name string, c Claim) {
 	t.Helper()
 	body, err := json.MarshalIndent(c, "", "  ")
@@ -57,7 +66,7 @@ func newClaimPack(t *testing.T) string {
 
 func packClaim(t *testing.T, dir string) Claim {
 	t.Helper()
-	return Claim{
+	claim := Claim{
 		ID:          "quality.grade",
 		Subject:     "demo",
 		Predicate:   "quality.grade",
@@ -80,6 +89,8 @@ func packClaim(t *testing.T, dir string) Claim {
 			},
 		},
 	}
+	resealClaim(t, &claim)
+	return claim
 }
 
 func mustLoad(t *testing.T, dir string) *Pack {
@@ -116,6 +127,7 @@ func TestLoadDirOptionalClaims(t *testing.T) {
 	second.ID = "dataset.owner"
 	second.Predicate = "dataset.owner"
 	second.Value = "data"
+	resealClaim(t, &second)
 	writeClaimFile(t, dir, "a.json", second)
 
 	p = mustLoad(t, dir)
@@ -141,6 +153,8 @@ func TestLoadDirRejectsInvalidClaims(t *testing.T) {
 		mutate func(*Claim)
 		want   string
 	}{
+		{"missing selfHash", func(c *Claim) { c.SelfHash = "" }, "selfHash is required"},
+		{"bad selfHash", func(c *Claim) { c.SelfHash = "deadbeef" }, "selfHash must be 64 lowercase hex"},
 		{"unbound claim", func(c *Claim) { c.Binding = nil }, "binding is required"},
 		{"empty evidence", func(c *Claim) { c.Binding.Evidence = nil }, "evidence must not be empty"},
 		{"empty definitions", func(c *Claim) { c.Binding.Definitions = nil }, "definitions must not be empty"},
@@ -241,6 +255,128 @@ func TestLoadDirRejectsDuplicateClaims(t *testing.T) {
 			t.Fatalf("error = %v, want duplicate subject", err)
 		}
 	})
+}
+
+func TestClaimSelfHashDetectsClaimDocumentEdit(t *testing.T) {
+	dir := newClaimPack(t)
+	claim := packClaim(t, dir)
+	writeClaimFile(t, dir, "quality.json", claim)
+	p := mustLoad(t, dir)
+	if status := claimStatusFor(t, p, "quality.grade"); status.State != "current" {
+		t.Fatalf("initial state = %q, want current (reasons %v)", status.State, status.Reasons)
+	}
+
+	// Edit the statement itself without updating its selfHash.
+	path := filepath.Join(dir, "claims", "quality.json")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["value"] = 0.1
+	body, err = json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "claims/quality.json", string(body))
+
+	p = mustLoad(t, dir)
+	status := claimStatusFor(t, p, "quality.grade")
+	if status.State != StatusStale {
+		t.Fatalf("state after claim edit = %q, want stale", status.State)
+	}
+	if !strings.Contains(strings.Join(status.Reasons, "; "), "selfHash") {
+		t.Fatalf("reasons = %v, want selfHash mismatch", status.Reasons)
+	}
+}
+
+func TestEvaluateClaimRequirementMaxAgeDays(t *testing.T) {
+	dir := newClaimPack(t)
+	files := validPackFiles()
+	files["terms.json"] = `{"terms":[{"id":"coverage","name":"Coverage"}]}`
+	files["requirements.json"] = `{"requirements":[{"id":"quality.grade","appliesTo":"dataset","kind":"claim","predicate":"quality.grade","minGrade":"observed","maxAgeDays":30,"weight":1,"settle":{"action":"refresh the quality assessment"}}]}`
+	dir = writePackDir(t, files)
+	writeTestFile(t, dir, "observations/quality.json", qualityObservation)
+	writeClaimFile(t, dir, "quality.json", packClaim(t, dir))
+	p := mustLoad(t, dir)
+	s := &Subject{ID: "demo", Type: "dataset"}
+
+	fresh, err := time.Parse("2006-01-02", "2026-12-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := Evaluate(p, s, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Items[0].Status != StatusSatisfied {
+		t.Fatalf("fresh status = %q, want satisfied (reasons %v)", report.Items[0].Status, report.Items[0].Reason)
+	}
+
+	stale, err := time.Parse("2006-01-02", "2027-01-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err = Evaluate(p, s, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := report.Items[0]
+	if item.Status != StatusStale {
+		t.Fatalf("stale status = %q, want stale", item.Status)
+	}
+	if !strings.Contains(item.Reason, "older than 30 days") {
+		t.Fatalf("reason = %q, want age reason", item.Reason)
+	}
+	if report.Stale != 1 || report.Satisfied != 0 || report.Coverage != 0 {
+		t.Fatalf("report counts = %+v", report)
+	}
+}
+
+func TestEvaluateRelationRequirement(t *testing.T) {
+	req := Requirement{
+		ID:        "lineage.owner",
+		AppliesTo: "dataset",
+		Kind:      KindRelation,
+		Predicate: "owned_by",
+		MinCount:  1,
+		Weight:    1,
+	}
+	p := testPack(req)
+	asOf := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+
+	missing := &Subject{ID: "demo", Type: "dataset"}
+	report, err := Evaluate(p, missing, asOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Items[0].Status != StatusMissing {
+		t.Fatalf("missing relation status = %q, want missing", report.Items[0].Status)
+	}
+	if report.Missing != 1 || report.Coverage != 0 {
+		t.Fatalf("report = %+v", report)
+	}
+
+	present := &Subject{
+		ID:   "demo",
+		Type: "dataset",
+		Relations: map[string][]map[string]any{
+			"owned_by": {{"id": "team-data"}},
+		},
+	}
+	report, err = Evaluate(p, present, asOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Items[0].Status != StatusSatisfied {
+		t.Fatalf("present relation status = %q, want satisfied", report.Items[0].Status)
+	}
+	if report.Satisfied != 1 || report.Coverage != 1 {
+		t.Fatalf("report = %+v", report)
+	}
 }
 
 func TestClaimStatusDrift(t *testing.T) {
@@ -379,6 +515,7 @@ func TestClaimStatusImmutableEvidence(t *testing.T) {
 		{Kind: EvidenceObservation, ObservationID: "obs-1", SHA256: strings.Repeat("b", 64)},
 		{Kind: EvidenceSHA256, SHA256: strings.Repeat("c", 64)},
 	}
+	resealClaim(t, &claim)
 	writeClaimFile(t, dir, "quality.json", claim)
 
 	status := claimStatusFor(t, mustLoad(t, dir), "quality.grade")

@@ -1,8 +1,10 @@
 package contextpack
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -182,6 +184,12 @@ func validateClaim(c Claim, grades map[string]int) error {
 	default:
 		return fmt.Errorf("%s: invalid status %q", name, c.Status)
 	}
+	if c.SelfHash == "" {
+		return fmt.Errorf("%s: selfHash is required", name)
+	}
+	if !isSHA256Hex(c.SelfHash) {
+		return fmt.Errorf("%s: selfHash must be 64 lowercase hex characters", name)
+	}
 	if c.Binding == nil {
 		return fmt.Errorf("%s: binding is required", name)
 	}
@@ -261,6 +269,18 @@ func (p *Pack) ClaimStatus(c Claim) ClaimStatus {
 	case StatusStale:
 		status.State = StatusStale
 		status.Reasons = append(status.Reasons, "stored status is stale")
+	}
+	expectedSelfHash, err := ClaimSelfHash(c)
+	switch {
+	case err != nil:
+		status.State = worseState(status.State, StatusStale)
+		status.Reasons = append(status.Reasons, fmt.Sprintf("claim selfHash cannot be computed: %v", err))
+	case c.SelfHash == "":
+		status.State = worseState(status.State, StatusStale)
+		status.Reasons = append(status.Reasons, "claim selfHash is missing")
+	case expectedSelfHash != c.SelfHash:
+		status.State = worseState(status.State, StatusStale)
+		status.Reasons = append(status.Reasons, "claim selfHash does not match claim content")
 	}
 	if c.Binding == nil {
 		status.State = worseState(status.State, StatusStale)
@@ -407,6 +427,96 @@ func (p *Pack) findClaimFor(subject, predicate string) (*Claim, bool) {
 		}
 	}
 	return nil, false
+}
+
+// ClaimSelfHash computes the SHA-256 of the canonical JSON encoding of a
+// claim with its selfHash field removed. Pack claim files store this value in
+// selfHash so any edit to the claim document itself is detectable.
+func ClaimSelfHash(c Claim) (string, error) {
+	body := c
+	body.SelfHash = ""
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return "", err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var value any
+	if err := dec.Decode(&value); err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	if err := writeCanonicalJSON(&buf, value); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func writeCanonicalJSON(buf *bytes.Buffer, value any) error {
+	switch v := value.(type) {
+	case nil:
+		buf.WriteString("null")
+	case bool:
+		if v {
+			buf.WriteString("true")
+		} else {
+			buf.WriteString("false")
+		}
+	case json.Number:
+		buf.WriteString(v.String())
+	case string:
+		return writeCanonicalString(buf, v)
+	case []any:
+		buf.WriteByte('[')
+		for i, item := range v {
+			if i > 0 {
+				buf.WriteByte(',')
+			}
+			if err := writeCanonicalJSON(buf, item); err != nil {
+				return err
+			}
+		}
+		buf.WriteByte(']')
+	case map[string]any:
+		keys := make([]string, 0, len(v))
+		for key := range v {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		buf.WriteByte('{')
+		for i, key := range keys {
+			if i > 0 {
+				buf.WriteByte(',')
+			}
+			if err := writeCanonicalString(buf, key); err != nil {
+				return err
+			}
+			buf.WriteByte(':')
+			if err := writeCanonicalJSON(buf, v[key]); err != nil {
+				return err
+			}
+		}
+		buf.WriteByte('}')
+	default:
+		return fmt.Errorf("unsupported canonical JSON value %T", value)
+	}
+	return nil
+}
+
+func writeCanonicalString(buf *bytes.Buffer, s string) error {
+	var tmp bytes.Buffer
+	enc := json.NewEncoder(&tmp)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(s); err != nil {
+		return err
+	}
+	out := tmp.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
+	}
+	buf.Write(out)
+	return nil
 }
 
 func hashFile(path string) (string, error) {

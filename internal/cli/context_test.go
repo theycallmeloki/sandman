@@ -152,6 +152,11 @@ func cliClaim(t *testing.T, dir string) contextpack.Claim {
 
 func writeCLIClaim(t *testing.T, dir string, claim contextpack.Claim) {
 	t.Helper()
+	selfHash, err := contextpack.ClaimSelfHash(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim.SelfHash = selfHash
 	body, err := json.MarshalIndent(claim, "", "  ")
 	if err != nil {
 		t.Fatal(err)

@@ -125,9 +125,9 @@ Requirement kinds:
 | Kind | Fields | Satisfied when |
 |---|---|---|
 | `fact` | `selector`, `minGrade`, `maxAgeDays` | the selected leaf is an Estimate with a grade at or above `minGrade` and an `as_of` within the window |
-| `claim` | `predicate`, `minGrade` | a matching claim exists, is not stale, and meets the grade |
+| `claim` | `predicate`, `minGrade`, `maxAgeDays` | a matching claim exists, is current, meets the grade, and is within the age window |
 | `artifact` | `artifact`, `digest` | the named artifact is recorded (and has a digest when `digest` is true) |
-| `relation` | `predicate`, `minCount` | at least `minCount` (default 1) relations exist |
+| `relation` | `predicate`, `minCount` | at least `minCount` (default 1) subject relations exist for the predicate |
 
 An **Estimate** is the only shape a `fact` leaf may take:
 
@@ -186,8 +186,18 @@ errors, not empty results.
 | `satisfied` | present, meets the minimum grade, and is current |
 | `missing` | absent, or present below the minimum grade |
 | `unknown` | declared as unknown (no value, no grade, or a non-Estimate leaf) |
-| `stale` | present but older than `maxAgeDays`, or a claim whose binding changed |
+| `stale` | present but older than `maxAgeDays`, or a claim whose selfHash/binding changed |
 | `revoked` | a claim explicitly revoked by the certifier |
+
+A claim requirement is satisfied only when the matching claim is current, meets
+`minGrade`, has a non-null value, and (when `maxAgeDays` is non-zero) its
+`asOf` is within the window at the evaluation date. A stale claim or one whose
+selfHash/binding drifted is `stale`; stored `status: revoked` is `revoked`
+(revocation wins); a missing claim or one below `minGrade` blocks the
+requirement as `missing`. A relation requirement is satisfied when the subject
+record has at least `minCount` entries under `relations[predicate]`, and is
+`missing` (blocking) otherwise. Coverage and pipeline qualification both treat
+any `missing`, `unknown`, `stale`, or `revoked` requirement as unsatisfied.
 
 `unknown` and `missing` are deliberately distinct: “we have not measured it”
 is not “the value is zero”. `stale` and `revoked` are also distinct: drift is
@@ -301,6 +311,7 @@ evidence and pack definitions it was derived from. It lives in
   "source": "profile report",
   "certifiedBy": "data-owner",
   "status": "current",
+  "selfHash": "…",
   "binding": {
     "evidence": [
       {"kind": "file", "path": "observations/quality.json",
@@ -318,16 +329,23 @@ evidence and pack definitions it was derived from. It lives in
 
 - `subject` is the **subject record id** (for example `example`), not the
   subject type (`dataset`); `predicate`/`grade` are declared by the pack. A
-  claim without a binding, evidence, or definitions is invalid.
+  claim without a selfHash, binding, evidence, or definitions is invalid.
+- `selfHash` is the SHA-256 (64 lowercase hex characters) of the canonical JSON
+  of the claim document with `selfHash` removed: UTF-8, sorted object keys, no
+  insignificant whitespace, HTML characters unescaped. Validation checks its
+  format; verification recomputes it and marks any mismatch `stale`, so editing
+  a claim's value, status, or metadata without re-sealing is detected.
 - `file` evidence is verified by hashing the pack-relative path. `commit`,
   `observation`, and `sha256` refs are immutable identifiers recorded for the
   trace; they may carry `repo`, `branch`, `path`, and `observationId`.
-- Any changed bound input makes the claim `stale` until the bytes are restored
-  or the claim is re-certified. A stored `status: "stale"` or
-  `"revoked"` is authoritative; verification never upgrades it.
-- Coverage treats stale and revoked claims as unsatisfied, with the drift or
-  revocation reason in the item; they remain in `next` so the settling action
-  is visible.
+- Any changed bound input or mismatched selfHash makes the claim `stale` until
+  the bytes are restored or the claim is re-certified. A stored
+  `status: "stale"` or `"revoked"` is authoritative; verification never
+  upgrades it. Claim requirements also enforce `maxAgeDays` against `asOf`, so
+  an old claim becomes `stale` even when its bytes are unchanged.
+- Coverage treats stale and revoked claims as unsatisfied, with the drift,
+  age, or revocation reason in the item; they remain in `next` so the settling
+  action is visible.
 
 ## Read-only MCP surface
 
