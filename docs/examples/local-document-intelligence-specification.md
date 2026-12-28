@@ -784,7 +784,6 @@ When this specification or the example README is changed, run:
 
 ```sh
 scripts/check-markdown-links.sh
-scripts/check-terminology.sh
 scripts/check-lifecycle-docs-policy.sh --static-only
 scripts/check-lifecycle-docs-policy.sh
 ```
@@ -855,7 +854,7 @@ The proposed example is complete when all of the following hold:
 6. A deliberately broken expected digest or injected stage regression makes
    the automated command fail non-zero with the failing check named; reruns
    are byte-identical for stage trees.
-7. Documentation links, terminology, and lifecycle-doc policy checks pass
+7. Documentation links and lifecycle-doc policy checks pass
    for the added specification/README and docs-home entry; no `__pycache__`
    or temporary daemon state is left in the repository.
 

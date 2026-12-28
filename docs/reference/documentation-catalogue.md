@@ -5,9 +5,7 @@ Status: Generated — derived from the docs tree by `scripts/documentation-catal
 This is the complete index of active Sandman documentation, generated from
 page titles and `Status:` metadata. Start with the curated [docs home](../README.md),
 the root [README](../../README.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), or
-[SECURITY.md](../../SECURITY.md). Frozen point-in-time records are not listed
-here; see the [engineering archive](../audits/archive/README.md) only as
-historical evidence.
+[SECURITY.md](../../SECURITY.md).
 
 ## Contents
 
@@ -23,7 +21,6 @@ historical evidence.
 - [Contributing](#contributing)
 - [Documentation policies and conventions](#documentation-policies-and-conventions)
 - [Machine-readable contracts](#machine-readable-contracts)
-- [Historical records](#historical-records)
 - [Regenerating this catalogue](#regenerating-this-catalogue)
 
 ## Getting started
@@ -143,7 +140,6 @@ System structure, lifecycle, invariants, and boundary records.
 - [Deployment approvals and risk gates](../architecture/deployment-approvals-and-risk-gates.md) — Design
 - [Durability, crash consistency, and recovery](../architecture/durability.md) — Stable
 - [Execution lifecycle](../architecture/execution-lifecycle.md) — Stable
-- [Expansion priorities: evidence-based ranking and deferrals](../architecture/expansion-priorities.md) — Stable
 - [Failed-job recovery summary contract](../architecture/failed-job-recovery-summary.md) — Implemented
 - [Feature boundaries: identity, security, replication, federation, and capacity](../architecture/feature-boundaries.md) — Stable
 - [Federated workload execution and remote trust/placement policies](../architecture/federated-execution-and-remote-trust.md) — Design
@@ -152,7 +148,6 @@ System structure, lifecycle, invariants, and boundary records.
 - [Persistence write classification](../architecture/persistence-classification.md)
 - [Durable minimal producer disposition: design and schema](../architecture/producer-disposition-design.md) — Design
 - [Provenance and reproducibility evidence](../architecture/provenance.md) — Stable
-- [Deliberate deferrals: scope, rationale, and review triggers](../architecture/scope-deferrals.md) — Stable
 - [Shared distributed object storage and worker-to-worker object transfer](../architecture/shared-object-storage-and-transfer.md) — Design
 
 ## Connectors
@@ -191,9 +186,9 @@ Numbered design decisions and their status.
 
 - [ADR 0001: Input binding, retarget identity, replay, and manifest preservation](../adr/0001-input-binding-late-binding-replay.md) — Accepted
 - [ADR 0002: Immutable execution plan and mode defaults](../adr/0002-immutable-execution-plan.md) — Accepted
-- [ADR 0003: Project workflow UX for init, dev, and deployment contexts](../adr/0003-project-workflow-ux.md) — Accepted
+- [ADR 0003: Separate scaffolding, local execution and deployment](../adr/0003-project-workflow-ux.md) — Accepted
 - [ADR 0004: Dataset promotion — plan, apply, rollback, and audit](../adr/0004-dataset-promotion.md) — Accepted
-- [ADR 0005: Sandman Python SDK package, API surface, auth/config, and typed errors](../adr/0005-python-sdk.md) — Accepted
+- [ADR 0005: A typed Python client over the daemon API](../adr/0005-python-sdk.md) — Accepted
 - [ADR 0006: Deterministic data-aware worker placement scoring](../adr/0006-worker-placement-scoring.md) — Proposed
 - [ADR 0007: Deep semantic consistency graph checking](../adr/0007-deep-consistency-check.md) — Accepted
 - [ADR 0008: Source connector framework with immutable revisions and durable checkpoints](../adr/0008-source-connectors.md) — Accepted
@@ -264,14 +259,6 @@ Schemas and generated registries that documentation links to:
 - [`revision-assessment.schema.json`](../revision-assessment.schema.json)
 - [`workspace.schema.json`](../workspace.schema.json)
 
-## Historical records
-
-Dated audit, verification, recheck, acceptance, planning, benchmark-investigation,
-and manual-test records are frozen and non-authoritative in the
-[engineering archive](../audits/archive/README.md). See the archive index for
-original paths and provenance; current behavior is documented by the active pages
-above and by [documentation-conventions.md](../documentation-conventions.md).
-
 ## Regenerating this catalogue
 
 After adding, removing, renaming, or reclassifying a documentation page, refresh
@@ -282,5 +269,5 @@ scripts/documentation-catalogue.sh --write
 scripts/documentation-catalogue.sh --check
 ```
 
-The generator is deterministic and reads each page's H1 title and `Status:` line;
-it does not rewrite page content or copy frozen archive records.
+The generator is deterministic and reads each page's H1 title and `Status:` line.
+It does not rewrite page content.

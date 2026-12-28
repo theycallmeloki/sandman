@@ -17,7 +17,7 @@ capability negotiation, or cloud driver) is documented in
   transfer design.
 - Related:
   [`adr/0014-transfer-and-locality-decision.md`](../adr/0014-transfer-and-locality-decision.md),
-  [`expansion-priorities.md`](expansion-priorities.md),
+  [expansion priorities](feature-boundaries.md#expansion-priorities),
   [`worker-cache.md`](../reference/worker-cache.md),
   [`streaming-transfer.md`](../contributing/streaming-transfer.md),
   [`worker-placement.md`](../operations/worker-placement.md),
@@ -204,10 +204,7 @@ The recorded evidence is bounded and single-host. Per
   the ADR 0014 activation gates: measured multi-host bottleneck, qualified
   full-scale transfer results, and accepted operational/security review of
   read credentials, GC leases, fallback, and any new transport boundary
-  ([`expansion-priorities.md`](expansion-priorities.md)). The archived operations
-  [verification record](../audits/archive/fourth/verification-evidence.md)
-  likewise preserves these qualification limits; they remain current limits,
-  not historical claims.
+  ([expansion priorities](feature-boundaries.md#expansion-priorities)).
 
 ## Goals and non-goals
 

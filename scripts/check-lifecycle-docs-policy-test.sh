@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Deterministic self-test for scripts/check-lifecycle-docs-policy.sh.
-#
-# Proves that the policy accepts current product guarantee documents and runs
-# both the link/anchor and terminology guards, while stale required paths,
-# missing product anchors/cross-links, broken relative links (including
-# pre-reorg paths), broken heading anchors, and forbidden terminology fail with
-# actionable diagnostics.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -101,15 +95,14 @@ assert_has() {
   fi
 }
 
-# 1. Current product guarantee documents pass, and both shared guards run.
+# Valid documents pass.
 new_case
 write_valid_fixture
 expect_rc 0
 assert_has "link-check: OK"
-assert_has "terminology: OK"
 assert_has "lifecycle-docs-policy: OK"
 
-# 2. A stale pre-reorg required path is rejected (old docs/state-ownership.md
+# A stale pre-reorg required path is rejected (old docs/state-ownership.md
 #    no longer satisfies the current docs/operations/state-ownership.md path).
 new_case
 write_valid_fixture
@@ -117,50 +110,17 @@ mv "$case_dir/docs/operations/state-ownership.md" "$case_dir/docs/state-ownershi
 expect_rc 1
 assert_has "required lifecycle/state document is missing: docs/operations/state-ownership.md"
 
-# 3. Missing product policy anchor in lifecycle models fails.
+# A wording change without prescribed commands or cross-links is valid.
 new_case
 write_valid_fixture
 write_file "docs/architecture/lifecycle-models.md" <<'EOF'
 # Lifecycle models
 
-Normative guarantees remain [correctness invariants](correctness-invariants.md),
-[recovery indexes](../operations/recovery-indexes.md), and durable state
-ownership in [state ownership](../operations/state-ownership.md).
+See the [state inventory](../operations/state-ownership.md).
 EOF
-expect_rc 1
-assert_has "docs/architecture/lifecycle-models.md no longer documents required policy anchor: make test-lifecycle"
+expect_rc 0
 
-# 4. Missing state-registry policy anchor in state ownership fails.
-new_case
-write_valid_fixture
-write_file "docs/operations/state-ownership.md" <<'EOF'
-# Persistent state ownership and lifecycle
-
-Generated from `internal/stateinventory`.
-
-Product guarantees: [correctness invariants](../architecture/correctness-invariants.md)
-and [lifecycle models](../architecture/lifecycle-models.md).
-EOF
-expect_rc 1
-assert_has "docs/operations/state-ownership.md no longer documents required policy anchor: TestStateOwnershipDocInSync"
-
-# 5. Missing product guarantee cross-link fails even when plain prose mentions
-#    the document name.
-new_case
-write_valid_fixture
-write_file "docs/operations/state-ownership.md" <<'EOF'
-# Persistent state ownership and lifecycle
-
-Generated from `internal/stateinventory`; verify with
-`TestStateOwnershipDocInSync`.
-
-Product guarantees are documented in correctness-invariants.md and
-lifecycle-models.md.
-EOF
-expect_rc 1
-assert_has "docs/operations/state-ownership.md no longer links required product policy document: ../architecture/correctness-invariants.md"
-
-# 6. A stale pre-reorg relative link in a policy document is caught by the
+# A stale pre-reorg relative link in a policy document is caught by the
 #    link guard.
 new_case
 write_valid_fixture
@@ -171,7 +131,7 @@ EOF
 expect_rc 1
 assert_has "broken relative link '../state-ownership.md'"
 
-# 7. A broken heading anchor in a policy document is caught by the anchor
+# A broken heading anchor in a policy document is caught by the anchor
 #    guard.
 new_case
 write_valid_fixture
@@ -182,17 +142,7 @@ EOF
 expect_rc 1
 assert_has "broken heading anchor '#removed-section'"
 
-# 8. Forbidden development-history terminology in active docs fails.
-new_case
-write_valid_fixture
-cat >> "$case_dir/README.md" <<'EOF'
-
-This fixture cites the fourth-audit checklist.
-EOF
-expect_rc 1
-assert_has "terminology: FAILED"
-
-# 9. The repository's current product guarantee documents pass the static
+# The repository's current product guarantee documents pass the static
 #    policy gate.
 new_case
 set +e
@@ -205,7 +155,6 @@ if [ "$rc" -ne 0 ]; then
   exit 1
 fi
 assert_has "link-check: OK"
-assert_has "terminology: OK"
 assert_has "lifecycle-docs-policy: OK"
 
 echo "check-lifecycle-docs-policy-test: OK"

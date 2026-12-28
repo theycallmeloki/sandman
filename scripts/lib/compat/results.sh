@@ -5,11 +5,8 @@
 # summary counters, and the version-2 result JSON document. Sourced by the
 # harness; defines functions and initial result state only (no traps/options).
 #
-# Current scenarios declare their behavior `caseGroup` (one of the seven
-# policy names) directly; ordinary execution performs no tracker lookup or
-# reconciliation. Version-2 result documents emit `caseGroup` only and never
-# emit `bead`. Historical version-1 bead -> caseGroup conversion is isolated
-# to the read-only report validator (scripts/compat-verified-combinations.sh).
+# Current scenarios emit caseGroup directly. Only the read-only v1 validator
+# in scripts/compat-verified-combinations.sh translates legacy identifiers.
 RESULT_SCHEMA_VERSION=2
 CASE_GROUPS=(
   previous-cli-current-daemon

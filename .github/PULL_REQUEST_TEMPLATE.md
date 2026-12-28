@@ -55,10 +55,7 @@ Test environment knobs and conventions are in
   state changed; never hand-edited.
 - [ ] Links resolve and changed lifecycle/state/correctness docs pass
   `make check-lifecycle-docs-policy`.
-- [ ] Names describe behavior, capability, contract, or version, not
-  development history; historical material belongs under
-  `docs/audits/archive/` per the
-  [documentation conventions](../docs/documentation-conventions.md).
+- [ ] Names describe the behavior or contract. Current docs link to the owning guide.
 
 ## Security and secret handling
 

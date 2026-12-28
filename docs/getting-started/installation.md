@@ -207,12 +207,7 @@ network. One control plane per LAN is the normal shape. Reaching the daemon
 or a worker is effectively equivalent to running containers as a privileged
 user on that host; keep `4242` and worker exec ports private.
 
-The end-to-end workflow test runs this sequence from an empty directory
-through local dev, a second control plane plus worker, explicit sample
-publication, remote job completion, and clean shutdown; phase targets are in
-[adr/0003-project-workflow-ux.md](../adr/0003-project-workflow-ux.md). Targets
-are not measured guarantees; real container execution depends on the host and
-image cache.
+Container startup time depends on the host and image cache.
 
 ### Add a production context
 

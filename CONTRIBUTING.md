@@ -112,8 +112,7 @@ and the review checklist. In short:
 - Keep current guarantees in active behavior-named docs or ADRs; `Design` pages
   and point-in-time reviews/plans/closures are not active documentation.
 - Run `scripts/check-lifecycle-docs-policy.sh --static-only` after doc or link
-  changes (failure fixes in [link-checking.md](docs/contributing/link-checking.md));
-  terminology exceptions are in `scripts/terminology-allowlist.txt`.
+  changes. See [link checking](docs/contributing/link-checking.md) for diagnostics.
 
 ## Reporting issues and pull requests
 
@@ -130,7 +129,7 @@ data.
 Describe the user problem, current workaround, proposed behavior,
 compatibility/migration and security implications, scope alignment with
 [feature boundaries](docs/architecture/feature-boundaries.md) and
-[expansion priorities](docs/architecture/expansion-priorities.md), and
+[expansion priorities](docs/architecture/feature-boundaries.md#expansion-priorities), and
 alternatives considered.
 
 **Security vulnerabilities:** do not open a public issue or PR with exploit
@@ -157,7 +156,7 @@ Pull requests:
    weaken a gate, retry away a failure, or leave a skipped required check
    unexplained.
 5. Describe behavior, not process: public issue/ADR references only, no
-   private-tracker or bead IDs, and no secrets or private deployment details.
+   private tracker IDs, and no secrets or private deployment details.
 
 ## Compatibility, qualification, and releases
 
@@ -196,5 +195,4 @@ and [docs/operations/rolling-upgrades.md](docs/operations/rolling-upgrades.md).
   [docs/reference/](docs/reference/), and [docs/operations/](docs/operations/) —
   contributor procedures, task workflows, contracts, and operator procedures.
 - [SECURITY.md](SECURITY.md) — vulnerability reporting, supported versions,
-  and trust assumptions; [docs/audits/archive/README.md](docs/audits/archive/README.md)
-  — frozen archive index (historical evidence only).
+  and trust assumptions.

@@ -13,7 +13,7 @@ qualification levels are authoritative in the
 [qualification matrix](../contributing/qualification-matrix.md#summary).
 
 Design rationale remains in the [threat model](../concepts/sandman-threat-model.md),
-the [expansion priorities](expansion-priorities.md#decision-summary), and the
+the [expansion priorities](#expansion-priorities), and the
 referenced ADRs. Proposal intake and review follow the
 [product proposal guardrails](../contributing/product-guardrails.md).
 
@@ -51,6 +51,29 @@ Related: [threat model](../concepts/sandman-threat-model.md),
 | Cross-installation replication | Single control plane; same-repository promotion CAS only; single-installation backup/restore; single-daemon event bus; static `peers` worker-attachment file; **bounded selected pull replication path** under `replication/` (per-installation Ed25519 identity, out-of-band pinned peers, scoped read-only source grants with token hashes only, signed immutable manifests, origin-qualified replica revisions/refs/evidence/tombstones, incremental resume, provenance sidecars and explicit local materialization, conflict/divergence/rewind/tombstone reporting, bounded quotas, recovery journals, local events, HTTP API/CLI, TLS leaf verification with pinned-cert/system-ca or loopback HTTP, SSRF/redirect refusal) under [`dataset-replication.md`](../guides/dataset-replication.md). | Full design production activation/qualification; per-principal replication authorization; key rotation overlap chains and revocation propagation; destination request signing/mTLS; object-store or offline bundle transport; multi-hop trust delegation; automatic source-assessment trust; automatic tombstone purge; cross-workspace principal enforcement; live WAN/outage/split-brain qualification. |
 | Federated execution | Workers attach to one control plane; deterministic placement, leases, drain, capabilities, optional shared worker token; remote dispatch over plaintext HTTP to worker `/exec`; secret file mounts remain control-plane-local; secret env bindings currently travel in `execRequest.Env`. Opt-in **in-process prototype** in `internal/federation` (fake peers only) with a read-only `GET /api/v1/federation/status` / CLI status surface. | Live federation: network listeners/endpoints, durable enrollments/grants/offers/leases/quotas/audit state, mTLS/authenticated transport, live enrollment/trust tiers, grants/offers, federation hard gates in real placement, fenced remote leases, default-deny remote secret delivery, multi-host/live-cluster and adversarial qualification. Prototype is memory-only and does not satisfy the activation triggers. |
 | Capacity management | Pure point-in-time `capacity report`; opt-in bounded capacity observability under `capacity/` (strict v1 config disabled by default, bounded JSONL history segments, collector status, manual/scheduled sampling, history/config APIs/CLI, deterministic forecast projections and bounded diagnosis with explicit missing/stale/unknown states); quotas/admission, disk-pressure state machine, placement explain, worker/cache/GPU inventory; opt-in `placement-policy-v2` predictive headroom (requires history) and `placement-policy-v3` locality cost model (requires locality; modeled/`observed: false`, fail-closed object-store hint). | Autoscaling/provisioning; forecast-driven automatic admission pause/preemption/reclaim changes; multi-cluster/federated capacity; external metrics/TSDB; kernel-level worker disk/kernel/link telemetry; cost/energy optimizers; per-principal/tenant capacity authorization; capacity-history/forecast operator baseline and higher qualification. |
+
+## Expansion priorities
+
+The order reflects dependencies and the evidence available for a single
+control plane. The [activation criteria](#activation-triggers-and-owners)
+govern any expansion beyond the implementations above.
+
+1. **Capacity management** is the selected scope. Queue, disk and placement
+   diagnostics help operators explain stalled work using local observations.
+   [Capacity planning](../operations/capacity-planning.md) covers the available
+   reports and limits.
+2. **Identity and access** comes first among deferred extensions. Reliable
+   attribution requires consistent principal checks across routes before
+   dependent features can rely on them.
+3. **Approvals** need that identity coverage to establish who approved a
+   change and whether they held the required role.
+4. **Shared storage** needs a measured transfer bottleneck and evidence that
+   the new read path preserves integrity and recovery. See the
+   [transfer decision](../adr/0014-transfer-and-locality-decision.md).
+5. **Replication** introduces a second authority for data. A deployment needs
+   explicit conflict, retention and outage rules before expanding the pull path.
+6. **Federation** adds remote execution authority as well as data transfer.
+   It depends on qualified host boundaries, identity and failure recovery.
 
 ## Current trust boundaries
 
@@ -186,7 +209,7 @@ multi-host deployment.
   actor wiring remains partial (see below).
 - The expansion ranking keeps identity/project-scoped access as the first deferred prerequisite
   for complete approvals, replication, and federation enforcement
-  ([ranking §2](expansion-priorities.md#2-deferred-identity--project-scoped-access)).
+  ([ranking §2](#expansion-priorities)).
   The partial `rbac`/session/OIDC implementation does not convert the ranking's full
   deferral into a production multi-tenant claim.
 
@@ -337,7 +360,7 @@ production reliance: wire authenticated RBAC principals into approval actor
 resolution, complete route/permission parity, record operator/security tests,
 and verify fail-closed behavior under restored state and crash windows. Owners:
 release owner + data owner + pipeline owner, architecture owner review
-([ranking §3](expansion-priorities.md#3-deferred-multi-stage-approvals)).
+([ranking §3](#expansion-priorities)).
 
 ## Shared object storage and worker transfer
 
@@ -445,7 +468,7 @@ read path; before production use of the mirror slice, record operator
 baseline/verification and filesystem root semantics, and keep the mirror
 outside state/backup authority. Owners: platform-on-call + fleet-on-call +
 storage-on-call, with security reviewer review
-([ranking §4](expansion-priorities.md#4-deferred-shared-distributed-object-storage)).
+([ranking §4](#expansion-priorities)).
 
 ## Cross-installation replication
 
@@ -535,7 +558,7 @@ custody/rotation, TLS pinning, retention/legal hold, backup/restore, and
 outage/split-brain drills before production use. Owners: release owner +
 architecture owner + data owner, with security reviewer review
 ([activation gate](dataset-replication-and-trust.md#activation-gate-and-next-actions),
-[ranking §5](expansion-priorities.md#5-deferred-cross-installation-dataset-replication)).
+[ranking §5](#expansion-priorities)).
 
 ## Federated execution
 
@@ -622,7 +645,7 @@ untrusted/shared-worker requirement (threat-model triggers), successful
 multi-host qualification on a second physical host/live cluster, and an
 accepted identity/worker-auth and cross-daemon scheduling contract. Owners:
 platform-on-call + fleet-on-call + security reviewer
-([ranking §6](expansion-priorities.md#6-deferred-federated-execution)).
+([ranking §6](#expansion-priorities)).
 
 ## Capacity management
 
@@ -732,7 +755,7 @@ authorization depends on completing the identity route inventory. Owners:
 platform-on-call + storage-on-call; data owner + pipeline owner for workload
 requirements; approval per the capacity/quota/disk row in
 [operations.md](../operations/operations.md#owners-and-approvals)
-([ranking §1](expansion-priorities.md#1-selected-advanced-capacity-management-bounded-scope)).
+([ranking §1](#expansion-priorities)).
 
 ## Qualification and single-host limits
 
@@ -777,8 +800,7 @@ designs:
   ([sustained-workload.md](../contributing/sustained-workload.md#prerequisites-limits-and-non-claims)).
 - Benchmark history stops at `v0.3.25`; large-scale and operations captures are single-sample on
   near-full ext4 or `/tmp` tmpfs and are not clean-runner release trends
-  (archived [verification evidence](../audits/archive/fourth/verification-evidence.md#explicit-limitations-and-deferred-items),
-  [benchmark-history.md](../contributing/benchmark-history.md)).
+  ([benchmark history](../contributing/benchmark-history.md)).
 
 ## Explicit non-claims
 

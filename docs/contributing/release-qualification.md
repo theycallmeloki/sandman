@@ -163,17 +163,12 @@ Release qualification and operator docs distinguish four evidence layers:
    [`compatibility-support-policy.md`](compatibility-support-policy.md);
    released-binary compatibility evidence lives in
    [`compatibility-binary-matrix.md`](compatibility-binary-matrix.md),
-   deep verification in [`deep-check.md`](../operations/deep-check.md), archived
-   historical-execution [acceptance evidence](../audits/archive/third/acceptance.md)
-   and [verification evidence](../audits/archive/third/verification-evidence.md), real daemon/CLI
+   deep verification in [deep-check.md](../operations/deep-check.md), real daemon/CLI
    and multi-machine/mixed-version evidence entries with commands/results/
    limitations in [`qualification-evidence.md`](qualification-evidence.md),
    promotion, quality, and recovery fixtures in active
    [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md),
-   the archived [verification record](../audits/archive/fourth/verification-evidence.md),
-   [acceptance record](../audits/archive/fourth/acceptance.md), [scope and
-   deferrals record](../audits/archive/fourth/scope-and-deferrals.md), and dated
-   [gate recheck](../audits/archive/fourth/recheck-2026-12-21.md), with the bounded
+   and the bounded
    promotion-quality fixture/promotion/surface gate `make qualify-promotion-quality`. Current operator
    procedures and approval roles are in
    [`runbook-operations.md`](../operations/runbook-operations.md) and
@@ -479,30 +474,20 @@ required checks, or the required `correctness` pull-request status check.
 
 ## Lifecycle/state documentation policy
 
-`scripts/check-lifecycle-docs-policy.sh` is the deterministic policy gate for
-the lifecycle and state-ownership documentation. It checks only a fixed set
-of lifecycle/state documents, so unrelated work cannot break it:
+`scripts/check-lifecycle-docs-policy.sh` checks lifecycle documents and repository links.
 
 1. Required documents exist and are non-empty:
    `docs/architecture/lifecycle-models.md`, `docs/operations/state-ownership.md`,
    `docs/operations/recovery-indexes.md`, `docs/architecture/correctness-invariants.md`.
-2. Required policy anchors remain documented: `make test-lifecycle` and
-   `internal/lifecycle` in `docs/architecture/lifecycle-models.md`; the
-   `TestStateOwnershipDocInSync` regeneration/sync command and
-   `internal/stateinventory` in `docs/operations/state-ownership.md`; and links to
-   `lifecycle-models.md` and `historical-execution-regressions.md` from
-   `docs/architecture/correctness-invariants.md`.
-3. Relative Markdown links in those documents resolve to existing repository
-   files, and the internal link/anchor checker
+2. The internal link and anchor checker
    `scripts/check-markdown-links.sh` validates relative links and GitHub heading
    anchors across `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`,
    `deploy/`, and `examples/` (see
-   [link-checking.md](link-checking.md); frozen archive prose is checked for
-   relative file targets only).
-4. Unless `--static-only` is passed, bounded in-process Go guards run:
+   [link-checking.md](link-checking.md)).
+3. Unless `--static-only` is passed, bounded in-process Go guards run:
    - `go test -count=1 -timeout 5m ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'`
      (generated `docs/operations/state-ownership.md` matches `internal/stateinventory`);
-   - `go test -count=1 -timeout 5m . -run '^TestStateOwnershipRegistryGuard$'`
+   - `go test -count=1 -timeout 5m . -run '^(TestStateOwnershipRegistryGuard|TestStateOwnershipOperatorDocLinks)$'`
      (repository state roots are declared in the registry);
    - `go test -count=1 -timeout 5m ./internal/lifecycle -run '^(TestModelDefinitionsAreConsistentAndCovered|TestDefinitionsAreDeterministicAndStateless|TestBoundariesReferenceExistingCode|TestMachineStatesAlignWithRealConstants)$'`
      (lifecycle models/boundaries align with production code).

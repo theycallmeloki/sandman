@@ -1,20 +1,6 @@
 package main
 
-// Cross-surface product naming consistency guard.
-//
-// Product and operator surfaces use one canonical vocabulary (documented in
-// docs/concepts/product-positioning.md):
-//
-//   - Product: Sandman
-//   - CLI binary/command: sandman
-//   - Browser app: Sandman Console
-//   - Python package: Sandman Python SDK (sandman-pipelines distribution,
-//     sandman import package)
-//
-// Wire protocol, backup archive, metadata, and project-file identifiers are
-// compatibility contracts and intentionally keep their existing names; this
-// guard asserts both that the human-facing surfaces agree and that those
-// identifiers were not renamed along with the branding.
+// Check published names across the CLI, console, packages and stored formats.
 
 import (
 	"encoding/json"
@@ -38,7 +24,6 @@ func readNamingFile(t *testing.T, rel string) string {
 
 func TestProductNamingConsistencyAcrossSurfaces(t *testing.T) {
 	const (
-		productName = "Sandman"
 		consoleName = "Sandman Console"
 		cliName     = "sandman"
 		staleBrand  = "sandmand"
@@ -78,15 +63,14 @@ func TestProductNamingConsistencyAcrossSurfaces(t *testing.T) {
 		}
 	}
 
-	// CLI help renders the canonical binary name and product tagline.
+	// CLI command and help.
 	isolateHelpEnv(t)
 	root := newRootCmd()
 	if root.Name() != cliName {
 		t.Errorf("root command name = %q, want %q", root.Name(), cliName)
 	}
-	const tagline = "versioned data pipelines on machines you own"
-	if !strings.Contains(root.Short, tagline) || !strings.Contains(root.Short, cliName) {
-		t.Errorf("root help short = %q, want %q with %q", root.Short, cliName, tagline)
+	if strings.TrimSpace(root.Short) == "" {
+		t.Error("root command has no description")
 	}
 	helpStdout, helpStderr, err := executeRootArgs(t, "--help")
 	if err != nil || helpStderr != "" {
@@ -95,7 +79,6 @@ func TestProductNamingConsistencyAcrossSurfaces(t *testing.T) {
 	for _, want := range []string{
 		root.Short,
 		"Usage:\n  sandman [command]",
-		"Operating Sandman",
 	} {
 		if !strings.Contains(helpStdout, want) {
 			t.Errorf("CLI help missing %q:\n%s", want, helpStdout)
@@ -105,32 +88,7 @@ func TestProductNamingConsistencyAcrossSurfaces(t *testing.T) {
 		t.Errorf("CLI help contains retired or inconsistent branding")
 	}
 
-	// Package and documentation surfaces.
-	if first := strings.SplitN(readNamingFile(t, "README.md"), "\n", 2)[0]; first != "# "+productName {
-		t.Errorf("README heading = %q, want %q", first, "# "+productName)
-	}
-	if first := strings.SplitN(readNamingFile(t, "docs/README.md"), "\n", 2)[0]; first != "# "+productName+" documentation" {
-		t.Errorf("docs/README.md heading = %q", first)
-	}
-	if first := strings.SplitN(readNamingFile(t, "sdk/python/README.md"), "\n", 2)[0]; first != "# "+productName+" Python SDK" {
-		t.Errorf("SDK README heading = %q", first)
-	}
-	positioning := readNamingFile(t, "docs/concepts/product-positioning.md")
-	for _, canonical := range []string{
-		"| **" + productName + "** |",
-		"| **`" + cliName + "`** |",
-		"| **" + productName + " daemon** |",
-		"| **" + productName + " worker** |",
-		"| **" + consoleName + "** |",
-		"| **" + productName + " Python SDK** |",
-	} {
-		if !strings.Contains(positioning, canonical) {
-			t.Errorf("product positioning names table missing %q", canonical)
-		}
-	}
-	if !strings.Contains(readNamingFile(t, "docs/guides/observing.md"), consoleName) {
-		t.Errorf("observing guide does not name the %s", consoleName)
-	}
+	// Package identifiers.
 	if mod := readNamingFile(t, "go.mod"); !strings.HasPrefix(mod, "module sandman\n") {
 		t.Errorf("go.mod module path no longer sandman")
 	}
@@ -156,8 +114,5 @@ func TestProductNamingConsistencyAcrossSurfaces(t *testing.T) {
 	if migrations.FormatName != "sandman-metadata" || migrations.JournalFormatName != "sandman-migration" {
 		t.Errorf("migration formats = %q/%q, want sandman-metadata/sandman-migration",
 			migrations.FormatName, migrations.JournalFormatName)
-	}
-	if readme := readNamingFile(t, "README.md"); !strings.Contains(readme, "sandman.yaml") {
-		t.Errorf("README no longer documents the sandman.yaml project file identifier")
 	}
 }

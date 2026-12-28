@@ -3,7 +3,7 @@
 #
 # Proves that valid internal relative links and GitHub heading anchors pass
 # (including duplicate-heading suffixes, punctuation/code slugs, images,
-# external links, fenced/inline code, and frozen archive prose), while broken
+# external links and fenced/inline code), while broken
 # relative file targets, broken heading anchors, and links escaping the
 # repository fail with file:line diagnostics.
 set -euo pipefail
@@ -62,9 +62,9 @@ assert_not_has() {
   fi
 }
 
-# 1. Valid repository fixture: relative files, directories, images, anchors,
+# Valid repository fixture: relative files, directories, images, anchors,
 #    duplicate heading suffixes, punctuation/code slugs, inline/self anchors,
-#    external links, fenced/inline code, and frozen archive anchors all pass.
+#    external links and fenced/inline code all pass.
 new_case
 write_file "README.md" <<'EOF'
 # Demo
@@ -99,16 +99,6 @@ EOF
 write_file "docs/image.png" <<'EOF'
 image
 EOF
-write_file "docs/audits/archive/notes.md" <<'EOF'
-# Archive notes
-
-## Removed later
-EOF
-write_file "docs/audits/archive/old.md" <<'EOF'
-# Old record
-
-Frozen archive [anchor](notes.md#removed-section) keeps its original anchor.
-EOF
 write_file "docs/adr/0001-example.md" <<'EOF'
 # ADR example
 
@@ -123,7 +113,7 @@ EOF
 expect_rc 0
 assert_has "link-check: OK"
 
-# 2. Broken relative file target and broken image target fail with file:line
+# Broken relative file target and broken image target fail with file:line
 #    and the resolved path.
 new_case
 write_file "README.md" <<'EOF'
@@ -138,7 +128,7 @@ assert_has "'docs/nope.md' does not exist"
 assert_has "broken relative link 'docs/nope.png'"
 assert_has "link-check: FAILED"
 
-# 3. Broken same-file heading anchor fails and suggests the nearest slug.
+# Broken same-file heading anchor fails and suggests the nearest slug.
 new_case
 write_file "README.md" <<'EOF'
 # Existing heading
@@ -150,7 +140,7 @@ assert_has "README.md:3:"
 assert_has "broken heading anchor '#existng'"
 assert_has "did you mean '#existing-heading'?"
 
-# 4. Duplicate headings follow GitHub's -1 suffix: #repeat and #repeat-1 pass,
+# Duplicate headings follow GitHub's -1 suffix: #repeat and #repeat-1 pass,
 #    #repeat-2 fails; punctuation slug mismatch fails.
 new_case
 write_file "docs/guide.md" <<'EOF'
@@ -178,24 +168,7 @@ assert_has "broken heading anchor '#punctuation-code' in 'docs/guide.md'"
 assert_not_has "README.md:3:"
 assert_not_has "README.md:4:"
 
-# 5. Archive prose is frozen for anchors, but relative file targets in archive
-#    Markdown must still resolve.
-new_case
-write_file "docs/audits/archive/old.md" <<'EOF'
-# Old record
-
-[stale anchor](notes.md#removed-section)
-[broken target](missing.md)
-EOF
-write_file "docs/audits/archive/notes.md" <<'EOF'
-# Archive notes
-EOF
-expect_rc 1
-assert_has "docs/audits/archive/old.md:4:"
-assert_has "broken relative link 'missing.md'"
-assert_not_has "removed-section"
-
-# 6. A relative link that resolves outside the repository fails.
+# A relative link that resolves outside the repository fails.
 new_case
 write_file "README.md" <<'EOF'
 # Demo
@@ -206,7 +179,7 @@ expect_rc 1
 assert_has "README.md:3:"
 assert_has "resolves outside the repository"
 
-# 7. Links outside the checked document scope are not scanned.
+# Links outside the checked document scope are not scanned.
 new_case
 write_file "README.md" <<'EOF'
 # Demo
@@ -218,7 +191,7 @@ write_file "web/eva/README.md" <<'EOF'
 EOF
 expect_rc 0
 
-# 8. Markdown and HTML images require alt text and existing local targets.
+# Markdown and HTML images require alt text and existing local targets.
 new_case
 write_file "README.md" <<'EOF'
 # Demo
@@ -239,7 +212,7 @@ assert_has "broken relative image 'docs/missing.png'"
 assert_has "'docs/missing.png' does not exist"
 assert_not_has "README.md:5:"
 
-# 9. Editorial prose, punctuation, navigation wording, and image order are not
+# Editorial prose, punctuation, navigation wording, and image order are not
 #    enforced when real assets and links resolve.
 new_case
 write_file "README.md" <<'EOF'
@@ -264,7 +237,7 @@ EOF
 expect_rc 0
 assert_has "link-check: OK"
 
-# 10. The production repository passes the checker.
+# The production repository passes the checker.
 new_case
 set +e
 "$RUNNER" --root "$ROOT" >"$out" 2>&1

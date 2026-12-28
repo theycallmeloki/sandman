@@ -770,7 +770,7 @@ replacing them.
   support information.
 - Wire the matrix check into the same deterministic documentation and
   qualification gates as the other policy checks, and record the exact
-  commands and results in the change. All Markdown links/anchors, terminology,
+  commands and results in the change. All Markdown links/anchors,
   lifecycle docs policy static/full checks, and qualification registry/matrix
   checks must pass.
 

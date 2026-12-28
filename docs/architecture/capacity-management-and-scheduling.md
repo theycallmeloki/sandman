@@ -17,7 +17,7 @@ capacity bets remain deferred.
   reviewed by data owner + pipeline owner. Approval follows the capacity/quota/
   disk-pressure row in [operations.md](../operations/operations.md#owners-and-approvals).
 - Related contracts:
-  [expansion-priorities.md](expansion-priorities.md),
+  [expansion priorities](feature-boundaries.md#expansion-priorities),
   [capacity-planning.md](../operations/capacity-planning.md),
   [quotas.md](../operations/quotas.md),
   [disk-pressure.md](../operations/disk-pressure.md),
@@ -39,7 +39,7 @@ capacity bets remain deferred.
 ## Decision summary
 
 This design implements the bounded bet selected by
-[expansion-priorities.md](expansion-priorities.md): **advanced capacity
+[expansion priorities](feature-boundaries.md#expansion-priorities): **advanced capacity
 management plus predictive scheduling in one control plane**, limited to
 operator-visible capacity history, deterministic forecast and diagnosis, and
 an opt-in predictive placement policy. It builds only on existing
@@ -81,7 +81,7 @@ The design makes these choices:
    external metrics services, federated execution, shared read storage/peer
    transfer, and complete identity/RBAC/tenant authorization remain deferred
    behind the triggers already recorded in
-   [expansion-priorities.md](expansion-priorities.md) and
+   [expansion priorities](feature-boundaries.md#expansion-priorities) and
    [ADR 0014](../adr/0014-transfer-and-locality-decision.md).
 
 The opt-in implementation is documented in
@@ -96,7 +96,7 @@ higher claim.
 
 | Existing contract / evidence | What it establishes | Design consequence |
 | --- | --- | --- |
-| [expansion-priorities.md](expansion-priorities.md) | Ranks advanced capacity management first and selects only a bounded single-control-plane history/diagnosis scope; explicitly defers full identity/RBAC, shared read storage, replication, federation, and autoscaling (opt-in partial implementations for these are recorded in [feature-boundaries.md](feature-boundaries.md)). | Keep this design inside the existing daemon, state root, worker fleet, and trust boundary. Do not imply deferred bets. |
+| [expansion priorities](feature-boundaries.md#expansion-priorities) | Ranks advanced capacity management first and selects only a bounded single-control-plane history/diagnosis scope; explicitly defers full identity/RBAC, shared read storage, replication, federation, and autoscaling (opt-in partial implementations for these are recorded in [feature-boundaries.md](feature-boundaries.md)). | Keep this design inside the existing daemon, state root, worker fleet, and trust boundary. Do not imply deferred bets. |
 | [capacity-planning.md](../operations/capacity-planning.md) and `capacity.go` | Capacity report is a pure point-in-time projection from capacity/health/quota/disk-pressure/host snapshots. It emits threshold forecasts with `trend: "unknown: no historical samples"`, always lists `trend.history` missing without history, and never fabricates missing metrics as zero. | Preserve the pure builder and explicit `unknown`/`missing` contract. Add history as an explicit input, not an implicit daemon global. |
 | [benchmarks.md](../contributing/benchmarks.md#operations-benchmarks) | Audited operation fixtures include usage queries over 5,000 jobs (913.5 ms single-sample on `/tmp` tmpfs, 178.83 MB shared peak RSS) and explicitly caveat single-sample tmpfs captures. | Bound report/history work; do not scan all job history during a capacity sample; measure new paths separately and preserve provenance caveats. |
 | [benchmark-history.md](../contributing/benchmark-history.md) | Checked-in history stops at `v0.3.25`; no current-release capture. Full large-scale baselines ran on a near-full ext4; operations full captures ran on tmpfs; samples are single observations. | Evaluation must not claim release-over-release capacity trends or forecast accuracy from these artifacts alone. |
@@ -147,7 +147,7 @@ higher claim.
   and its state directory own one history store and one registered worker
   fleet. There is no cross-daemon merging, remote query fanout, or shared
   capacity pool. Deferred triggers and prerequisites from
-  [expansion-priorities.md](expansion-priorities.md) apply unchanged.
+  [expansion priorities](feature-boundaries.md#expansion-priorities) apply unchanged.
 - **No shared read object storage or worker-to-worker transfer.** The opt-in
   daemon-written filesystem object-store mirror is derived storage and is not
   used as a capacity or placement authority; [ADR 0014](../adr/0014-transfer-and-locality-decision.md)
@@ -1023,7 +1023,7 @@ paths, workspace/project/pipeline names, job IDs, digests, or secret values.
 | Prediction feedback/hotspot shifts | Predictive scoring sends work toward hosts and reinforces itself, mis-ranking noisy history. | Opt-in v2; only positive slope; hard constraints unchanged; keep current load/cache/queue factors; compare v1/v2; version weights and require measured evidence before default change. |
 | False confidence or accidental automation | Forecast warning pauses work or causes unsafe scale decisions. | Predictions never gate admission/cancel/preempt/scale; overall status remains snapshot semantics; strict mode only explicit opt-in; operator controls remain existing reviewed paths. |
 | Stale/corrupt state or clock gaps | Old data treated as current; wrong trend. | Freshness/gap rules; torn-tail truncation and corrupt-record exclusion; strict schema refusal; doctor/report missing codes; no indefinite last-known reuse. |
-| Scope creep into federation/autoscaling/identity | New trust boundaries and unqualified distributed semantics. | Explicit non-goals, activation gates, owners, and the re-evaluation rule in expansion-priorities.md; one daemon/state root/fleet only. |
+| Scope creep into federation/autoscaling/identity | New trust boundaries and unqualified distributed semantics. | Explicit non-goals, activation gates, owners, and the re-evaluation rule in feature-boundaries.md#expansion-priorities; one daemon/state root/fleet only. |
 | Privacy/redaction leakage | Host details, secrets, or tenant data enter reports/metrics. | No payloads/paths/addresses/digests/secrets in samples or metrics; fixed metric labels; credential redaction at render; ownership filtering not authorization; threat model unchanged. |
 | Compatibility or downgrade surprise | Existing clients/jobs behave differently or rollback is unsafe. | v1/default unchanged; additive JSON fields/schema versioning; strict config/migration family; backup-before-upgrade and restore rollback; mixed-version tests; no worker protocol break. |
 | Backup/restore size or verification mismatch | History increases archive size or old verifier refuses. | Bounded history; root lifecycle declared/tested; restore torn-tail behavior; pre-upgrade backup requirement; explicit verifier compatibility tests. |

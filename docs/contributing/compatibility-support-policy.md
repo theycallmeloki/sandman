@@ -402,12 +402,10 @@ or reconciled during ordinary execution.
 This subsection is the single authoritative description of version `1` result
 readability and conversion. Historical `sandman-binary-compatibility-results`
 version `1` documents remain readable for inspection through the isolated
-deterministic bead -> caseGroup table in the read-only report validator
-(`scripts/compat-verified-combinations.sh`). A version `1` case may carry
-`caseGroup`, `bead` only, or both; an unknown `bead`, a `caseGroup` that
-disagrees with `bead`, or a case with neither is rejected. Schema version `2`
-documents require `caseGroup` and reject any `bead` field, and unknown result
-schema versions fail closed. The strict result check accepts historical
+mapping in `scripts/compat-verified-combinations.sh`. A version 1 case needs
+a known legacy identifier or `caseGroup`. If both appear they must agree.
+Version 2 requires `caseGroup` and rejects the legacy field. Unknown schema
+versions fail closed. The strict result check accepts historical
 version `1` documents for inspection only; current qualification jobs and the
 released-binary matrix workflow emit and require schema version `2`. Scenario
 declarations, ordinary execution, and emitters perform no tracker lookup or

@@ -23,6 +23,22 @@ For concrete sequencing and data structures, see
 | **Worker participation** | A Sandman worker (`sandman worker`) registers with a control plane, advertises address, placement labels, capabilities, and GPUs, and executes containers for placed jobs and `/exec`. | Not a second daemon and does not serve the job protocol for `sandman run <node>`. Does not schedule the fleet by itself. |
 | **External infrastructure** | Local use needs Linux/macOS, the binary, Docker, and the declared image locally or pullable. Multi-machine use adds network reachability and a private LAN (mDNS on one L2 segment, or `sandman attach`/static `-control`). | No Kubernetes, external database, message broker, separate scheduler service, cloud account, object store, or identity provider is required for core workflows. S3, OIDC, and published service ports are optional. |
 
+## Project and client boundaries
+
+A project file describes desired state. [Scaffolding](../reference/templates.md)
+and validation work offline. [Local development](../reference/local-dev.md)
+starts a loopback control plane and worker with project-local state under
+`.sandman/dev/`. A successful local run leaves the deployment target unchanged.
+[Plan and apply](../guides/project-definition.md) compare desired state with
+the selected control plane. [Deployment contexts](../getting-started/installation.md#add-a-production-context)
+select the target separately from the project definition.
+
+The daemon owns planning, scheduling, promotion and quality decisions.
+The Go client and [Python SDK](../guides/sdk.md) expose the
+[HTTP contracts](../reference/json-contracts.md). The Python base package uses
+the standard library. Its async client delegates blocking operations to worker
+threads, so callers should bound concurrency. DataFrame integrations are optional.
+
 ## Design principles
 
 - **Composition.** A job is argv + env + stdin. `echo data | sandman run b2
@@ -151,3 +167,26 @@ test per spec record, driving the API through the `client` package against a
 booted daemon. If you change behavior, the suite is what says so. See
 [CONTRIBUTING.md](../../CONTRIBUTING.md) for development and test details and
 [sdk.md](../guides/sdk.md) for the Sandman Python SDK.
+
+## Scope and review triggers
+
+These limits guide architectural changes. See [feature boundaries](feature-boundaries.md)
+for support details and the [qualification registry](../qualification-registry.json)
+for evidence. A trigger starts a review by the listed owners. Expanding scope
+requires an updated contract, tests and qualification evidence. New persistent
+state also needs lifecycle, backup and consistency coverage.
+
+| Deferred area | Current posture (alternatives) | Primary activation / review trigger | Owner roles |
+| --- | --- | --- | --- |
+| Additional connector families | Use the existing source-connector matrix and source-only contracts; publish unsupported sources through a supported connector, pipeline, `put`, or `watch` path. | A recurring source with a named owner, compatible credential/TLS and checkpoint model, bounded limits, deterministic tests, and evidence budget. | Connector/integration owner + architecture owner; security reviewer for new auth. |
+| New scheduling abstractions | Existing triggers, connector schedules, deterministic placement, quotas, disk-pressure admission, and advisory capacity history/forecast. | A workload the existing triggers/placement/quotas cannot express, or measured queue/placement evidence plus an accepted design. | Platform-on-call + fleet-on-call + pipeline owner; storage-on-call for capacity. |
+| More orchestration layers | Single job-orchestration boundary, pipeline chains/downstream propagation, explicit replay/backfill, and API/SDK integration. | A composition requirement not expressible by chains/triggers/backfill, with an accepted authority, lifecycle, and idempotency design. | Architecture owner + platform-on-call + pipeline owner; security reviewer if trust changes. |
+| Broad multi-tenancy expansion | Trusted private LAN, partial opt-in `rbac`/sessions/OIDC implementation, and workspace/environment ownership scoping; no tenant-isolation claim. | Any failure of the threat model's seven conditions or an explicit multi-team, untrusted-network, or audit-attribution requirement. | Security reviewer/owner + release owner + architecture owner. |
+| Independent execution modes | Existing direct peer, managed pipeline, embedded control-plane/dev, worker participation, and historical modes. | A workflow that cannot use an existing execution role and has an accepted provenance, side-effect, state, and security contract. | Architecture owner + platform-on-call + pipeline owner; security reviewer for trust/secret changes. |
+| Comprehensive dashboard redesign | Embedded read-only console with the dataset page, plus CLI/API/SDK/MCP and TUI as authoritative operator surfaces. | Measured usability/accessibility gap or required browser administration tied to auth-route parity, with a frontend build, test, and asset-trust decision. | Platform-on-call + release owner + documentation maintainer; security reviewer for auth/asset trust. |
+| Large-scale rewrites | Incremental, compatibility-preserving changes, additive schema versions and migrations, targeted extraction, and measured optimization. | Recorded structural bottleneck or security/regulatory requirement that incremental work cannot resolve, plus an accepted migration and qualification plan. | Architecture owner + maintainers + release owner; storage-on-call for state. |
+
+Review these limits during release planning and qualification, at least every
+six months, and when incidents, measurements or changes to trust assumptions
+challenge them. Record approvals in the release ticket. See
+[owners and approvals](../operations/operations.md#owners-and-approvals).

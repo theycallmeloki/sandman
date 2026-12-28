@@ -2,7 +2,7 @@
 
 - Status: Proposed design contract. The identity/RBAC deferral in
   [ADR 0013](0013-workspace-environments.md#6-rbac-boundary) and
-  [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
+  [expansion priorities](../architecture/feature-boundaries.md#expansion-priorities)
   remains active until a threat-model activation trigger is recorded.
   A partial opt-in `rbac` implementation exists (local principals, service
   accounts, hashed tokens, scoped `workspaces/access.json` bindings, in-memory
@@ -18,7 +18,7 @@
   [`0012-event-bus.md`](0012-event-bus.md),
   [`0014-transfer-and-locality-decision.md`](0014-transfer-and-locality-decision.md),
   [`workspace-model.md`](../concepts/workspace-model.md),
-  [`expansion-priorities.md`](../architecture/expansion-priorities.md),
+  [expansion priorities](../architecture/feature-boundaries.md#expansion-priorities),
   [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
   [`security/public-private-boundary.md`](../contributing/public-private-boundary.md),
   [`state-ownership.md`](../operations/state-ownership.md),
@@ -35,14 +35,13 @@
   [`json-contracts.md`](../reference/json-contracts.md),
   [`workspace.schema.json`](../workspace.schema.json),
   [`qualification-matrix.md`](../contributing/qualification-matrix.md),
-  [archived promotion/quality/recovery acceptance record](../audits/archive/fourth/acceptance.md),
   [`reference-document-intelligence.md`](../guides/reference-document-intelligence.md)
 
 ## Summary and decision
 
 This ADR fixes the design for project-scoped identity, roles, and access
 policies so the deferred prerequisite in
-[expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)
+[expansion priorities](../architecture/feature-boundaries.md#expansion-priorities)
 can be implemented coherently if a threat-model trigger fires. This document
 remains the design contract for the full identity/RBAC boundary; it does not
 change the seven deferral conditions or promote any qualification level. An
@@ -109,7 +108,7 @@ The decision is:
 **Activation gate.** Before implementation or production reliance on this
 design, a threat-model trigger must be recorded and the activation checklist
 in [security/sandman-threat-model.md](../concepts/sandman-threat-model.md#when-full-rbactenancy-becomes-required)
-must be satisfied. Per [expansion-priorities.md](../architecture/expansion-priorities.md),
+must be satisfied. Per [expansion priorities](../architecture/feature-boundaries.md#expansion-priorities),
 a partial auth rollout that creates false isolation is a failure mode, not a
 success.
 
@@ -231,7 +230,7 @@ no per-worker identity, shared optional worker token).
   identity/project-scoped access as the first prerequisite for approvals,
   replication, and federation
   ([reference-document-intelligence.md](../guides/reference-document-intelligence.md#11-non-goals-and-limits),
-  [expansion-priorities.md](../architecture/expansion-priorities.md#2-deferred-identity--project-scoped-access)).
+  [expansion priorities](../architecture/feature-boundaries.md#expansion-priorities)).
 
 ## Threat model and trust boundaries
 
@@ -580,7 +579,7 @@ rejected) rather than being treated as globally readable.
   replay, promotion, and ownership adoption. Operations that need resources
   from two workspaces require `instance-admin` and are audited, or are
   refused with 403/404; cross-workspace promotion/replication remains a
-  separate deferred bet ([expansion-priorities.md](../architecture/expansion-priorities.md)).
+  separate deferred bet ([expansion priorities](../architecture/feature-boundaries.md#expansion-priorities)).
 - Workspace adoption (`POST /api/v1/workspaces/{name}/adopt`) requires
   ownership permission on both the source and destination resource scopes and
   the target workspace; it never moves data and remains audited. Crossing
@@ -1138,7 +1137,7 @@ Implementation acceptance must include, at minimum:
   `rbac` implementation is recorded in
   [feature-boundaries.md](../architecture/feature-boundaries.md#identity-and-access).
   Full activation remains the first deferred prerequisite per
-  [expansion-priorities.md](../architecture/expansion-priorities.md), with
+  [expansion priorities](../architecture/feature-boundaries.md#expansion-priorities), with
   complete route authorization, TLS, live IdP qualification, and tenancy
   still deferred.
 - **Owners for activation:** security reviewer/owner + `release owner` +

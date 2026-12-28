@@ -13,9 +13,6 @@
 #     image targets resolve;
 #   - external URLs, mailto: links, and fenced/inline code examples are ignored.
 #
-# Frozen prose under docs/audits/archive/ is exempt from anchor validation (see
-# docs/documentation-conventions.md), but relative file targets in archive
-# Markdown must still resolve so the archive index and evidence links work.
 #
 # Failures are reported as deterministic file:line diagnostics with the
 # resolved target and a fix hint. See docs/contributing/link-checking.md.
@@ -51,14 +48,10 @@ USAGE = """Usage: scripts/check-markdown-links.sh [--root DIR]
 
 Checks internal relative file links and GitHub heading anchors in README.md,
 CONTRIBUTING.md, SECURITY.md, docs/**, deploy/**, and examples/**.
-
-Frozen archive prose (docs/audits/archive/**) is checked for relative file
-targets only; its heading fragments are exempt per docs/documentation-conventions.md.
 """
 
 ROOT_FILES = ("README.md", "CONTRIBUTING.md", "SECURITY.md")
 SCOPE_DIRS = ("docs", "deploy", "examples")
-ARCHIVE_PREFIX = "docs/audits/archive/"
 
 SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -483,7 +476,6 @@ def main():
         lines = split_lines(text)
         fenced = fence_flags(lines)
         link_text = build_link_text(lines, fenced)
-        is_archive = rel.startswith(ARCHIVE_PREFIX)
         base_dir = posixpath.dirname(rel)
 
         for lineno, raw_dest, is_image, alt in extract_inline_links(link_text):
@@ -499,8 +491,6 @@ def main():
                 continue
             if dest.startswith("#"):
                 # Anchor-only link.
-                if is_archive:
-                    continue
                 target = rel
                 fragment = urllib.parse.unquote(dest[1:])
                 checked_links += 1
@@ -540,7 +530,7 @@ def main():
                         )
                     )
                     continue
-                if is_archive or not fragment or not target.endswith(".md"):
+                if not fragment or not target.endswith(".md"):
                     continue
 
             if not fragment:

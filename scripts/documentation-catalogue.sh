@@ -28,8 +28,7 @@ Options:
   -h, --help      show this help
 
 The generator reads Markdown titles and Status metadata from docs/ and the
-checked-in example READMEs. It never includes frozen archive records; the
-engineering archive index is linked only as historical evidence.
+checked-in example READMEs.
 USAGE
 }
 
@@ -180,9 +179,7 @@ lines.append("")
 lines.append("This is the complete index of active Sandman documentation, generated from")
 lines.append("page titles and `Status:` metadata. Start with the curated [docs home](../README.md),")
 lines.append("the root [README](../../README.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), or")
-lines.append("[SECURITY.md](../../SECURITY.md). Frozen point-in-time records are not listed")
-lines.append("here; see the [engineering archive](../audits/archive/README.md) only as")
-lines.append("historical evidence.")
+lines.append("[SECURITY.md](../../SECURITY.md).")
 lines.append("")
 lines.append("## Contents")
 lines.append("")
@@ -190,7 +187,6 @@ for heading, anchor, _, _ in SECTIONS:
     lines.append(f"- [{heading}](#{anchor})")
 lines.append("- [Documentation policies and conventions](#documentation-policies-and-conventions)")
 lines.append("- [Machine-readable contracts](#machine-readable-contracts)")
-lines.append("- [Historical records](#historical-records)")
 lines.append("- [Regenerating this catalogue](#regenerating-this-catalogue)")
 lines.append("")
 
@@ -240,15 +236,6 @@ for name in json_files:
     lines.append(f"- [`{name}`]({doc_link('docs/' + name)})")
 lines.append("")
 
-lines.append("## Historical records")
-lines.append("")
-lines.append("Dated audit, verification, recheck, acceptance, planning, benchmark-investigation,")
-lines.append("and manual-test records are frozen and non-authoritative in the")
-lines.append("[engineering archive](../audits/archive/README.md). See the archive index for")
-lines.append("original paths and provenance; current behavior is documented by the active pages")
-lines.append("above and by [documentation-conventions.md](../documentation-conventions.md).")
-lines.append("")
-
 lines.append("## Regenerating this catalogue")
 lines.append("")
 lines.append("After adding, removing, renaming, or reclassifying a documentation page, refresh")
@@ -259,8 +246,8 @@ lines.append("scripts/documentation-catalogue.sh --write")
 lines.append("scripts/documentation-catalogue.sh --check")
 lines.append("```")
 lines.append("")
-lines.append("The generator is deterministic and reads each page's H1 title and `Status:` line;")
-lines.append("it does not rewrite page content or copy frozen archive records.")
+lines.append("The generator is deterministic and reads each page's H1 title and `Status:` line.")
+lines.append("It does not rewrite page content.")
 lines.append("")
 
 rendered = "\n".join(lines)

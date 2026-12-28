@@ -723,35 +723,3 @@ Release and operator qualification evidence is layered:
 
 Update the registry/matrix and feature docs when evidence changes; do not
 promote levels from a passing local check alone.
-
-### Historical-execution audit evidence (archived)
-
-Current operator procedures live in this runbook and the active runbooks; approval
-roles are in [operations.md](operations.md#owners-and-approvals). The
-point-in-time acceptance checklist, verification evidence (fixtures,
-benchmarks, compatibility matrix, and explicit limitations), scope/provenance,
-and deferrals are preserved as frozen historical records in the archived
-[acceptance record](../audits/archive/third/acceptance.md),
-[verification record](../audits/archive/third/verification-evidence.md), and
-[scope and deferrals record](../audits/archive/third/scope-and-deferrals.md).
-
-### Promotion, quality, and recovery audit evidence (archived)
-
-Runtime guarantees are stated in
-[correctness-invariants.md](../architecture/correctness-invariants.md#12-promotion-and-quality-evidence);
-permanent promotion, quality, and recovery fixtures are mapped in
-[promotion-quality-recovery-fixtures.md](../contributing/promotion-quality-recovery-fixtures.md).
-The point-in-time operator acceptance checklist, verification evidence,
-scope/provenance, deferrals, and bounded gate recheck for promotion eligibility
-and durable quality evidence, backup consistency, quality outcomes and managed
-commit disposition, resumable upload completion recovery, deadline precedence,
-deep consistency check, and the historical design-contract deferrals are
-preserved as frozen historical records in the archived
-[acceptance record](../audits/archive/fourth/acceptance.md),
-[verification record](../audits/archive/fourth/verification-evidence.md),
-[scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md), and
-[gate recheck](../audits/archive/fourth/recheck-2026-12-21.md). Their historical
-finding identifiers were reused with different meanings; see the
-[archive provenance note](../audits/archive/README.md#historical-finding-identifier-provenance).
-Do not use archived identifiers as current status, requirements, or runtime pass
-claims; current guarantees and limitations are in the active docs above.

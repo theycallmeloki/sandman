@@ -260,8 +260,7 @@ package and its documented extension point rather than widening the seam:
    - Run `make test-architecture` and focused tests for the owning package,
      root callers, and any moved tests.
    - When docs, links, or state ownership change, run
-     `make check-lifecycle-docs-policy` (including the Markdown link and
-     terminology guards).
+     `make check-lifecycle-docs-policy`.
    - For state-registry changes, regenerate with
      `UPDATE_STATE_OWNERSHIP_DOC=1 go test ./internal/stateinventory -run '^TestStateOwnershipDocInSync$'`.
 

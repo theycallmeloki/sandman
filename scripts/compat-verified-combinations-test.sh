@@ -175,7 +175,7 @@ def mutate_active_image(doc):
     doc["activeJobImage"] = "alpine:3.20"
 
 
-def mutate_case_historical_bead(doc):
+def mutate_case_historical_legacy_id(doc):
     doc["version"] = 1
     doc["cases"] = [{"id": "sample-case", "bead": "sandman-837"}]
 
@@ -198,12 +198,12 @@ def mutate_version2_valid(doc):
     doc["cases"] = [{"id": "sample-case", "caseGroup": "previous-cli-current-daemon"}]
 
 
-def mutate_version2_with_bead(doc):
+def mutate_version2_with_legacy_id(doc):
     doc["version"] = 2
     doc["cases"] = [{"id": "sample-case", "caseGroup": "previous-cli-current-daemon", "bead": "sandman-xix"}]
 
 
-def mutate_version2_bead_only(doc):
+def mutate_version2_legacy_id_only(doc):
     doc["version"] = 2
     doc["cases"] = [{"id": "sample-case", "bead": "sandman-xix"}]
 
@@ -217,13 +217,13 @@ write_variant("results-manual", mutate_manual)
 write_variant("results-bad-window", mutate_window)
 write_variant("results-no-active-jobs", mutate_active_jobs)
 write_variant("results-bad-image", mutate_active_image)
-write_variant("results-historical-bead", mutate_case_historical_bead)
+write_variant("results-historical-legacy-id", mutate_case_historical_legacy_id)
 write_variant("results-group-mismatch", mutate_case_group_mismatch)
 write_variant("results-group-invalid", mutate_case_group_invalid)
 write_variant("results-group-missing", mutate_case_missing_group)
 write_variant("results-version2-valid", mutate_version2_valid)
-write_variant("results-version2-bead", mutate_version2_with_bead)
-write_variant("results-version2-bead-only", mutate_version2_bead_only)
+write_variant("results-version2-legacy-id", mutate_version2_with_legacy_id)
+write_variant("results-version2-legacy-id-only", mutate_version2_legacy_id_only)
 write_variant("results-version3", mutate_version3)
 
 missing = os.path.join(work, "results-missing")
@@ -574,9 +574,9 @@ run_expect check_failed_result 1 \
   "$report" check-result --scenario previous-release-to-current \
     --result "$work/results-failed/previous-release-to-current.json" \
     --platform linux-amd64 --active-job-image alpine:3.21
-run_expect check_historical_bead_result 0 \
+run_expect check_historical_legacy_id_result 0 \
   "$report" check-result --scenario previous-release-to-current \
-    --result "$work/results-historical-bead/previous-release-to-current.json" \
+    --result "$work/results-historical-legacy-id/previous-release-to-current.json" \
     --platform linux-amd64 --active-job-image alpine:3.21
 run_expect check_case_group_mismatch 1 \
   "$report" check-result --scenario previous-release-to-current \
@@ -590,7 +590,7 @@ run_expect check_case_group_missing 1 \
   "$report" check-result --scenario previous-release-to-current \
     --result "$work/results-group-missing/previous-release-to-current.json" \
     --platform linux-amd64 --active-job-image alpine:3.21
-grep -Fq "does not match historical bead" "$work/check_case_group_mismatch.err" || {
+grep -Fq "does not match legacy case identifier" "$work/check_case_group_mismatch.err" || {
   echo "compat-verified-combinations-test: FAIL: mismatch error missing" >&2
   exit 1
 }
@@ -600,33 +600,33 @@ grep -Fq "caseGroup is 'sandman-xix'" "$work/check_case_group_invalid.err" || {
 }
 run_expect check_schema_ok 0 \
   "$report" check-schema --result "$work/results/previous-release-to-current.json"
-run_expect check_schema_historical_bead 0 \
-  "$report" check-schema --result "$work/results-historical-bead/previous-release-to-current.json"
+run_expect check_schema_historical_legacy_id 0 \
+  "$report" check-schema --result "$work/results-historical-legacy-id/previous-release-to-current.json"
 run_expect check_schema_group_mismatch 1 \
   "$report" check-schema --result "$work/results-group-mismatch/previous-release-to-current.json"
 run_expect check_schema_group_invalid 1 \
   "$report" check-schema --result "$work/results-group-invalid/previous-release-to-current.json"
 run_expect check_schema_version2_valid 0 \
   "$report" check-schema --result "$work/results-version2-valid/previous-release-to-current.json"
-run_expect check_schema_version2_bead 1 \
-  "$report" check-schema --result "$work/results-version2-bead/previous-release-to-current.json"
-run_expect check_schema_version2_bead_only 1 \
-  "$report" check-schema --result "$work/results-version2-bead-only/previous-release-to-current.json"
+run_expect check_schema_version2_legacy_id 1 \
+  "$report" check-schema --result "$work/results-version2-legacy-id/previous-release-to-current.json"
+run_expect check_schema_version2_legacy_id_only 1 \
+  "$report" check-schema --result "$work/results-version2-legacy-id-only/previous-release-to-current.json"
 run_expect check_schema_version3 1 \
   "$report" check-schema --result "$work/results-version3/previous-release-to-current.json"
 run_expect check_result_version2_valid 0 \
   "$report" check-result --scenario previous-release-to-current \
     --result "$work/results-version2-valid/previous-release-to-current.json" \
     --platform linux-amd64 --active-job-image alpine:3.21
-run_expect check_result_version2_bead 1 \
+run_expect check_result_version2_legacy_id 1 \
   "$report" check-result --scenario previous-release-to-current \
-    --result "$work/results-version2-bead/previous-release-to-current.json" \
+    --result "$work/results-version2-legacy-id/previous-release-to-current.json" \
     --platform linux-amd64 --active-job-image alpine:3.21
-grep -Fq "schema version 2 removes" "$work/check_schema_version2_bead.err" || {
-  echo "compat-verified-combinations-test: FAIL: version 2 bead rejection error missing" >&2
+grep -Fq "schema version 2 removes" "$work/check_schema_version2_legacy_id.err" || {
+  echo "compat-verified-combinations-test: FAIL: version 2 legacy identifier rejection error missing" >&2
   exit 1
 }
-grep -Fq "missing caseGroup (required by schema version 2)" "$work/check_schema_version2_bead_only.err" || {
+grep -Fq "missing caseGroup (required by schema version 2)" "$work/check_schema_version2_legacy_id_only.err" || {
   echo "compat-verified-combinations-test: FAIL: version 2 caseGroup requirement missing" >&2
   exit 1
 }

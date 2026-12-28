@@ -33,17 +33,6 @@ External URLs (`https://`, `http://`, other URI schemes, and protocol-relative
 comments are ignored. Markdown images and HTML `<img>` tags must have non-empty
 alt text, and local image targets are resolved and checked like links.
 
-## Archive handling
-
-`docs/audits/archive/` holds frozen historical evidence. The checker does not
-validate heading fragments authored inside archive prose, because frozen
-records keep their original anchors even when current documents were renamed or
-restructured. It **does** still verify that relative file targets in archive
-Markdown resolve, so the archive index and evidence links remain usable. Fix a
-broken archive file target by correcting the relative path to the current
-location; do not rewrite archive prose or anchors. See the archive rules in
-[documentation-conventions.md](../documentation-conventions.md#engineering-archive-boundary).
-
 ## Running the checker
 
 ```sh
@@ -62,7 +51,7 @@ link checker. The checker exits `0` when all links and anchors pass, `1` with
 Each failure names the source file and line, the unresolved target, and a hint:
 
 - **Broken relative link**: open the linking file and update the path relative
-  to that file's directory. For example, a link in `docs/audits/` to
+  to that file's directory. For example, a link in `docs/operations/` to
   `docs/contributing/guide.md` is `../contributing/guide.md`, not
   `../guide.md`. Confirm the target exists and stays inside the repository;
   paths that escape the repository fail. Links to directories (such as
@@ -81,16 +70,11 @@ Each failure names the source file and line, the unresolved target, and a hint:
 - **Anchor-only links**: confirm the heading exists in the same file. Prefer
   linking a file plus anchor when referring to another document.
 
-If a failure is in frozen archive prose, only fix the relative file target.
-Anchor-only and heading-fragment links in archive prose are intentionally
-exempt.
-
 ## Self-test
 
 `scripts/check-markdown-links-test.sh` builds temporary repository fixtures
 and proves that valid links, images, external URLs, code examples, duplicate
-heading suffixes, GitHub punctuation/code slug rules, editorial prose and image
-order, and archive file links pass, while broken file targets, broken anchors,
-anchors escaping the repository, missing image alt text, broken image targets,
-and broken archive file targets fail with diagnostics. It also runs the checker
+heading suffixes, and GitHub punctuation/code slug rules pass. Broken targets,
+missing image alt text, invalid anchors and paths outside the repository fail
+with diagnostics. It also runs the checker
 against the repository itself and requires a passing result.

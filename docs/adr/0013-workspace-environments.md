@@ -40,8 +40,8 @@ control-plane-owned workspace/environment model:
   read by `plan`/`apply`/`status --context`. It validates that `context.project`
   matches the project file name and points clients at a daemon address with
   auth resolved at use time. Deployment contexts are deliberately separate from
-  `sandman context` packs (ADR 0003).
-- `.sandman/template.json` and the six `sandman init` templates (ADR 0003)
+  [context packs](../guides/context-packs.md).
+- `.sandman/template.json` and the [project templates](../reference/templates.md)
   scaffold a project, seed a local `dev` context, and record template metadata
   in a project-local directory. The templates are offline and have no
   workspace concept on the daemon.

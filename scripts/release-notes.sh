@@ -575,7 +575,7 @@ FILTER_RULES = [
     (re.compile(r"(?i)\bm(?:10|11|13|14)[-_]"), ""),
     (re.compile(r"(?<![A-Za-z0-9])M(?:1[0-4]|[1-9])(?![A-Za-z0-9])"), ""),
     (re.compile(r"(?<![A-Za-z0-9])m(?:10|11|13|14)(?![A-Za-z0-9])"), ""),
-    # Tracker/bead identifiers and metadata.
+    # Legacy tracker identifiers and metadata.
     (
         re.compile(
             r"(?i)\bimplements\s+beads?\b(?:\s+(?:sandman-)?[A-Za-z0-9_.-]+)?"

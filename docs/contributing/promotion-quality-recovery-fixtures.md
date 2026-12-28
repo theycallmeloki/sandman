@@ -4,14 +4,7 @@ This document maps the promotion, quality, and recovery correctness contracts
 and the qualification revision-assessment/promotion/operator surface contracts
 to fixed invariants, permanent regression fixtures, and the deterministic
 in-process tests that carry the behavior in `go test` output.
-The broader verification evidence index (benchmarks, compatibility, and
-limitations) is in the archived historical
-[verification record](../audits/archive/fourth/verification-evidence.md);
-the archived [acceptance record](../audits/archive/fourth/acceptance.md)
-preserves the point-in-time operator checklist; scope, provenance, and
-explicit deferrals are in the archived
-[scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md); runtime guarantee
-boundaries are in
+For runtime guarantees see
 [`correctness-invariants.md`](../architecture/correctness-invariants.md#12-promotion-and-quality-evidence).
 
 The promotion/quality/recovery fixtures and the immutable revision-assessment
@@ -76,9 +69,6 @@ retry or `continue-on-error`; a failure names the behavior,
 revision-assessment invariant, or surface/policy contract test. Both suites
 are in-process (local process runner and package seams), bounded to a
 5-minute timeout each, and currently run in seconds locally.
-
-Saved output from the targeted fixture commands run for this index is in the
-archived [verification record](../audits/archive/fourth/verification-evidence.md#command-results).
 
 ## Fixture mapping
 
@@ -146,9 +136,3 @@ tables above is selected by that bounded gate.
   and operator/SDK assessment summaries are covered in the promotion-quality
   surface section and `make qualify-promotion-quality`; deep-check validation
   of assessments remains pending.
-  The historical design-contract records for the reverse-provenance index and
-  adoption/integration work have no permanent reproduction fixtures here; their
-  archived evidence status and explicit limitations are recorded in the
-  [archived verification record](../audits/archive/fourth/verification-evidence.md).
-  The archived record's reassigned finding identifiers are reconciled in the
-  [archive provenance note](../audits/archive/README.md#historical-finding-identifier-provenance).

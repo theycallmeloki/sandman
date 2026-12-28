@@ -2733,10 +2733,7 @@ root/client/internal unit tests, the lifecycle/state documentation policy
 and pull request with no retries or `continue-on-error`. The lifecycle/state
 policy gate checks required documents (`lifecycle-models.md`,
 `state-ownership.md`, `recovery-indexes.md`, `correctness-invariants.md`),
-relative Markdown links, required policy anchors (`make test-lifecycle`,
-`internal/lifecycle`, `TestStateOwnershipDocInSync`, `internal/stateinventory`,
-`lifecycle-models.md`, `historical-execution-regressions.md`), the
-terminology guard, and targeted state-ownership/lifecycle sync guards.
+relative Markdown links and headings, state ownership and lifecycle model alignment.
 
 The `correctness` job runs bounded, deterministic, in-process gates with
 `-count=1` (defeating the test cache) and no retries:
@@ -2836,14 +2833,14 @@ named best-effort helper. Persistence error propagation is pinned by
 ### Scope
 
 CI and release qualification workflows, `Makefile` targets and
-`scripts/run-selected-tests` zero-selection guard, documentation policy and
-terminology guards, lifecycle models, persistence guard, and the fixture maps
+`scripts/run-selected-tests` zero-selection guard, documentation checks,
+lifecycle models, persistence guard, and the fixture maps
 linked from these guarantees.
 
 ### Failure behavior
 
 Any failing selected test, make target, browser smoke assertion, lifecycle
-policy guard, terminology violation, zero-selection selector, stale
+policy guard, zero-selection selector, stale
 qualification registry/matrix, or workflow invariant fails its step with
 non-zero exit and names the failing behavior/test/invariant; no retry or
 `continue-on-error` masks regressions. The browser smoke skips only locally
@@ -2858,14 +2855,13 @@ Reproduce a local failure with the exact documented `go test` selector or
 `make` target using `-count=1`; for lifecycle failures use the reported seed,
 steps, and minimal trace; for historical/promotion/quality failures use the
 named fixture test and linked fixture map. Update gate selectors/docs together
-when a behavior or target name changes, preserving the policy anchors required
-by `scripts/check-lifecycle-docs-policy.sh`.
+when a behavior or target name changes.
 
 ### Verifying tests
 
 The CI workflows themselves, `Makefile` targets, `scripts/run-selected-tests`
 self-tests, `scripts/check-lifecycle-docs-policy.sh --static-only`,
-`scripts/check-terminology.sh`, `TestStateOwnershipDocInSync`,
+`TestStateOwnershipDocInSync`,
 `TestStateOwnershipRegistryGuard`, lifecycle model alignment tests
 (`TestModelDefinitionsAreConsistentAndCovered`,
 `TestDefinitionsAreDeterministicAndStateless`,

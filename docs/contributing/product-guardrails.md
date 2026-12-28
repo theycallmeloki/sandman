@@ -7,9 +7,9 @@ This policy tells contributors how to evaluate a proposal before adding a
 capability, reopening a deferred area, or creating a new process document. It
 applies to issues, pull requests, design notes, and edits that change active
 scope or documentation. It does not add features or change scope:
-[scope deferrals](../architecture/scope-deferrals.md),
+[scope deferrals](../architecture/architecture.md#scope-and-review-triggers),
 [feature boundaries](../architecture/feature-boundaries.md),
-[expansion priorities](../architecture/expansion-priorities.md), the
+[expansion priorities](../architecture/feature-boundaries.md#expansion-priorities), the
 [threat model](../concepts/sandman-threat-model.md), and the generated
 [qualification matrix](qualification-matrix.md) remain authoritative for
 current scope and evidence.
@@ -26,20 +26,13 @@ a documentation, test, or operability improvement.
 - Prefer fixing or extending an existing capability, contract, or procedure
   over adding a second one. Keep one authority per topic: update
   [feature boundaries](../architecture/feature-boundaries.md),
-  [scope deferrals](../architecture/scope-deferrals.md), an owning contract
+  [scope deferrals](../architecture/architecture.md#scope-and-review-triggers), an owning contract
   page, or an ADR rather than creating a parallel record.
 - Strengthen an existing trigger, placement rule, quota, pipeline chain,
   backfill path, connector, promotion/quality gate, or operator surface before
   proposing a new abstraction. [Product positioning](../concepts/product-positioning.md)
   states the execution roles and non-goals; do not invent another role.
-- Do not create a permanent roadmap, milestone-planning, sprint, or numbered
-  audit/review tree, and do not add an inventory of completed work, closure or
-  sign-off record, or another process/policy layer. Record durable design
-  choices as ADRs under [`docs/adr/`](../adr/), current scope in the boundary
-  and deferral records, schedules and approvals in release change tickets,
-  and dated planning evidence, when it still has provenance value, in the
-  [engineering archive](../audits/archive/README.md). Active work state and
-  acceptance belong in the issue tracker, not mirrored into Markdown.
+- Keep decisions in ADRs, schedules in release tickets and work status in the issue tracker.
 - Prefer deletion, simplification, and editorial judgment over preserving a
   document. Extracting a lasting rule into its owning contract or ADR and
   leaving the rest to git history is usually the right change.
@@ -60,8 +53,6 @@ a documentation, test, or operability improvement.
   give it one canonical `Status:` line, link it from the relevant index and
   the docs home, and update the docs-home row in the same change. Do not use
   an analysis or audit page as an accidental navigation hub.
-- Keep development history out of the active reading path. Link archived
-  records only as clearly labeled historical evidence.
 
 ### 3. Operability third
 
@@ -149,14 +140,9 @@ narrows the proposal or routes it to the owning record instead.
   stay in force unless a security review records a gap and the owning record
   changes. Identity, multi-tenancy, shared storage, replication, and
   federation each have additional gates in
-  [expansion priorities](../architecture/expansion-priorities.md) and
-  [scope deferrals](../architecture/scope-deferrals.md); a partial
+  [expansion priorities](../architecture/feature-boundaries.md#expansion-priorities) and
+  [scope deferrals](../architecture/architecture.md#scope-and-review-triggers); a partial
   implementation does not satisfy those gates.
-- **Separate current rules from history.** A durable choice goes to an ADR, a
-  current guarantee to its active contract page, and point-in-time evidence to
-  the frozen engineering archive. Do not preserve a current rule only in a
-  historical record, and do not cite a `Design` or `Historical` page as the
-  authority for current behavior.
 
 ## Acceptable and rejected proposals
 
@@ -167,22 +153,20 @@ narrows the proposal or routes it to the owning record instead.
 | Add deterministic tests or a clean-environment/operator baseline for an existing feature, then update its registry evidence. | Accept | Closes an operability and qualification gap using the existing contract. |
 | Record that a deferral trigger fired, convene the listed owners, and update the boundary record, ADR, state lifecycle, and qualification evidence together. | Accept as a recorded review | A trigger starts review; the review decision and required contract changes precede implementation. |
 | Ship a bounded, default-off or opt-in slice inside an existing deferral when owners accept it and the active contract, tests, state ownership, and limits are updated. | Accept only with review | The slice must preserve the full deferral, cannot close it implicitly, and must state its limitations. |
-| Create a new roadmap, milestone-planning, sprint, or numbered audit/review document in active docs or the archive. | Reject | [Scope deferral 4](../architecture/scope-deferrals.md#4-roadmap-and-milestone-planning-documents) and the [documentation conventions](../documentation-conventions.md) route durable decisions to ADRs, schedules to release tickets, and dated evidence to the archive. |
 | Claim complete identity, RBAC, TLS, or tenant isolation because a partial opt-in implementation exists, without a threat-model trigger. | Reject | Broad multi-tenancy remains deferred; partial implementations do not close deferrals or establish tenant isolation. |
 | Add worker direct-read or worker-to-worker shared object transfer without the ADR 0014 gates and full-scale transfer evidence. | Reject | [ADR 0014](../adr/0014-transfer-and-locality-decision.md) requires a measured multi-host bottleneck, qualified full-scale evidence, and security/operational review. |
 | Add an external scheduler, autoscaler, workflow engine, or DAG coordinator without a concrete workload and accepted single-authority lifecycle design. | Reject or narrow to existing triggers/placement/quotas/chains | The product positioning excludes preemption, autoscaling, and a cross-pipeline resource broker; a new abstraction would duplicate settlement and placement authority. |
 | Replace the embedded read-only console with a frontend SPA or full browser administration surface without a measured usability/accessibility gap and accepted build/asset-trust design. | Reject or narrow to bounded API/console fixes | The CLI/API/SDK/MCP surfaces are authoritative; a redesign adds frontend, supply-chain, accessibility, and qualification cost. |
 | Rewrite the daemon, state, or orchestration architecture because one benchmark is unrun or single-sample. | Reject | An evidence gap is not a measured structural bottleneck; use incremental extraction, schema versions, migration, and measured optimization first. |
 | Add a new connector family without a recurring owner-backed source, compatible secret/TLS and checkpoint model, bounded limits, deterministic tests, and evidence budget. | Reject or defer | Connector families are source-only and already have shared limits and qualification gaps; no connector has clean-environment or release evidence. |
-| Add a process report for one review or session, an inventory of completed work, a closure/sign-off page, another process or policy layer, duplicate feature-boundaries or qualification content on a new page, or link an archive record as current authority. | Reject | Active docs state current guarantees once; completed status is derived from the registry, matrix, boundaries, and issue tracker; point-in-time narrative belongs in git history or the frozen archive, never as a second authority. Prefer deleting or simplifying over adding a page. |
 
 ## Reopening a deferred area or adding a process document
 
 ### Reopening a deferred area
 
-1. Locate the area in [scope deferrals](../architecture/scope-deferrals.md) and
+1. Locate the area in [scope deferrals](../architecture/architecture.md#scope-and-review-triggers) and
    its implementation status in [feature boundaries](../architecture/feature-boundaries.md);
-   check any additional gate in [expansion priorities](../architecture/expansion-priorities.md),
+   check any additional gate in [expansion priorities](../architecture/feature-boundaries.md#expansion-priorities),
    the [threat model](../concepts/sandman-threat-model.md), or the owning ADR.
 2. Verify the cadence or event trigger. The scope record is reviewed during
    release planning and release qualification and at least every six months
@@ -202,13 +186,12 @@ narrows the proposal or routes it to the owning record instead.
 
 The default is **no new process document** and no new process layer. First
 route the content to an existing active policy, an ADR, a release change
-ticket, the issue tracker, or the engineering archive:
+ticket or the issue tracker.
 
 - a durable design choice → numbered ADR under `docs/adr/`;
 - current scope → [feature boundaries](../architecture/feature-boundaries.md)
-  or [scope deferrals](../architecture/scope-deferrals.md);
+  or [scope deferrals](../architecture/architecture.md#scope-and-review-triggers);
 - readiness → the qualification registry and matrix;
-- a dated handoff or historical record → the archive's dated layout;
 - a one-off schedule, approval, or status update → the release change ticket
   or pull request.
 
@@ -224,7 +207,7 @@ text rather than creating a parallel authority.
 
 | Decision | Owner roles | Review triggers |
 | --- | --- | --- |
-| Reopen a deferral or change product scope | The owner roles listed for that row in [scope deferrals](../architecture/scope-deferrals.md) and [feature boundaries](../architecture/feature-boundaries.md), plus architecture owner; security reviewer for trust/secret changes; release owner for qualification. | Activation trigger fires; release planning/qualification; scheduled six-month review; boundary, expansion-priority, threat-model, connector, scheduling, execution, or dashboard contract change; incident, benchmark, operator report, or security review identifies a concrete gap. |
+| Reopen a deferral or change product scope | The owner roles listed for that row in [scope deferrals](../architecture/architecture.md#scope-and-review-triggers) and [feature boundaries](../architecture/feature-boundaries.md), plus architecture owner; security reviewer for trust/secret changes; release owner for qualification. | Activation trigger fires; release planning/qualification; scheduled six-month review; boundary, expansion-priority, threat-model, connector, scheduling, execution, or dashboard contract change; incident, benchmark, operator report, or security review identifies a concrete gap. |
 | Add or restructure a process or policy document | Documentation maintainer, release owner, and architecture owner. | Proposal adds a process document or new active page; docs-home or navigation review shows current scope is hard to find; a policy migration or new guarantee needs a home. |
 | Evaluate or review a new capability proposal | Capability/area owner roles from [operations owners and approvals](../operations/operations.md#owners-and-approvals) and [runbook-alerts](../operations/runbook-alerts.md); architecture owner for boundaries; data/pipeline owner for workload and quality evidence; security reviewer for authentication, transport, or secrets; release owner for qualification. | Proposal or design record; qualification matrix or registry change; release qualification; recorded operator or security finding. |
 
@@ -236,19 +219,14 @@ boundary, or documentation default remains in force.
 
 ## Relationship to other records
 
-- **Scope and priority records.** [Scope deferrals](../architecture/scope-deferrals.md)
-  defines what is deliberately not built, the current alternatives, activation
-  triggers, and cadence. [Expansion priorities](../architecture/expansion-priorities.md)
-  records the evidence-based ranking and the rule that partial implementations
+- **Scope and priority records.** [Scope deferrals](../architecture/architecture.md#scope-and-review-triggers)
+  define what is deliberately not built, the current alternatives, activation
+  triggers, and cadence. [Expansion priorities](../architecture/feature-boundaries.md#expansion-priorities)
+  record the evidence-based ranking and the rule that partial implementations
   do not close deferrals. [Feature boundaries](../architecture/feature-boundaries.md)
   is the implemented-versus-deferred map. Update those records and their
   contracts together; do not create a competing roadmap.
-- **Documentation history and archive policy.** Active documentation states
-  current guarantees in the present tense with one authority and no
-  development-history terms; durable decisions go to ADRs, dated evidence to
-  the frozen archive, and no new numbered audit, completed-work inventory,
-  closure, or planning series is created. Archive links are optional
-  historical evidence, never required authority for a current rule. The
+- **Documentation ownership.** The
   [documentation conventions](../documentation-conventions.md#authoritative-sources-and-ownership)
   own the source model: capability registry, feature guide, ADR, qualification
   registry/evidence, compatibility policy, scope records, and issue tracker.
@@ -262,8 +240,8 @@ boundary, or documentation default remains in force.
 
 - [Product positioning](../concepts/product-positioning.md)
 - [Feature boundaries](../architecture/feature-boundaries.md)
-- [Expansion priorities](../architecture/expansion-priorities.md)
-- [Scope deferrals](../architecture/scope-deferrals.md)
+- [Expansion priorities](../architecture/feature-boundaries.md#expansion-priorities)
+- [Scope deferrals](../architecture/architecture.md#scope-and-review-triggers)
 - [Sandman threat model](../concepts/sandman-threat-model.md)
 - [Operations owners and approvals](../operations/operations.md#owners-and-approvals)
 - [Documentation conventions](../documentation-conventions.md)
@@ -271,4 +249,3 @@ boundary, or documentation default remains in force.
 - [Evidence and qualification levels](qualification-levels.md)
 - [Feature qualification matrix](qualification-matrix.md)
 - [Qualification evidence](qualification-evidence.md)
-- [Engineering archive index](../audits/archive/README.md)

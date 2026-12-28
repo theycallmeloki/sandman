@@ -13,9 +13,9 @@ implementation must satisfy once its activation gate is met.
 - Scope: Cross-installation dataset replication design and trust model.
 - Owners: `release owner` + architecture owner + `data owner`, with security
   reviewer review (matching the expansion ranking owner list in
-  [`expansion-priorities.md`](expansion-priorities.md))
+  [expansion priorities](feature-boundaries.md#expansion-priorities))
 - Related:
-  [`expansion-priorities.md`](expansion-priorities.md),
+  [expansion priorities](feature-boundaries.md#expansion-priorities),
   [`promotion.md`](../guides/promotion.md) and
   [`adr/0004-dataset-promotion.md`](../adr/0004-dataset-promotion.md),
   [`dataset-contracts.md`](../guides/dataset-contracts.md),
@@ -199,7 +199,7 @@ The repository currently has deliberately single-installation authority:
   durable cursor/tombstone/GC, authenticated encrypted transport,
   outage/split-brain tests, provenance across installations, and operator
   migration/backup surfaces
-  ([`expansion-priorities.md`](expansion-priorities.md#5-deferred-cross-installation-dataset-replication)).
+  ([expansion priorities](feature-boundaries.md#expansion-priorities)).
   A bounded selected one-way pull path is now implemented and
   non-production-qualified in
   [dataset-replication.md](../guides/dataset-replication.md) and
@@ -1400,7 +1400,7 @@ and redacted.
 
 | Design decision | Repository evidence |
 | --- | --- |
-| Single-control-plane authority, deferral of replication, prerequisites and owners | [`expansion-priorities.md`](expansion-priorities.md#5-deferred-cross-installation-dataset-replication), [`expansion-priorities.md`](expansion-priorities.md#explicit-deferrals-and-non-claims) |
+| Single-control-plane authority, deferral of replication, prerequisites and owners | [expansion priorities](feature-boundaries.md#expansion-priorities), [expansion priorities](feature-boundaries.md#expansion-priorities) |
 | Same-repo promotion CAS, cross-repo refusal, idempotency, audit manifest, rollback, delivery ledger | [`promotion.md`](../guides/promotion.md), [ADR 0004](../adr/0004-dataset-promotion.md) |
 | Immutable commits, 16-hex commit ids, ordered ops/tombstones, provenance, resolved views, content-addressed blobs | `internal/store/store.go` (`CommitRec`, `fileOp`, `ViewEntry`), [`dataset-analysis-contracts.md`](../reference/dataset-analysis-contracts.md), [`adr/0010-reverse-provenance-index.md`](../adr/0010-reverse-provenance-index.md) |
 | Workspace ownership and partial identity/RBAC boundary | [`workspace-model.md`](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary), [feature-boundaries.md](feature-boundaries.md#identity-and-access), [ADR 0013](../adr/0013-workspace-environments.md) |

@@ -398,7 +398,7 @@ the same Docker-socket/host-root authority. A second team, program, or
 external writer fails the threat model's seventh deferral condition and
 requires the deferred identity/RBAC/tenancy work before production data
 ([workspace boundary](../concepts/workspace-model.md#identity-rbac-and-multi-tenancy-boundary),
-[broad multi-tenancy deferral](../architecture/scope-deferrals.md)).
+[broad multi-tenancy deferral](../architecture/architecture.md#scope-and-review-triggers)).
 
 ### Federation, cloud, WAN, and cross-installation replication
 
@@ -434,7 +434,7 @@ requires the deferred identity/RBAC/tenancy work before production data
   Data and execution are intended for machines the team owns and controls;
   cloud source connectors and optional object endpoints are integrations, not
   qualification of a managed cloud deployment
-  ([scope deferrals](../architecture/scope-deferrals.md),
+  ([scope deferrals](../architecture/architecture.md#scope-and-review-triggers),
   [qualification limits](../architecture/feature-boundaries.md#qualification-and-single-host-limits)).
 
 ## Capability maturity versus deployment qualification
@@ -497,4 +497,4 @@ non-root service unit alone.
 - [Shared object storage](shared-object-storage.md) and [dataset replication](../guides/dataset-replication.md)
 - [Host operations and fabric firewall](../../deploy/ops/README.md) and [Kubernetes notes](../../deploy/k8s/README.md)
 - [Qualification levels](../contributing/qualification-levels.md), [qualification matrix](../contributing/qualification-matrix.md#summary), and [qualification limitations](../contributing/qualification-evidence.md#explicit-limitations)
-- [Scope deferrals](../architecture/scope-deferrals.md)
+- [Scope deferrals](../architecture/architecture.md#scope-and-review-triggers)

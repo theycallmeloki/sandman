@@ -16,21 +16,12 @@ that verify it. It is an index, not a second contract:
   [`historical-execution-fixtures.md`](historical-execution-fixtures.md),
   [`promotion-quality-recovery-fixtures.md`](promotion-quality-recovery-fixtures.md),
   and [`workflow-invariants.md`](workflow-invariants.md).
-- The ten previously addressed correctness findings remain covered by the
-  behavior contracts and tests below; their historical identifiers and
-  old-to-new test renames are frozen archive evidence, not active keys.
 - Operational owners remain [`deep-check.md`](../operations/deep-check.md),
   [`backup.md`](../operations/backup.md),
   [`lifecycle-models.md`](../architecture/lifecycle-models.md),
   [`state-ownership.md`](../operations/state-ownership.md),
   [`recovery-indexes.md`](../operations/recovery-indexes.md), and
   [`persistence-classification.md`](../architecture/persistence-classification.md).
-
-The frozen engineering archive under `docs/audits/archive/` is historical,
-non-authoritative reference material; it does not define current coverage.
-The detailed fixture maps retain their existing reference labels under the
-terminology allowlist; this map refers to contracts and tests by their active
-behavior names.
 
 All test files and actual test names cited below exist in the tree at this
 revision, and every required Make target and CI selector alternative matches
@@ -50,7 +41,7 @@ release-blocking.
 
 | Gate | Scope | Wiring |
 | --- | --- | --- |
-| `make check-lifecycle-docs-policy` | Required lifecycle/state docs, relative links and heading anchors, terminology guard, state-ownership doc sync and registry guards, lifecycle model alignment guards. | CI `build`; `make release-qualify`; `scripts/release-check.sh`. |
+| `make check-lifecycle-docs-policy` | Required lifecycle/state docs, relative links and heading anchors, state-ownership doc sync and registry guards, lifecycle model alignment guards. | CI `build`; `make release-qualify`; `scripts/release-check.sh`. |
 | CI `correctness` — store step | `TestConcurrentCommitsDoNotSilentlyLoseChanges`, publish-view and checkpoint fixtures in `./internal/store/`. | Required PR job `correctness` in `.github/workflows/go.yml`. |
 | CI `correctness` — root trigger/publication/conflict step | Selected root and `./internal/cli/` trigger, pairing, active-index, publication, and conflict fixtures. | Required PR job `correctness`. |
 | CI `correctness` — durability/scheduler/transactions step | Selected trigger-durability, linear pipeline finishes, general writer conflict, provenance, propagation, publication crash/finish, transaction, index-scaling, and recovery-journal fixtures. | Required PR job `correctness`. |
@@ -96,7 +87,7 @@ qualification pass. The opt-in network/Docker released-binary matrix
 | [13. Deep semantic consistency check](../architecture/correctness-invariants.md#13-deep-semantic-consistency-check) | `internal/consistency/checks_test.go`; `deep_check_api_test.go`; `internal/cli/check_deep_test.go`; `internal/backup/drill_deep_test.go`; `internal/consistency/dispositions_test.go`; `disposition_diagnostics_test.go`; `state_ownership_guard_test.go`. | `make test-deep-check` (6 checks fixtures, API contract, CLI contract, 2 deep-drill tests); `make check-lifecycle-docs-policy` (`TestStateOwnershipRegistryGuard`); `make test-backup-properties` (semantic verifier/disposition verification). | Full unit suite carries the disposition deep-check fixtures (`TestDeepCheckDetectsDispositionViolationsWithoutMutation`, `TestDeepCheckDetectsDispositionLifecycleMismatch`, `TestDeepCheckValidDispositionGraphPasses`, `TestDeepCheckManualRevisionNoDispositionIsClean`) and `TestDeepCheckAndHealthAgreeOnDispositionStates`; see selector gaps below. |
 | [14. Compatibility and mixed-version interoperation](../architecture/correctness-invariants.md#14-compatibility-and-mixed-version-interoperation) | `compatibility_matrix_test.go`; `metadata_migrations_test.go`; `internal/migrations/migrations_test.go`, `objectstore_test.go`; `multiuser_session_test.go` (`TestIdentityV2MigrationRefusalAndStrictState`); `identity_access_test.go`; `outcome_dimensions_test.go`; `execution_plan_routing_test.go`; `historical_policy_test.go`; `input_binding_test.go`; `internal/execution/request_test.go`; `manifest_artifacts_test.go`; `worker_drain_lifecycle_test.go`; `capabilities_test.go`; `worker_token_test.go`. | `make test-compatibility` (`TestCompatibilityMatrix*`, 7 tests); `make test-compatibility-binary` (offline released-binary harness self-test); `make test-promotion-quality-recovery` (`TestJobOutcomeLegacyDerivedOnRead`); compatibility matrix also runs in nightly `consistency-qualification`, `make qualify-consistency`, `make release-qualify`, `scripts/release-check.sh`, and release workflow `consistency-qualification`. | Full unit suite for migration fixtures, legacy wire/record fixtures, worker token/drain fixtures, legacy auth/plan/binding/manifest cases; nightly stress; opt-in `make test-compatibility-releases` for the network/Docker released-binary matrix; `docs/contributing/compatibility-support-policy.md` owns the moving-window policy. |
 | [15. Security, trust boundaries, and secret isolation](../architecture/correctness-invariants.md#15-security-trust-boundaries-and-secret-isolation) | `auth_test.go`; `client/auth_test.go`; `conformance/auth_test.go`; `identity_access_test.go`; `multiuser_session_test.go`; `multiuser_oidc_test.go`; `worker_token_test.go`; `internal/cli/identity_test.go`, `internal/cli/doctor_test.go`, `internal/cli/json_contracts_test.go`; `internal/connectors/http_auth_pagination_test.go`, `http_contract_test.go`; `internal/federation/security_test.go`; `alerts_test.go`; `backup_test.go` (`TestBackupExcludesSecrets`); `internal/quality/command_test.go`; `manifest_artifacts_test.go`; `internal/execution/plan_contract_test.go`; plus `scripts/secret-scan.sh` and `scripts/release-hygiene.sh`. | No dedicated bounded Go Make target; bounded coverage overlaps through `make test-compatibility` (`TestCompatibilityMatrixWorkerTokenIsAdditiveHeader` and mixed host-registration/token fixtures) and `.github/workflows/security.yml` plus release `hygiene` enforce secret scanning/public-private boundary. | Full unit suite (CI `build` root/client/internal tests and nightly stress) runs auth, identity, OIDC, CSRF, token, redaction, backup-secret, quality-secret, alert, and manifest tests; nightly full conformance runs `TestBasicAuthGate` and `TestAuthPartialConfigRejected`; see conformance shard note below. |
-| [16. Enforcement and CI](../architecture/correctness-invariants.md#16-enforcement-and-ci) | CI/release workflows and Make targets; `scripts/check-lifecycle-docs-policy.sh`; `scripts/check-terminology.sh`; `scripts/run-selected-tests` and its self-tests; `internal/stateinventory/registry_test.go` (`TestStateOwnershipDocInSync`); `state_ownership_guard_test.go`; `internal/lifecycle/lifecycle_test.go` (4 alignment tests); `internal/lifecycle/runner_test.go`; `scenarios_test.go`; `persistence_guard_test.go` (`TestPersistenceAuthoritativeWriteGuard`). | `make check-lifecycle-docs-policy`; `make test-lifecycle`; `make check-qualification-registry`; `make check-qualification-matrix`; `make check-test-inventory`; `make test-test-inventory`; `make test-test-selection-guard`; all bounded gates above. | CI `build` (docs policy, formatting/vet/lint, full root unit suite); CI `correctness` (bounded gate set, registry/matrix/inventory/selection guard); nightly jobs; `make release-qualify`; `scripts/release-check.sh`; release workflow jobs; security workflow. `TestPersistenceAuthoritativeWriteGuard` runs in the full root unit suite (CI `build`, nightly stress) and is not selected by the bounded `correctness` step. |
+| [16. Enforcement and CI](../architecture/correctness-invariants.md#16-enforcement-and-ci) | CI/release workflows and Make targets; `scripts/check-lifecycle-docs-policy.sh`; `scripts/run-selected-tests` and its self-tests; `internal/stateinventory/registry_test.go` (`TestStateOwnershipDocInSync`); `state_ownership_guard_test.go`; `internal/lifecycle/lifecycle_test.go` (4 alignment tests); `internal/lifecycle/runner_test.go`; `scenarios_test.go`; `persistence_guard_test.go` (`TestPersistenceAuthoritativeWriteGuard`). | `make check-lifecycle-docs-policy`; `make test-lifecycle`; `make check-qualification-registry`; `make check-qualification-matrix`; `make check-test-inventory`; `make test-test-inventory`; `make test-test-selection-guard`; all bounded gates above. | CI `build` (docs policy, formatting/vet/lint, full root unit suite); CI `correctness` (bounded gate set, registry/matrix/inventory/selection guard); nightly jobs; `make release-qualify`; `scripts/release-check.sh`; release workflow jobs; security workflow. `TestPersistenceAuthoritativeWriteGuard` runs in the full root unit suite (CI `build`, nightly stress) and is not selected by the bounded `correctness` step. |
 
 ## Overlap, duplicate selection, and selector gaps
 
@@ -255,8 +246,6 @@ callers and do not delete a test merely because it is cited more than once.
   fixture, harness, and gate-command maps.
 - `promotion-quality-recovery-fixtures.md` includes `TestJobInspectRevisionAssessmentCLI`
   in the bounded revision-assessment surface selector.
-- The frozen `docs/audits/archive/` records are historical records, not
-  current coverage authority.
 
 ## Maintenance checks
 
@@ -265,7 +254,7 @@ callers and do not delete a test merely because it is cited more than once.
   selectors and references only and do not change Go test assertions.
 - Run `make check-lifecycle-docs-policy` (or
   `scripts/check-lifecycle-docs-policy.sh --static-only` when Go is
-  unavailable) for relative links, heading anchors, terminology, and the
+  unavailable) for relative links, heading anchors, and the
   lifecycle/state policy guards.
 - When adding or renaming a behavior test or bounded selector, update
   `correctness-invariants.md`'s verifying-test list, this map, the relevant

@@ -97,8 +97,7 @@ authorization layer being mistaken for complete isolation.
   plans, promotion records, mutation/security audit, diagnostics, and API
   inspection surfaces. Secret names may appear as redacted references; values
   do not.
-- Public/private review applies to active docs and the engineering archive
-  alike: never commit credentials, private keys, private endpoints, personal
+- Never commit credentials, private keys, private endpoints, personal
   data, or business data.
 
 ### 4. Managed effects versus transform execution

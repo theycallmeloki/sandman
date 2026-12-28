@@ -595,8 +595,7 @@ Notes on baseline mapping (no recorded value above is rewritten):
 
 This section records before/after measurements for the 2026-12-17 index/scan
 optimization pass; all tables above remain the initial baseline and are
-unchanged. Detailed investigation notes are preserved in the frozen
-[benchmark optimization investigations archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
+unchanged.
 
 ### Provenance and method for the optimization pair
 
@@ -697,16 +696,13 @@ slice. Per-op allocation bytes and read/write syscall volume were otherwise
 unchanged. The full 1M + 10 ext4 baseline above (311 s wall / 20.5 s CPU) was
 not re-run in this pass because the repository filesystem remained near full;
 the same parallel rebuild path applies but a clean-runner re-measure is needed
-before tightening its budget. Remaining bottlenecks and follow-ups are listed
-in the [benchmark optimization investigations archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
+before tightening its budget.
 
 ## Storage/CAS/transfer optimization measurements (2026-12-18)
 
 This section records before/after measurements for the follow-up
 storage/CAS/transfer optimization pass; all tables above remain the initial
-baseline and are unchanged. Detailed investigation notes are preserved in the
-frozen
-[benchmark optimization investigations archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
+baseline and are unchanged.
 
 ### Provenance and method for this optimization pair
 

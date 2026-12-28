@@ -606,7 +606,6 @@ are:
 
 ```sh
 scripts/check-markdown-links.sh
-scripts/check-terminology.sh
 scripts/check-lifecycle-docs-policy.sh --static-only
 scripts/check-lifecycle-docs-policy.sh
 ```
@@ -641,7 +640,7 @@ The proposed example is complete when all of the following hold:
 6. A deliberately broken expected digest/fixture or fault configuration makes
    the driver fail non-zero with the failing check named; repeated successful
    runs produce byte-identical stage trees.
-7. Link, terminology, and lifecycle-doc policy checks pass for the added
+7. Link and lifecycle-doc policy checks pass for the added
    documentation; no generated `__pycache__`, temporary daemon state, or
    fault artifacts remain in the repository.
 

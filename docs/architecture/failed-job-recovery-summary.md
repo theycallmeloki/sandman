@@ -9,7 +9,7 @@ authoritative. Categories are derived on read from existing evidence;
 categorySource reports derived/unknown (settlement remains reserved for a
 future durable category field).
 
-This document defines the read-only summary a user should see when a managed
+This document defines the read-only summary users see when a managed
 job fails or is killed, the fields and vocabulary it uses, how each field is
 derived from durable evidence, the invariants it must preserve, and the
 compatibility boundary for adding it to the existing API, client, and CLI.
@@ -55,10 +55,7 @@ action, never changes eligibility, never retries a job, never rewrites
 evidence, and never substitutes for `sandman promote plan`/`promote apply` or
 the durable revision assessment and producer disposition.
 
-## 2. Implemented evidence versus proposed summary
-
-The summary was designed around behavior that already exists. The distinction
-matters for implementation and compatibility.
+## 2. Evidence behind the recovery summary
 
 | Capability | Current status | Authority / surface |
 | --- | --- | --- |
@@ -70,18 +67,17 @@ matters for implementation and compatibility.
 | Failed-only replay (`--failed-only`) with `replayed`, `skipped`, `unreplayable`, `unreplayableReasons`, linked job, and `replay-<job-id>` branch | Implemented | [reproduce-replay.md](../guides/reproduce-replay.md), `POST /api/v1/jobs/{id}/replay` |
 | Logs, bounded log tails, input bindings, artifacts, and reproduce manifests | Implemented | Logs API/CLI, `explain job`, artifacts CLI, `job reproduce` |
 | `RecoverySummary` wire object (`schemaVersion: 1`) embedded as additive `recovery` on job inspection and `explain job` | Implemented | This document |
-| `failure.category` and `failure.categorySource` (plus optional durable settlement category field) | Implemented (derived categories; settlement field optional) | This document |
+| `failure.category` and `failure.categorySource` | Derived on read | This document |
 | `counts.remaining`, `output.state`, `promotion.status`, `preserved`, and `suggestedActions` | Implemented | This document |
 | Human rendering of the recovery summary in `sandman job inspect` and `sandman explain job` | Implemented | This document |
 | Dashboard job view rendering of the read-only recovery summary and copyable actions | Implemented | This document, `web/views/Job.js` |
 
 Existing fields keep their current names, meanings, and wire behavior. The
-proposed summary is derived from them; it does not introduce a second
-lifecycle, a new persisted status record, or a competing eligibility rule.
+summary derives from them without adding persisted state or changing eligibility.
 
 ## 3. Exposure and read-only boundary
 
-The proposed summary is exposed as an additive object:
+The following surfaces include the recovery summary.
 
 - `client.Job.recovery` in `GET /api/v1/jobs/{id}` and
   `sandman job inspect <id> --json`;

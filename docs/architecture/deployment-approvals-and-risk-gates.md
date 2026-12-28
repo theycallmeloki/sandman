@@ -64,7 +64,7 @@ Key decisions:
   [ADR 0015](../adr/0015-project-scoped-identity-and-access.md), and
   [ADR 0016](../adr/0016-multiuser-sessions-oidc.md), listed as the first
   deferred prerequisite in
-  [expansion-priorities.md](expansion-priorities.md#decision-summary). The
+  [expansion priorities](feature-boundaries.md#expansion-priorities). The
   opt-in `rbac` implementation provides local principals, scoped role
   bindings, service tokens, sessions/OIDC, and partial route authorization,
   but approval actor resolution is still wired only to the legacy HTTP Basic
@@ -835,7 +835,7 @@ Primary contracts and contracts this design composes with:
   owner/reviewer approval roles (data owner, pipeline owner, release owner,
   security reviewer) and evidence surfaces for promotion/override/quality
   policy decisions.
-- [expansion-priorities.md](expansion-priorities.md#decision-summary):
+- [expansion priorities](feature-boundaries.md#expansion-priorities):
   ranking disposition deferring multi-stage approvals behind identity/
   project-scoped access, and the reference-application evidence for
   same-repository branch CAS promotion and quality/quarantine gates.

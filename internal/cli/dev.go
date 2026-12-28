@@ -37,7 +37,7 @@ func NewDevCmd() *cobra.Command {
 			"(without --once) watch sandman.yaml and sample data for safe reloads.\n" +
 			"Dev binds loopback only, disables mDNS, strips host SANDMAN_* state/auth from\n" +
 			"child processes, and leaves host-global state untouched. See\n" +
-			"docs/adr/0003-project-workflow-ux.md.",
+			"docs/reference/local-dev.md.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 {
 				return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0,

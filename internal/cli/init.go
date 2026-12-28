@@ -44,7 +44,7 @@ func NewInitCmd() *cobra.Command {
 			"under data/, .sandman/contexts.yaml, and .sandman/template.json. It never\n" +
 			"contacts a daemon or the network. Rerunning the same template is idempotent;\n" +
 			"modified managed files conflict unless --force is set, and seeded files are\n" +
-			"never overwritten. See docs/adr/0003-project-workflow-ux.md.",
+			"never overwritten. See docs/reference/templates.md.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 2 {
 				return failProduct(cmd, asJSON, ErrorCodeUsage, 2, 0,

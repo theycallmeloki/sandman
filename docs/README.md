@@ -20,6 +20,7 @@ indexes every active guide, reference, architecture record, ADR, and policy.
 
 - [Product positioning](concepts/product-positioning.md) — target users, guarantees, and trust boundary.
 - [Architecture overview](architecture/architecture.md) — control plane, workers, jobs, and state.
+- [Feature boundaries](architecture/feature-boundaries.md) — what works today and where support ends.
 - [Correctness invariants](architecture/correctness-invariants.md) — normative behavior contracts and limits.
 - [Compatibility and mixed-version interoperation](architecture/compatibility.md) — rolling-upgrade guarantees.
 
@@ -28,6 +29,7 @@ indexes every active guide, reference, architecture record, ADR, and policy.
 - [Declarative project definitions](guides/project-definition.md) — `sandman.yaml` structure and validation.
 - [End-to-end workflows](guides/workflows.md) — pipelines, jobs, replay, and backfill paths.
 - [Dataset contracts and drift](guides/dataset-contracts.md) — contract fixtures and failure behavior.
+- [Python SDK](guides/sdk.md) — install the client, stream data, and manage jobs.
 - [Source connectors](connectors/README.md) — connector landing index and per-source guides.
 
 ## Investigate
@@ -60,8 +62,4 @@ indexes every active guide, reference, architecture record, ADR, and policy.
 - [Release qualification gates](contributing/release-qualification.md) — required gates and CI/release wiring.
 - [Regression coverage map](contributing/regression-coverage-map.md) — invariants mapped to tests and gates.
 - [Public/private boundary](contributing/public-private-boundary.md) — what belongs in the repository.
-
-## Maintain
-
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — development, release, and documentation contribution workflow.
-- [Engineering archive](audits/archive/README.md) — optional frozen point-in-time audit, verification, recheck, acceptance, planning, benchmark-investigation, and manual-test records; see the [archive index](audits/archive/README.md#archive-index) for retained evidence and provenance.

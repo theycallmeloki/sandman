@@ -15,7 +15,7 @@ and does not change this deferral
 - Evidence: repository tree at `7e45a3d`, plus the checked-in qualification,
   design, ranking, and benchmark documents and tests cited throughout.
 - Related:
-  [`expansion-priorities.md`](expansion-priorities.md),
+  [expansion priorities](feature-boundaries.md#expansion-priorities),
   [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
   [`ADR 0006`](../adr/0006-worker-placement-scoring.md),
   [`ADR 0014`](../adr/0014-transfer-and-locality-decision.md),
@@ -37,7 +37,6 @@ and does not change this deferral
   [`reference-document-intelligence.md`](../guides/reference-document-intelligence.md),
   [`qualification-evidence.md`](../contributing/qualification-evidence.md),
   [`qualification-matrix.md`](../contributing/qualification-matrix.md),
-  [archived scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md),
   [`../deploy/k8s/README.md`](../../deploy/k8s/README.md),
   [`../deploy/k8s/networkpolicy.yaml`](../../deploy/k8s/networkpolicy.yaml),
   [`../deploy/ops/README.md`](../../deploy/ops/README.md)
@@ -56,8 +55,7 @@ bounded resource limits, compatibility, and explicit non-goals.
 The design is bounded and deliberately does **not** approve implementation.
 The expansion ranking keeps federated execution deferred until its activation
 triggers and prerequisites are met
-([`expansion-priorities.md`](expansion-priorities.md), "Deferred:
-Federated execution"). This ADR supplies the contract to evaluate when those
+([expansion priorities](feature-boundaries.md#expansion-priorities)). This design supplies the contract to evaluate when those
 triggers fire.
 
 Core decisions:
@@ -130,13 +128,13 @@ Core decisions:
 | Network posture | `deploy/k8s/networkpolicy.yaml` denies ingress in the `sandman` namespace and allows only TCP 80 to the hook, and explicitly does not cover `hostNetwork: true` privileged worker pods. Worker 9595 is protected only by an init-container nftables rule or host firewall; 4242 is peer-CIDR restricted by host rule ([`../deploy/k8s/README.md`](../../deploy/k8s/README.md), [`../deploy/ops/README.md`](../../deploy/ops/README.md)). |
 | Persistence, backup, retention | Every top-level state root must be declared in `internal/stateinventory`; backups are single-installation and exclude secrets; restore is manual; retention/GC and reset are registry-driven ([`state-ownership.md`](../operations/state-ownership.md), [`backup.md`](../operations/backup.md), [`storage-retention.md`](../operations/storage-retention.md)). |
 | Correctness boundaries | Locks are in-process daemon locks, not cross-daemon or cross-repo; there is no cross-daemon coordination or cross-repo/cross-daemon atomicity ([`correctness-invariants.md`](correctness-invariants.md)). The event bus explicitly excludes cross-daemon federation/ordering ([`ADR 0012`](../adr/0012-event-bus.md)); broker adapters are not a distributed broker. |
-| Reference workload and evidence | The document-intelligence reference uses CPU/GPU/serve placement labels on one control plane and leaves missing GPU workers queued/unplaced rather than falling back; it excludes multi-tenant authz and cross-daemon coordination ([`reference-document-intelligence.md`](../guides/reference-document-intelligence.md) sections 5 and 11). Qualification evidence is single-host/loopback/multi-process and stub-cluster; worker fleet is L4, auth is L3 with no independent adversarial audit, L6 is unearned, and the live `worker-1` node remains deferred ([`qualification-evidence.md`](../contributing/qualification-evidence.md), [`qualification-matrix.md`](../contributing/qualification-matrix.md), [archived scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md)). Transfer evidence is bounded smoke/fault/scaled; 100 GiB object, 1M-file, and 50 GiB/8 GiB runs are unrun ([`benchmarks.md`](../contributing/benchmarks.md), [`streaming-transfer.md`](../contributing/streaming-transfer.md), [`ADR 0014`](../adr/0014-transfer-and-locality-decision.md)). |
+| Reference workload and evidence | The document-intelligence reference uses CPU/GPU/serve placement labels on one control plane and leaves missing GPU workers queued/unplaced rather than falling back; it excludes multi-tenant authz and cross-daemon coordination ([`reference-document-intelligence.md`](../guides/reference-document-intelligence.md) sections 5 and 11). Qualification evidence is single-host/loopback/multi-process and stub-cluster; worker fleet is L4, auth is L3 with no independent adversarial audit, L6 is unearned, and the live `worker-1` node remains deferred ([`qualification-evidence.md`](../contributing/qualification-evidence.md), [`qualification-matrix.md`](../contributing/qualification-matrix.md)). Transfer evidence is bounded smoke/fault/scaled; 100 GiB object, 1M-file, and 50 GiB/8 GiB runs are unrun ([`benchmarks.md`](../contributing/benchmarks.md), [`streaming-transfer.md`](../contributing/streaming-transfer.md), [`ADR 0014`](../adr/0014-transfer-and-locality-decision.md)). |
 
 ### What is missing for federation
 
 - No cross-installation or cross-daemon authority, identity, scheduling,
   lease, or failure contract ([`correctness-invariants.md`](correctness-invariants.md),
-  [`expansion-priorities.md`](expansion-priorities.md)).
+  [expansion priorities](feature-boundaries.md#expansion-priorities)).
 - No per-worker or per-installation identity: the worker token is one shared
   fleet bearer secret, worker `/exec` has no per-caller authorization, and
   there is no TLS ([`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md),
@@ -151,11 +149,10 @@ Core decisions:
   [`federated-execution-prototype.md`](federated-execution-prototype.md)).
 - No multi-installation quota accounting, backup, event delivery, or
   promotion ([`quotas.md`](../operations/quotas.md), [`backup.md`](../operations/backup.md),
-  [`ADR 0012`](../adr/0012-event-bus.md), [`expansion-priorities.md`](expansion-priorities.md)).
+  [`ADR 0012`](../adr/0012-event-bus.md), [expansion priorities](feature-boundaries.md#expansion-priorities)).
 - No multi-host/live-cluster qualification or independent security audit
   ([`qualification-evidence.md`](../contributing/qualification-evidence.md),
-  [`qualification-matrix.md`](../contributing/qualification-matrix.md),
-  [archived scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md)).
+  [qualification matrix](../contributing/qualification-matrix.md)).
 
 ### Assumptions (design-time, not facts)
 
@@ -786,8 +783,7 @@ Design rules for federation:
   authorization.
 - Transforms remain untrusted code. A provider cannot prevent a transform
   from attempting side effects available in its container; the existing
-  external-write sandboxing deferral still applies
-  ([archived scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md)). Federation policy
+  external-write sandboxing deferral still applies. Federation
   must account for provider egress and host exposure rather than claiming
   isolation the platform does not provide.
 - mDNS discovery is link-local and not a federation identity or admission
@@ -929,8 +925,7 @@ state-ownership, qualification registry/matrix, and operator runbooks. Current
 evidence does not meet these gates: worker fleet is L4, auth is L3, L6 is
 unearned, and the live-cluster/second-host runs remain unrun
 ([`qualification-evidence.md`](../contributing/qualification-evidence.md),
-[`qualification-matrix.md`](../contributing/qualification-matrix.md),
-[archived scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md)).
+[qualification matrix](../contributing/qualification-matrix.md)).
 
 ## 9. Explicit non-goals
 
@@ -938,7 +933,7 @@ unearned, and the live-cluster/second-host runs remain unrun
   authority, promotion (same-repository CAS), workspaces, backup, and event
   bus remain single-control-plane contracts ([`ADR 0012`](../adr/0012-event-bus.md),
   [`ADR 0013`](../adr/0013-workspace-environments.md),
-  [`expansion-priorities.md`](expansion-priorities.md)).
+  [expansion priorities](feature-boundaries.md#expansion-priorities)).
 - **No shared distributed object storage or worker-to-worker transfer.**
   These remain gated by ADR 0014 ([`ADR 0014`](../adr/0014-transfer-and-locality-decision.md)).
 - **No cross-daemon scheduling authority, co-scheduling, or shared job
@@ -997,7 +992,7 @@ unearned, and the live-cluster/second-host runs remain unrun
 
 Primary grounding for this record:
 
-- Expansion ranking and deferral: [`expansion-priorities.md`](expansion-priorities.md)
+- Expansion ranking and deferral: [expansion priorities](feature-boundaries.md#expansion-priorities)
   (deferred federated execution; identity/RBAC prerequisite; shared storage
   and replication deferrals; qualification limits).
 - Design contracts: [`ADR 0013`](../adr/0013-workspace-environments.md),
@@ -1008,8 +1003,6 @@ Primary grounding for this record:
   [`ADR 0012`](../adr/0012-event-bus.md) (non-goals).
 - Consistency and operations verification boundaries: [`deep-check.md`](../operations/deep-check.md),
   [`ADR 0007`](../adr/0007-deep-consistency-check.md),
-  [archived scope and deferrals record](../audits/archive/fourth/scope-and-deferrals.md) (deferrals, qualification
-  limits), [archived verification record](../audits/archive/fourth/verification-evidence.md),
   [`correctness-invariants.md`](correctness-invariants.md).
 - Scheduling, placement, drain, GPU: [`ADR 0006`](../adr/0006-worker-placement-scoring.md),
   [`worker-placement.md`](../operations/worker-placement.md), [`worker-draining.md`](../operations/worker-draining.md),
@@ -1111,5 +1104,5 @@ Primary grounding for this record:
   state-ownership inventory, migrations, compatibility matrix, qualification
   evidence, and operator runbooks together, and must first satisfy the
   activation triggers and prerequisites in
-  [`expansion-priorities.md`](expansion-priorities.md) and
+  [expansion priorities](feature-boundaries.md#expansion-priorities) and
   [`security/sandman-threat-model.md`](../concepts/sandman-threat-model.md).

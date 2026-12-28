@@ -8,9 +8,7 @@ provenance, raw JSONL artifacts, and per-scenario caveats are consolidated in
 optimization measurements) and [`benchmark-history.md`](benchmark-history.md)
 (release-over-release history tooling and checked-in entries). Real
 daemon/CLI/operator qualification evidence is in
-[`qualification-evidence.md`](qualification-evidence.md); detailed temporary
-investigation notes are preserved in the frozen
-[engineering archive](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
+[`qualification-evidence.md`](qualification-evidence.md).
 
 Dated reference measurements kept below for scenario context use the same
 sanitized provenance convention: record dates, commits, toolchain, OS/arch,
@@ -32,7 +30,6 @@ qualification" below).
 | --- | --- | --- |
 | Reproducible methodology | this document, `scripts/benchmarks.sh`, `scripts/benchmark-history.sh`, `scripts/benchmark-budgets/` | Workloads, env knobs, commands, scenario/invariant matrices, structured JSONL schema, deterministic budgets, capture/evaluation process, and hardware-profile examples. |
 | Sanitized release evidence | [`benchmark-baselines.md`](benchmark-baselines.md), `testdata/benchmarks/`, [`benchmark-history.md`](benchmark-history.md), `testdata/benchmarks/history/`, [`qualification-evidence.md`](qualification-evidence.md), `testdata/qualification/` | Dated versions/commits, hardware/OS/toolchain profiles, commands, raw artifacts/checksums, results, and limitations. |
-| Temporary investigation notes | [`docs/audits/archive/benchmarks/`](../audits/archive/benchmarks/) | Frozen optimization-pass findings, change narratives, tradeoffs, and follow-up notes that are not current methodology or budget rules. |
 
 ## Quick start
 
@@ -1653,12 +1650,3 @@ Caveats and limits:
 - **Baseline variance.** One-shot wall-clock and RSS values vary with host
   load, page cache state, and filesystem; thresholds should be reviewed on the
   release runner rather than copied from this single sample.
-
-## Optimization investigation archive
-
-The detailed temporary investigation notes for the 2026-12-17 index/scan pass
-and the 2026-12-18 storage/CAS/transfer pass are preserved in the frozen
-engineering archive at
-[`optimization-investigations-2026-12-18.md`](../audits/archive/benchmarks/optimization-investigations-2026-12-18.md).
-Their sanitized before/after measurement tables and provenance caveats remain
-in [`benchmark-baselines.md`](benchmark-baselines.md).

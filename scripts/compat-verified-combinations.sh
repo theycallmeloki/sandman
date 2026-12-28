@@ -47,12 +47,9 @@ CASE_GROUPS = (
     "previous-state-backup-current-daemon",
     "current-state-backup-previous-binary",
 )
-# Isolated historical version-1 reader table: deterministic mapping from the
-# retired tracker-bead case field to the behavior caseGroup. Only read-only
-# validation of historical version-1 result documents uses it; current
-# scenario declarations pass `caseGroup` directly with no tracker lookup, and
-# version-2 documents emit `caseGroup` only and reject any `bead` field.
-CASE_GROUP_BY_BEAD = {
+# Only the read-only v1 validator maps legacy case identifiers to caseGroup.
+LEGACY_CASE_FIELD = "bead"
+CASE_GROUP_BY_LEGACY_ID = {
     "sandman-xix": "previous-cli-current-daemon",
     "sandman-ajr": "current-cli-previous-daemon",
     "sandman-4nk": "previous-worker-current-daemon",
@@ -226,25 +223,24 @@ def expected_pair(scenario, window):
 def normalize_case_group(case, version=None):
     """Return (caseGroup, errors) for one result case.
 
-    Schema version 2 requires caseGroup and rejects any historical bead field.
-    Historical version 1 documents remain readable through the deterministic
-    bead -> caseGroup mapping (bead-only or caseGroup plus a consistent bead).
+    Version 2 requires caseGroup. Version 1 also accepts a known legacy
+    identifier, which must agree with caseGroup if both are present.
     """
     errors = []
     group = case.get("caseGroup")
-    has_bead = "bead" in case
-    bead = case.get("bead")
+    has_legacy_id = LEGACY_CASE_FIELD in case
+    legacy_id = case.get(LEGACY_CASE_FIELD)
     mapped = None
     if version == 2:
-        if has_bead:
+        if has_legacy_id:
             errors.append(
-                f"case {case.get('id')!r} carries historical bead {bead!r}, which schema version 2 removes"
+                f"case {case.get('id')!r} carries legacy case identifier {legacy_id!r}, which schema version 2 removes"
             )
-    elif bead is not None:
-        if not isinstance(bead, str) or bead not in CASE_GROUP_BY_BEAD:
-            errors.append(f"case {case.get('id')!r} has unknown historical bead {bead!r}")
+    elif legacy_id is not None:
+        if not isinstance(legacy_id, str) or legacy_id not in CASE_GROUP_BY_LEGACY_ID:
+            errors.append(f"case {case.get('id')!r} has unknown legacy case identifier {legacy_id!r}")
         else:
-            mapped = CASE_GROUP_BY_BEAD[bead]
+            mapped = CASE_GROUP_BY_LEGACY_ID[legacy_id]
     if group is not None:
         if not isinstance(group, str) or group not in CASE_GROUPS:
             errors.append(
@@ -252,12 +248,12 @@ def normalize_case_group(case, version=None):
             )
         elif mapped is not None and group != mapped:
             errors.append(
-                f"case {case.get('id')!r} caseGroup {group!r} does not match historical bead {bead!r} ({mapped!r})"
+                f"case {case.get('id')!r} caseGroup {group!r} does not match legacy case identifier {legacy_id!r} ({mapped!r})"
             )
     elif version == 2:
         errors.append(f"case {case.get('id')!r} is missing caseGroup (required by schema version 2)")
     elif mapped is None:
-        errors.append(f"case {case.get('id')!r} is missing caseGroup and has no readable historical bead")
+        errors.append(f"case {case.get('id')!r} is missing caseGroup and has no readable legacy case identifier")
     return group if group is not None else mapped, errors
 
 
