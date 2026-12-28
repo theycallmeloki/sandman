@@ -153,7 +153,9 @@ async function runSmoke(opts) {
     chrome.stderr.setEncoding("utf8");
     chrome.stderr.on("data", (d) => (chromeLog = tail(chromeLog + d, 8000)));
     await waitForSpawn(chrome, Math.min(opts.timeoutMs, 5000), "Chrome/Chromium");
-    cdp = new CDP(chrome, Math.min(opts.timeoutMs, 15000));
+    // Use the full smoke budget for DevTools commands: cold Chrome start on a
+    // loaded CI runner can exceed a short per-command timeout.
+    cdp = new CDP(chrome, opts.timeoutMs);
 
     const browserVersion = await cdp.send("Browser.getVersion");
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
@@ -438,7 +440,11 @@ async function runSmoke(opts) {
     if (opts.keep) {
       console.error(`browser-smoke: kept temp directory ${tempRoot}`);
     } else {
-      rmSync(tempRoot, { recursive: true, force: true });
+      try {
+        rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch (err) {
+        console.error(`browser-smoke: cleanup warning: ${err.message}`);
+      }
     }
   }
 }
