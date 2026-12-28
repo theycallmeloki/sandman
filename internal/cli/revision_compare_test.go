@@ -581,7 +581,7 @@ func TestRevisionCompareCLIJSONAndHumanParity(t *testing.T) {
 	}
 
 	// A bare destination branch is resolved in the head repository.
-	out, errOut, err = runJSONContractCommand(t, newRevisionCompareCmd(), "data@v1", "data@staging", "--destination", "prod", "--json")
+	_, errOut, err = runJSONContractCommand(t, newRevisionCompareCmd(), "data@v1", "data@staging", "--destination", "prod", "--json")
 	if err != nil || errOut != "" {
 		t.Fatalf("compare bare destination: %v stderr=%s", err, errOut)
 	}

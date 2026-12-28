@@ -1461,7 +1461,7 @@ func ParseContractRef(ref string) (name string, version int, hash string, err er
 
 func isLowerHex(s string) bool {
 	for _, r := range s {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return false
 		}
 	}

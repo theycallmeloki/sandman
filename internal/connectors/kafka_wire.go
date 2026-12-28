@@ -387,7 +387,6 @@ func putBytes(b *bytes.Buffer, p []byte) {
 	putInt32(b, int32(len(p)))
 	b.Write(p)
 }
-func putNullableBytes(b *bytes.Buffer, p []byte) { putBytes(b, p) }
 
 type kafkaReader struct {
 	data []byte

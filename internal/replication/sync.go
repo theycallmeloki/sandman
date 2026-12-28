@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1121,15 +1120,6 @@ func (s *Service) tombstoneTargetsRefLocked(origin, repo, ref string) (bool, err
 	return false, nil
 }
 
-func containsString(in []string, want string) bool {
-	for _, v := range in {
-		if v == want {
-			return true
-		}
-	}
-	return false
-}
-
 func isDescendant(records map[string]*client.ReplicationCommitRecord, head, ancestor string) bool {
 	if head == "" || ancestor == "" {
 		return false
@@ -1545,10 +1535,4 @@ func (s *Service) Reconcile() error {
 		}
 	}
 	return firstErr
-}
-
-func listStringFilesSorted(dir string) []string {
-	ids, _ := listJSONFiles(dir)
-	sort.Strings(ids)
-	return ids
 }

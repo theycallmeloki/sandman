@@ -294,11 +294,10 @@ func TestClaimSelfHashDetectsClaimDocumentEdit(t *testing.T) {
 }
 
 func TestEvaluateClaimRequirementMaxAgeDays(t *testing.T) {
-	dir := newClaimPack(t)
 	files := validPackFiles()
 	files["terms.json"] = `{"terms":[{"id":"coverage","name":"Coverage"}]}`
 	files["requirements.json"] = `{"requirements":[{"id":"quality.grade","appliesTo":"dataset","kind":"claim","predicate":"quality.grade","minGrade":"observed","maxAgeDays":30,"weight":1,"settle":{"action":"refresh the quality assessment"}}]}`
-	dir = writePackDir(t, files)
+	dir := writePackDir(t, files)
 	writeTestFile(t, dir, "observations/quality.json", qualityObservation)
 	writeClaimFile(t, dir, "quality.json", packClaim(t, dir))
 	p := mustLoad(t, dir)

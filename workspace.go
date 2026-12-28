@@ -264,17 +264,6 @@ func ownershipSet(own *client.WorkspaceOwnership, kind, name string, owner clien
 	}
 }
 
-func ownershipDelete(own *client.WorkspaceOwnership, kind, name string) {
-	switch kind {
-	case ownershipKindRepo:
-		delete(own.Repos, name)
-	case ownershipKindPipeline:
-		delete(own.Pipelines, name)
-	case ownershipKindDeployment:
-		delete(own.Deployments, name)
-	}
-}
-
 func ownershipRemoveWorkspace(own *client.WorkspaceOwnership, workspaceName string) {
 	for name, owner := range own.Repos {
 		if owner.Workspace == workspaceName {
@@ -1088,26 +1077,4 @@ func (d *daemon) getWorkspaceResourceOwner(kind, name string) (client.WorkspaceO
 		Owner:         owner,
 		Implicit:      implicit,
 	}, nil
-}
-
-// listWorkspaceRecordsForConsistency returns the persisted definitions for
-// consistency/doctor surfaces.
-func (d *daemon) listWorkspaceRecordsForConsistency() ([]workspace.Record, error) {
-	if d.state == "" {
-		return nil, nil
-	}
-	st, err := loadWorkspaceState(d.workspaceStoreDir())
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(st.records))
-	for name := range st.records {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	out := make([]workspace.Record, 0, len(names))
-	for _, name := range names {
-		out = append(out, st.records[name])
-	}
-	return out, nil
 }

@@ -739,7 +739,7 @@ func TestKafkaContractOffsetModesRebalanceAndCheckpointRecovery(t *testing.T) {
 			kafkaRecord(0, 1, `{"n":1}`),
 			kafkaRecord(0, 2, `{"n":2}`),
 		)
-		var fail bool = true
+		fail := true
 		fake.setFetchHook(func(call int, req KafkaFetchRequest) (KafkaFetchResult, error) {
 			if call >= 2 && fail {
 				return KafkaFetchResult{}, &KafkaError{Code: "source_unreachable", Message: "broker down", Retryable: true}

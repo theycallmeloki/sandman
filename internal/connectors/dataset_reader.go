@@ -299,7 +299,7 @@ func StreamDatasetFile(ctx context.Context, path string, opts DatasetStreamOptio
 	if err != nil {
 		return DatasetStreamStats{}, err
 	}
-	defer r.close()
+	defer func() { _ = r.close() }()
 	schema, err := DatasetSchemaFromArrow(r.schema)
 	if err != nil {
 		return DatasetStreamStats{}, datasetAdapterError("source_inconsistent", fmt.Sprintf("invalid dataset schema in %q: %v", path, err), false)

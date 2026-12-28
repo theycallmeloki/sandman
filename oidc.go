@@ -314,12 +314,18 @@ func decodeJWK(raw map[string]any) (string, crypto.PublicKey, bool) {
 		if !ok {
 			return "", nil, false
 		}
-		x := new(big.Int).SetBytes(xb)
-		y := new(big.Int).SetBytes(yb)
-		if !elliptic.P256().IsOnCurve(x, y) {
+		if len(xb) != 32 || len(yb) != 32 {
 			return "", nil, false
 		}
-		return kid, &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}, true
+		uncompressed := make([]byte, 65)
+		uncompressed[0] = 4
+		copy(uncompressed[1:33], xb)
+		copy(uncompressed[33:65], yb)
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressed)
+		if err != nil {
+			return "", nil, false
+		}
+		return kid, pub, true
 	}
 	return "", nil, false
 }
@@ -818,7 +824,7 @@ func (d *daemon) verifyOIDCIDToken(prov *providerRecord, rawToken string, tx *oi
 	if sub == "" || len(sub) > maxClaimValueLen {
 		return nil, &oidcAuthError{reason: "id_token_invalid"}
 	}
-	audClaim, ok := claims["aud"]
+	audClaim := claims["aud"]
 	_, audOK, audValid := audienceContains(audClaim, prov.ClientID)
 	if !audValid || !audOK {
 		return nil, &oidcAuthError{reason: "id_token_invalid"}

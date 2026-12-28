@@ -617,18 +617,6 @@ func effectivePostgresPrimaryKeyNames(cfg PostgresConfig, schema PostgresSchema)
 	return names
 }
 
-func postgresRowsByteSize(schema PostgresSchema, rows [][]PostgresValue) (int64, error) {
-	var total int64
-	for _, row := range rows {
-		line, err := encodePostgresRow(schema, row)
-		if err != nil {
-			return 0, err
-		}
-		total += int64(len(line)) + 1
-	}
-	return total, nil
-}
-
 func postgresShardRowsCount(entries map[int]PostgresManifestShard) (int64, int64) {
 	var rows, bytesTotal int64
 	for _, e := range entries {

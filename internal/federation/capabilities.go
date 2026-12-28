@@ -273,12 +273,9 @@ func Negotiate(profile CapabilityProfile, req Requirement, resource ResourceRequ
 	}
 
 	profileCaps := normalizeCaps(profile.Capabilities)
-	known := make([]string, 0, len(profileCaps))
 	unknown := make([]string, 0)
 	for _, c := range profileCaps {
-		if knownCapability(c) {
-			known = append(known, c)
-		} else {
+		if !knownCapability(c) {
 			unknown = append(unknown, c)
 		}
 	}

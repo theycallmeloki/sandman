@@ -556,12 +556,8 @@ func ValidateManifestBasic(m client.ReplicationManifest, expectedRepo string) er
 		}
 	}
 	for _, e := range repo.Evidence {
-		kind, ok := normalizeEvidenceClass(e.Kind)
-		if !ok || !validSafeID(e.ID, 128) || !validAnchor(e.Digest) || e.Size < 0 {
+		if _, ok := normalizeEvidenceClass(e.Kind); !ok || !validSafeID(e.ID, 128) || !validAnchor(e.Digest) || e.Size < 0 {
 			return &Error{Code: CodeManifestInvalid, Message: "manifest evidence entry is invalid"}
-		}
-		if kind == "evaluation" || kind == "quality" {
-			// selected path stores these as opaque evidence when present
 		}
 	}
 	return nil

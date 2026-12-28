@@ -903,10 +903,6 @@ func TestHuggingFaceClientErrorClassificationRetriesAndRedirects(t *testing.T) {
 		if _, err := client.ResolveRevision(context.Background()); hfErrorCode(err) != "source_unreachable" || hfRetryable(err) {
 			t.Fatalf("metadata redirect err = %v", err)
 		}
-		if len(targetAuth) == 0 {
-			// target may not be hit at all for metadata redirect; reset hook to
-			// allow only resolve redirect.
-		}
 		fake.setHook(func(w http.ResponseWriter, r *http.Request, call int, req fakeHFRequest) bool {
 			if strings.Contains(req.Path, "/resolve/") {
 				w.Header().Set("Location", target.URL+"/blob")

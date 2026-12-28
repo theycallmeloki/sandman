@@ -42,6 +42,10 @@ func newPreflightDaemon(t *testing.T) *daemon {
 		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
+	// Let the spawned job goroutine finish its terminal save and event append
+	// before the temp dir is removed; waitTerminalJob observes the state file
+	// before saveJob finishes emitting the lifecycle event.
+	t.Cleanup(func() { waitTerminalDeliveries(t, d) })
 	return d
 }
 

@@ -56,7 +56,6 @@ func TestValidateAcceptsCompleteDefinitionAndCanonicalizesOrder(t *testing.T) {
 	}
 	hash := CanonicalHash(def)
 	reordered := validDefinition()
-	reordered.Environments["dev"] = reordered.Environments["dev"]
 	dev := reordered.Environments["dev"]
 	dev.Repos = []string{"extract", "raw-data"}
 	reordered.Environments["dev"] = dev

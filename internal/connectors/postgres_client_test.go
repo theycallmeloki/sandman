@@ -315,7 +315,7 @@ func TestPostgresConnectionAuthModesAndSessionSafety(t *testing.T) {
 			if err := client.Connect(context.Background()); err != nil {
 				t.Fatalf("Connect(%s): %v", mode, err)
 			}
-			defer client.Close()
+			defer func() { _ = client.Close() }()
 			res, err := client.Query(context.Background(), "SELECT id, updated_at, title, body FROM documents", nil, PostgresQueryOptions{})
 			if err != nil {
 				t.Fatalf("Query: %v", err)
@@ -555,7 +555,7 @@ func TestPostgresTLSModes(t *testing.T) {
 		if err := client.Connect(context.Background()); err != nil {
 			t.Fatalf("Connect verify-full: %v", err)
 		}
-		defer client.Close()
+		defer func() { _ = client.Close() }()
 		if _, err := client.IntrospectSchema(context.Background(), cfg.Extraction.Query); err != nil {
 			t.Fatalf("IntrospectSchema: %v", err)
 		}
@@ -713,7 +713,7 @@ func TestPostgresCredentialsViaSecretReferencesAndRedaction(t *testing.T) {
 	if err := client.Connect(context.Background()); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	_, err := client.Query(context.Background(), "SELECT id, updated_at, title, body FROM documents", nil, PostgresQueryOptions{})
 	if err == nil || pgTestErrorCode(err) != "source_inconsistent" {
 		t.Fatalf("Query error = %v", err)
@@ -791,7 +791,7 @@ func TestPostgresQuerySchemaAndTypedValues(t *testing.T) {
 	if err := client.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	query := "SELECT id, updated_at, title, active, score, payload, ratio, day FROM documents WHERE id > $1 AND title = $2"
 	schema, err := client.IntrospectSchema(context.Background(), query)
@@ -997,7 +997,7 @@ func TestPostgresFailureClassificationRecoveryAndRedaction(t *testing.T) {
 	if err := client.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	cases := []struct {
 		sqlstate  string

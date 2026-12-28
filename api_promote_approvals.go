@@ -1207,7 +1207,7 @@ func (d *daemon) approvalHealthForEnvironment(wsName, envName string, now time.T
 			continue
 		}
 		if rec.Workspace != wsName || rec.Environment != envName {
-			if !(rec.Workspace == "" && wsName == client.DefaultWorkspaceName && envName == client.DefaultEnvironmentName) {
+			if rec.Workspace != "" || wsName != client.DefaultWorkspaceName || envName != client.DefaultEnvironmentName {
 				continue
 			}
 		}

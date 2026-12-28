@@ -94,7 +94,7 @@ func normalizeDiskPressureConfig(cfg *client.DiskPressureConfig) error {
 	if cfg.ResumePercent < 0 || cfg.WarningPercent <= 0 || cfg.CriticalPercent <= 0 || cfg.CriticalPercent > 100 || cfg.WarningPercent > 100 {
 		return fmt.Errorf("percent thresholds must be within (0,100]")
 	}
-	if !(cfg.ResumePercent < cfg.WarningPercent && cfg.WarningPercent < cfg.CriticalPercent) {
+	if cfg.ResumePercent >= cfg.WarningPercent || cfg.WarningPercent >= cfg.CriticalPercent {
 		return fmt.Errorf("thresholds must satisfy resumePercent < warningPercent < criticalPercent")
 	}
 	switch cfg.ReclaimMode {

@@ -816,14 +816,6 @@ func (d *daemon) newBackfillUnknownDisposition(repo string, cm *store.CommitRec,
 	return &rec, nil
 }
 
-func dispositionRecordOptString(s string) *string {
-	if s == "" {
-		return nil
-	}
-	cp := s
-	return &cp
-}
-
 func dispositionRecordCopyString(p *string) *string {
 	if p == nil {
 		return nil
@@ -863,9 +855,6 @@ func (d *daemon) buildBackfillDispositionFromAssessment(repo string, cm *store.C
 	}
 	if qualityRec.ReportHash == nil {
 		qualityRec.ReportHash = dispositionRecordCopyString(a.Evidence.Digests.QualityReport)
-	}
-	if qualityRec.ProtectedMirrorAvailable && qualityRec.ReportHash != nil {
-		// mirror hash equals report hash when verified at assessment time
 	}
 
 	lifecycle := disposition.LifecycleUnknown

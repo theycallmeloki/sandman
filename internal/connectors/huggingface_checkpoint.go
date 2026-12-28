@@ -292,32 +292,32 @@ func (m HuggingFaceManifest) Digest() (string, []byte, error) {
 // against the current source configuration.
 func (m HuggingFaceManifest) Validate(cfg HuggingFaceConfig) error {
 	if m.SchemaVersion > HuggingFaceManifestSchemaVersion {
-		return fmt.Errorf("Hugging Face manifest schema version %d is newer than supported %d", m.SchemaVersion, HuggingFaceManifestSchemaVersion)
+		return fmt.Errorf("hugging face manifest schema version %d is newer than supported %d", m.SchemaVersion, HuggingFaceManifestSchemaVersion)
 	}
 	if m.SchemaVersion != HuggingFaceManifestSchemaVersion {
 		return fmt.Errorf("unsupported Hugging Face manifest schema version %d", m.SchemaVersion)
 	}
 	if m.Provider != huggingFaceProviderName {
-		return fmt.Errorf("Hugging Face manifest provider %q does not match huggingface", m.Provider)
+		return fmt.Errorf("hugging face manifest provider %q does not match huggingface", m.Provider)
 	}
 	if m.RepoType != cfg.RepoType || m.RepoID != cfg.RepoID {
-		return fmt.Errorf("Hugging Face manifest repository identity does not match the current connector source")
+		return fmt.Errorf("hugging face manifest repository identity does not match the current connector source")
 	}
 	rev := cfg.Revision
 	if rev == "" {
 		rev = "main"
 	}
 	if m.RequestedRevision != rev {
-		return fmt.Errorf("Hugging Face manifest requested revision does not match the current connector source.revision")
+		return fmt.Errorf("hugging face manifest requested revision does not match the current connector source.revision")
 	}
 	if m.Prefix != cfg.Prefix {
-		return fmt.Errorf("Hugging Face manifest prefix does not match the current connector source.prefix")
+		return fmt.Errorf("hugging face manifest prefix does not match the current connector source.prefix")
 	}
 	if !isHuggingFaceCommitSHA(m.ResolvedRevision) {
-		return fmt.Errorf("Hugging Face manifest resolved revision is missing or invalid")
+		return fmt.Errorf("hugging face manifest resolved revision is missing or invalid")
 	}
 	if m.TotalBytes < 0 {
-		return fmt.Errorf("Hugging Face manifest total bytes must be non-negative")
+		return fmt.Errorf("hugging face manifest total bytes must be non-negative")
 	}
 	seenPath := map[string]bool{}
 	seenRepoPath := map[string]bool{}
@@ -325,43 +325,43 @@ func (m HuggingFaceManifest) Validate(cfg HuggingFaceConfig) error {
 	prev := ""
 	for _, it := range m.Items {
 		if err := validateSafeRelativeFile(it.Path); err != nil {
-			return fmt.Errorf("Hugging Face manifest contains unsafe path: %v", err)
+			return fmt.Errorf("hugging face manifest contains unsafe path: %v", err)
 		}
 		if err := validateSafeRelativeFile(it.RepoPath); err != nil {
-			return fmt.Errorf("Hugging Face manifest contains unsafe repository path: %v", err)
+			return fmt.Errorf("hugging face manifest contains unsafe repository path: %v", err)
 		}
 		if cfg.Prefix != "" {
 			if !strings.HasPrefix(it.RepoPath, cfg.Prefix+"/") || it.Path != strings.TrimPrefix(it.RepoPath, cfg.Prefix+"/") {
-				return fmt.Errorf("Hugging Face manifest item %q is outside source.prefix", it.RepoPath)
+				return fmt.Errorf("hugging face manifest item %q is outside source.prefix", it.RepoPath)
 			}
 		} else if it.Path != it.RepoPath {
-			return fmt.Errorf("Hugging Face manifest item %q path does not match repository path", it.Path)
+			return fmt.Errorf("hugging face manifest item %q path does not match repository path", it.Path)
 		}
 		if prev != "" && it.Path < prev {
-			return fmt.Errorf("Hugging Face manifest items are not sorted by path")
+			return fmt.Errorf("hugging face manifest items are not sorted by path")
 		}
 		prev = it.Path
 		if seenPath[it.Path] || seenRepoPath[it.RepoPath] {
-			return fmt.Errorf("Hugging Face manifest contains duplicate item %q", it.Path)
+			return fmt.Errorf("hugging face manifest contains duplicate item %q", it.Path)
 		}
 		seenPath[it.Path] = true
 		seenRepoPath[it.RepoPath] = true
 		if it.Size < 0 {
-			return fmt.Errorf("Hugging Face manifest item %q has a negative size", it.Path)
+			return fmt.Errorf("hugging face manifest item %q has a negative size", it.Path)
 		}
 		if !isSHA256Hex(it.SHA256) {
-			return fmt.Errorf("Hugging Face manifest item %q is missing a valid content digest", it.Path)
+			return fmt.Errorf("hugging face manifest item %q is missing a valid content digest", it.Path)
 		}
 		if it.LFSSHA256 != "" && !isSHA256Hex(it.LFSSHA256) {
-			return fmt.Errorf("Hugging Face manifest item %q has an invalid LFS digest", it.Path)
+			return fmt.Errorf("hugging face manifest item %q has an invalid LFS digest", it.Path)
 		}
 		if len(it.OID) > 128 || strings.ContainsAny(it.OID, "\r\n\x00") {
-			return fmt.Errorf("Hugging Face manifest item %q has an invalid object id", it.Path)
+			return fmt.Errorf("hugging face manifest item %q has an invalid object id", it.Path)
 		}
 		total += it.Size
 	}
 	if total != m.TotalBytes {
-		return fmt.Errorf("Hugging Face manifest totalBytes %d does not match item bytes %d", m.TotalBytes, total)
+		return fmt.Errorf("hugging face manifest totalBytes %d does not match item bytes %d", m.TotalBytes, total)
 	}
 	return nil
 }

@@ -1193,6 +1193,26 @@ func writeContextPackFixture(t *testing.T) string {
 		sum := sha256.Sum256(body)
 		return hex.EncodeToString(sum[:])
 	}
+	// sealClaim computes the claim's selfHash from its content so the fixture
+	// exercises current claims rather than tripping the missing-selfHash load
+	// error.
+	sealClaim := func(raw string) []byte {
+		t.Helper()
+		var c contextpack.Claim
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			t.Fatalf("decode fixture claim: %v", err)
+		}
+		h, err := contextpack.ClaimSelfHash(c)
+		if err != nil {
+			t.Fatalf("hash fixture claim: %v", err)
+		}
+		c.SelfHash = h
+		body, err := json.MarshalIndent(c, "", "  ")
+		if err != nil {
+			t.Fatalf("encode fixture claim: %v", err)
+		}
+		return body
+	}
 
 	packHash := write("pack.json", []byte(`{
   "schemaVersion": "context/v1",
@@ -1269,7 +1289,7 @@ func writeContextPackFixture(t *testing.T) string {
 	obsBody := []byte(`{"quality": {"grade": 0.82}}`)
 	obsHash := write("observations/quality.json", obsBody)
 
-	write("claims/quality.json", []byte(fmt.Sprintf(`{
+	write("claims/quality.json", sealClaim(fmt.Sprintf(`{
   "id": "quality.grade",
   "subject": "demo",
   "predicate": "quality.grade",
@@ -1295,7 +1315,7 @@ func writeContextPackFixture(t *testing.T) string {
   }
 }`, obsHash, packHash, termsHash, reqHash)))
 
-	write("claims/quality.source.json", []byte(fmt.Sprintf(`{
+	write("claims/quality.source.json", sealClaim(fmt.Sprintf(`{
   "id": "quality.source",
   "subject": "demo",
   "predicate": "quality.source",

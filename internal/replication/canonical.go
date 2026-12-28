@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"strings"
 )
 
@@ -124,19 +123,12 @@ func validAnchor(s string) bool {
 	return validSHA256(s[len("sha256:"):])
 }
 
-func anchorHex(s string) string {
-	if strings.HasPrefix(s, "sha256:") {
-		return s[len("sha256:"):]
-	}
-	return s
-}
-
 func validSHA256(s string) bool {
 	if len(s) != 64 {
 		return false
 	}
 	for _, r := range s {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return false
 		}
 	}
@@ -148,21 +140,11 @@ func validCommitID(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return false
 		}
 	}
 	return true
-}
-
-func canonicalBytesOf(v any) ([]byte, error) { return CanonicalJSON(v) }
-
-func mustCanonical(v any) []byte {
-	b, err := CanonicalJSON(v)
-	if err != nil {
-		panic(fmt.Sprintf("replication: canonical json: %v", err))
-	}
-	return b
 }
 
 func jsonDecoder(raw []byte) *json.Decoder {

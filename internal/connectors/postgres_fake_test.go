@@ -859,12 +859,6 @@ func (c *fakePGConn) handleBind(payload []byte) error {
 		params = append(params, fakePGParam{Data: append([]byte(nil), rest[:n]...)})
 		rest = rest[int(n):]
 	}
-	if len(rest) >= 2 {
-		resultFmtCount := int(binary.BigEndian.Uint16(rest[0:2]))
-		if len(rest) >= 2+2*resultFmtCount {
-			rest = rest[2+2*resultFmtCount:]
-		}
-	}
 	c.params = params
 	c.paramCount = paramCount
 	ev := fakePGEvent{Kind: "bind", Query: c.parsedSQL, Statement: stmt, Params: params, ParamCount: paramCount, MessageTyp: 'B'}

@@ -6,12 +6,6 @@ import (
 	"time"
 )
 
-func managedJob(now time.Time) JobRequirement {
-	job := baseJob(now)
-	job.Requirement.SecretsRequired = false
-	return job
-}
-
 func untrustedJob(now time.Time) JobRequirement {
 	job := baseJob(now)
 	job.AllowedTrustTiers = []string{TrustTierUntrusted}

@@ -280,7 +280,7 @@ func (d *daemon) assignDeploymentOwnership(out *client.DeploymentOutcome) error 
 	addRepos = append(addRepos, out.CreatedRepos...)
 	for _, repo := range addRepos {
 		if _, ok := ownershipLookup(st.ownership, ownershipKindRepo, repo); ok {
-			if current := st.ownership.Repos[repo]; current != target && !(current.Workspace == client.DefaultWorkspaceName && current.Environment == client.DefaultEnvironmentName) {
+			if current := st.ownership.Repos[repo]; current != target && (current.Workspace != client.DefaultWorkspaceName || current.Environment != client.DefaultEnvironmentName) {
 				return workspaceStatusErr(409, "resource_owned_by_other_environment",
 					"repository %q is owned by workspace %q environment %q; ownership is exclusive",
 					repo, current.Workspace, current.Environment)

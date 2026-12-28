@@ -41,13 +41,6 @@ type Engine struct {
 	DeliveryPolicy func(rec publication.Record) Policy
 }
 
-func (e *Engine) policyForJob(job client.Job) Policy {
-	if e.JobPolicy != nil {
-		return e.JobPolicy(job)
-	}
-	return e.Policy
-}
-
 func (e *Engine) policyForDelivery(rec publication.Record) Policy {
 	if e.DeliveryPolicy != nil {
 		return e.DeliveryPolicy(rec)

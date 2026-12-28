@@ -591,11 +591,6 @@ func quotaDiagnosticsForLimits(scope, name string, limits client.QuotaLimits, us
 	return out
 }
 
-func (m *quotaManager) checkLocked(pipeline, project string, add quotaRequest) ([]client.QuotaDiagnostic, string) {
-	owner := defaultWorkspaceOwner()
-	return m.checkLockedFor(pipeline, project, add, owner, nil)
-}
-
 func (m *quotaManager) checkLockedFor(pipeline, project string, add quotaRequest, owner client.WorkspaceOwner, envScope *quotaEnvironmentScope) ([]client.QuotaDiagnostic, string) {
 	var diags []client.QuotaDiagnostic
 	fallback := m.cfg.DefaultAdmission

@@ -48,8 +48,8 @@ const (
 )
 
 var (
-	capacityErrNewerVersion  = errors.New("capacity state written by a newer sandman release")
-	capacityErrInvalidFilter = errors.New("invalid capacity history filter")
+	errCapacityNewerVersion  = errors.New("capacity state written by a newer sandman release")
+	errCapacityInvalidFilter = errors.New("invalid capacity history filter")
 )
 
 // capacityConfigParsed holds validated parsed values derived from config.
@@ -443,24 +443,6 @@ func capacityPercentBasisPoints(v float64) int64 {
 	return int64(math.Round(v * 100))
 }
 
-func capacityBasisPointsPercent(bp int64) float64 {
-	return float64(bp) / 100.0
-}
-
-// capacityConfigInterval returns the configured sample interval or the
-// default when config is unavailable.
-func capacityConfigInterval(m *capacityManager) time.Duration {
-	if m == nil {
-		return time.Minute
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.parsed.SampleInterval <= 0 {
-		return time.Minute
-	}
-	return m.parsed.SampleInterval
-}
-
 // buildCapacitySample captures one frozen bounded sample. It performs no
 // mutation of jobs, quotas, leases, drains, or placement.
 func (d *daemon) buildCapacitySample(now time.Time, cfg client.CapacityConfig) (client.CapacitySample, error) {
@@ -517,9 +499,7 @@ func (d *daemon) buildCapacitySample(now time.Time, cfg client.CapacityConfig) (
 	if hostsTruncated || scopesTruncated {
 		sample.Truncated = true
 	}
-	for _, code := range capacitySnapshotMissing(snap) {
-		sample.Missing = append(sample.Missing, code)
-	}
+	sample.Missing = append(sample.Missing, capacitySnapshotMissing(snap)...)
 	if sample.Truncated {
 		sample.Missing = append(sample.Missing, "capacity.history.truncated")
 	}
@@ -933,7 +913,7 @@ func pruneCapacitySegments(dir string, maxAge time.Duration, maxBytes int64, now
 	cutoff := now.Add(-maxAge)
 	for len(segs) > 1 {
 		oldest := segs[0]
-		if !(total > maxBytes || oldest.mod.Before(cutoff)) {
+		if total <= maxBytes && !oldest.mod.Before(cutoff) {
 			break
 		}
 		if err := os.Remove(oldest.path); err != nil && !os.IsNotExist(err) {
@@ -998,7 +978,7 @@ func loadCapacityHistory(dir string, interval time.Duration) (capacityHistoryLoa
 			}
 			if probe.SchemaVersion > client.CapacityHistorySchemaVersion {
 				return res, fmt.Errorf("%w: history record schemaVersion %d (supported %d)",
-					capacityErrNewerVersion, probe.SchemaVersion, client.CapacityHistorySchemaVersion)
+					errCapacityNewerVersion, probe.SchemaVersion, client.CapacityHistorySchemaVersion)
 			}
 			if probe.SchemaVersion != client.CapacityHistorySchemaVersion {
 				res.Corrupt++
@@ -1430,26 +1410,26 @@ func parseCapacityScopeFilter(raw string) (capacityScopeFilter, error) {
 	switch parts[0] {
 	case "fleet":
 		if len(parts) != 1 {
-			return capacityScopeFilter{}, fmt.Errorf("%w: fleet scope takes no name", capacityErrInvalidFilter)
+			return capacityScopeFilter{}, fmt.Errorf("%w: fleet scope takes no name", errCapacityInvalidFilter)
 		}
 		return capacityScopeFilter{raw: "fleet", scope: "fleet"}, nil
 	case "workspace", "project", "pipeline":
 		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
-			return capacityScopeFilter{}, fmt.Errorf("%w: scope %q requires one name", capacityErrInvalidFilter, parts[0])
+			return capacityScopeFilter{}, fmt.Errorf("%w: scope %q requires one name", errCapacityInvalidFilter, parts[0])
 		}
 		return capacityScopeFilter{raw: parts[0] + "/" + parts[1], scope: parts[0], name: parts[1]}, nil
 	case "environment":
 		if len(parts) != 3 || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
-			return capacityScopeFilter{}, fmt.Errorf("%w: environment scope requires workspace/environment", capacityErrInvalidFilter)
+			return capacityScopeFilter{}, fmt.Errorf("%w: environment scope requires workspace/environment", errCapacityInvalidFilter)
 		}
 		return capacityScopeFilter{raw: "environment/" + parts[1] + "/" + parts[2], scope: "environment", name: parts[1] + "/" + parts[2]}, nil
 	case "host":
 		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
-			return capacityScopeFilter{}, fmt.Errorf("%w: host scope requires one name", capacityErrInvalidFilter)
+			return capacityScopeFilter{}, fmt.Errorf("%w: host scope requires one name", errCapacityInvalidFilter)
 		}
 		return capacityScopeFilter{raw: "host/" + parts[1], scope: "host", host: parts[1]}, nil
 	default:
-		return capacityScopeFilter{}, fmt.Errorf("%w: scope must be fleet, workspace/<name>, environment/<ws>/<env>, project/<name>, pipeline/<name>, or host/<name>", capacityErrInvalidFilter)
+		return capacityScopeFilter{}, fmt.Errorf("%w: scope must be fleet, workspace/<name>, environment/<ws>/<env>, project/<name>, pipeline/<name>, or host/<name>", errCapacityInvalidFilter)
 	}
 }
 
@@ -1466,11 +1446,11 @@ func parseCapacityTimeFilter(raw string, now time.Time, label string) (time.Time
 	}
 	if d, err := time.ParseDuration(s); err == nil {
 		if d < 0 {
-			return time.Time{}, fmt.Errorf("%w: %s duration must be non-negative", capacityErrInvalidFilter, label)
+			return time.Time{}, fmt.Errorf("%w: %s duration must be non-negative", errCapacityInvalidFilter, label)
 		}
 		return now.Add(-d), nil
 	}
-	return time.Time{}, fmt.Errorf("%w: %s must be RFC3339 or a Go duration", capacityErrInvalidFilter, label)
+	return time.Time{}, fmt.Errorf("%w: %s must be RFC3339 or a Go duration", errCapacityInvalidFilter, label)
 }
 
 func filterCapacitySample(sample client.CapacitySample, f capacityScopeFilter) (client.CapacitySample, bool) {
@@ -1513,7 +1493,7 @@ func (d *daemon) queryCapacityHistory(q client.CapacityHistoryQuery, now time.Ti
 		return client.CapacityHistoryResponse{}, err
 	}
 	if !since.IsZero() && !until.IsZero() && until.Before(since) {
-		return client.CapacityHistoryResponse{}, fmt.Errorf("%w: until must not precede since", capacityErrInvalidFilter)
+		return client.CapacityHistoryResponse{}, fmt.Errorf("%w: until must not precede since", errCapacityInvalidFilter)
 	}
 	scopeFilter, err := parseCapacityScopeFilter(q.Scope)
 	if err != nil {
@@ -1521,7 +1501,7 @@ func (d *daemon) queryCapacityHistory(q client.CapacityHistoryQuery, now time.Ti
 	}
 	limit := q.Limit
 	if limit < 0 {
-		return client.CapacityHistoryResponse{}, fmt.Errorf("%w: limit must be positive", capacityErrInvalidFilter)
+		return client.CapacityHistoryResponse{}, fmt.Errorf("%w: limit must be positive", errCapacityInvalidFilter)
 	}
 	if limit == 0 {
 		limit = capacityHistoryPageDefault
@@ -1546,7 +1526,7 @@ func (d *daemon) queryCapacityHistory(q client.CapacityHistoryQuery, now time.Ti
 	}
 	loaded, lerr := loadCapacityHistory(dir, parsed.SampleInterval)
 	if lerr != nil {
-		if errors.Is(lerr, capacityErrNewerVersion) {
+		if errors.Is(lerr, errCapacityNewerVersion) {
 			return client.CapacityHistoryResponse{}, &apiStatusError{status: http.StatusInternalServerError, code: "capacity_history_incompatible", msg: lerr.Error()}
 		}
 		return client.CapacityHistoryResponse{}, &apiStatusError{status: http.StatusInternalServerError, code: "capacity_history_read_failed", msg: fmt.Sprintf("read capacity history: %v", lerr)}

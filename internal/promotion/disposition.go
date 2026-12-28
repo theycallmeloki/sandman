@@ -215,22 +215,23 @@ func EvaluateDispositionGate(in DispositionGateInput) DispositionGateResult {
 		add("producer_disposition_mismatch")
 		detail = joinNonEmptyText(detail, "; ", "producer disposition publication lifecycle does not match the managed output commit")
 	}
-	if rec.Publication.Outcome == disposition.PubPublished {
+	switch rec.Publication.Outcome {
+	case disposition.PubPublished:
 		if dispLifecycle != disposition.LifecycleFinished || actualLifecycle != disposition.LifecycleFinished {
 			add("producer_disposition_mismatch")
 			detail = joinNonEmptyText(detail, "; ", "producer disposition claims a published revision whose output commit is not finished")
 		}
-	} else if rec.Publication.Outcome == disposition.PubRetained {
+	case disposition.PubRetained:
 		if dispLifecycle != disposition.LifecycleRetained {
 			add("producer_disposition_mismatch")
 			detail = joinNonEmptyText(detail, "; ", "producer disposition retention does not match its lifecycle")
 		}
-	} else if rec.Publication.Outcome == disposition.PubSuppressed || rec.Publication.Outcome == disposition.PubQuarantined {
+	case disposition.PubSuppressed, disposition.PubQuarantined:
 		if dispLifecycle != disposition.LifecycleAbandoned {
 			add("producer_disposition_mismatch")
 			detail = joinNonEmptyText(detail, "; ", "producer disposition non-publication does not match its lifecycle")
 		}
-	} else {
+	default:
 		add("producer_disposition_mismatch")
 		detail = joinNonEmptyText(detail, "; ", "producer disposition publication outcome is unknown")
 	}

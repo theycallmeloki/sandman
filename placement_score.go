@@ -573,18 +573,6 @@ func (r *hostRegistry) placementHostsLocked() []PlacementHost {
 	return out
 }
 
-// placementLocalDecision records the local_default decision for an
-// unconstrained job without snapshotting the fleet (the request never
-// reaches host scoring).
-func (r *hostRegistry) placementLocalDecision(req PlacementRequest) PlacementDecision {
-	if r == nil {
-		return EvaluatePlacement(nil, req, time.Now(), PlacementPolicyForTTL(placementDefaultHeartbeatTTL))
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return EvaluatePlacement(nil, req, r.clock(), PlacementPolicyForTTL(r.ttl))
-}
-
 // placementDecision returns the pure decision for the current registry
 // snapshot without reserving anything (the stable input for explain).
 func (r *hostRegistry) placementDecision(req PlacementRequest) (PlacementDecision, time.Time) {

@@ -43,11 +43,11 @@ type datumAttemptRunner interface {
 type daemonDatumPlanningService struct{ d *daemon }
 
 func (s daemonDatumPlanningService) Prepare(pl pipelineRec, rec *jobRec) (*preparedJobInputs, error) {
-	return daemonJobInputPreparer{d: s.d}.Prepare(pl, rec)
+	return daemonJobInputPreparer(s).Prepare(pl, rec)
 }
 
 func (s daemonDatumPlanningService) Plan(pl pipelineRec, rec *jobRec, inputs *preparedJobInputs) *dedupPlan {
-	return daemonJobDedupPlanner{d: s.d}.Plan(pl, rec, inputs)
+	return daemonJobDedupPlanner(s).Plan(pl, rec, inputs)
 }
 
 // daemonDatumExecutionService is the production datum execution adapter
@@ -55,15 +55,15 @@ func (s daemonDatumPlanningService) Plan(pl pipelineRec, rec *jobRec, inputs *pr
 type daemonDatumExecutionService struct{ d *daemon }
 
 func (s daemonDatumExecutionService) BuildEnvironment(pl pipelineRec, id, outDir, outCommit string, inputs *preparedJobInputs, plan *dedupPlan, rj *runningJob, place jobPlacement) (*jobExec, string) {
-	return daemonJobEnvironmentProvisioner{d: s.d}.Build(pl, id, outDir, outCommit, inputs, plan, rj, place)
+	return daemonJobEnvironmentProvisioner(s).Build(pl, id, outDir, outCommit, inputs, plan, rj, place)
 }
 
 func (s daemonDatumExecutionService) Dispatch(jx *jobExec, todo []datum) bool {
-	return daemonJobWorkerDispatcher{d: s.d}.Dispatch(jx, todo)
+	return daemonJobWorkerDispatcher(s).Dispatch(jx, todo)
 }
 
 func (s daemonDatumExecutionService) ApplyImageDigest(rec *jobRec, jx *jobExec) {
-	daemonJobWorkerDispatcher{d: s.d}.ApplyImageDigest(rec, jx)
+	daemonJobWorkerDispatcher(s).ApplyImageDigest(rec, jx)
 }
 
 // daemonDatumAttemptRunner is the production adapter over the datum

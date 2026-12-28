@@ -84,11 +84,11 @@ jobs:
         run: |
           set -euo pipefail
           timeout 2m python -m twine check dist/sdk/*
-          (cd sdk/python && SANDMAN_SDK_DIST_DIR="$GITHUB_WORKSPACE/dist/sdk" \
-            PYTHONPATH=src:. timeout 2m python -m unittest tests.unit.test_packaging -v)
           (cd dist/sdk && for artifact in *.whl *.tar.gz; do
             sha256sum "$artifact" > "$artifact.sha256"
           done)
+          (cd sdk/python && SANDMAN_SDK_DIST_DIR="$GITHUB_WORKSPACE/dist/sdk" \
+            PYTHONPATH=src:. timeout 2m python -m unittest tests.unit.test_packaging -v)
           (cd dist/sdk && sha256sum -c *.sha256)
 
       - name: Verify clean-environment installs

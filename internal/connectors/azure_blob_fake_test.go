@@ -74,12 +74,6 @@ func (f *fakeAzureBlob) set(name string, data []byte) fakeAzureBlobObject {
 	return obj
 }
 
-func (f *fakeAzureBlob) remove(name string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.blobs, name)
-}
-
 type fakeAzureBlobServer struct {
 	*httptest.Server
 	fake *fakeAzureBlob

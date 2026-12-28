@@ -92,10 +92,6 @@ const (
 	CodeTombstoneConflict       = "replication_tombstone_conflict"
 )
 
-func errCode(code string, status int, format string, args ...any) *Error {
-	return &Error{Code: code, Message: fmt.Sprintf(format, args...), Status: status}
-}
-
 func errInvalid(format string, args ...any) error {
 	return &Error{Code: CodeInvalidRequest, Message: fmt.Sprintf(format, args...), Status: http.StatusBadRequest}
 }

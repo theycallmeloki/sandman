@@ -394,7 +394,7 @@ func (a *ObjectStoreAdapter) Sync(ctx context.Context, req SyncRequest) (SyncRes
 		return SyncResult{}, err
 	}
 	if objClient != nil {
-		defer objClient.Close()
+		defer func() { _ = objClient.Close() }()
 	}
 
 	var limits client.ConnectorLimits

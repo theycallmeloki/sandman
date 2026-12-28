@@ -110,13 +110,6 @@ func (d *daemon) requestIsSecure(r *http.Request) bool {
 	return false
 }
 
-func (d *daemon) cookieNameForRequest(r *http.Request) string {
-	if d.requestIsSecure(r) {
-		return cookieNameSecure
-	}
-	return cookieNamePlain
-}
-
 func (d *daemon) setSessionCookie(w http.ResponseWriter, r *http.Request, plaintext string, expires time.Time) error {
 	secure := d.requestIsSecure(r)
 	if !secure && !requestIsLoopback(r) {

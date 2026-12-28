@@ -96,7 +96,7 @@ func applyCompression(comp string, data []byte) ([]byte, *compressionError) {
 		if err != nil {
 			return nil, &compressionError{msg: "gzip decode failed: " + err.Error()}
 		}
-		defer zr.Close()
+		defer func() { _ = zr.Close() }()
 		out, err := io.ReadAll(io.LimitReader(zr, defaultMaxBytes+1))
 		if err != nil {
 			return nil, &compressionError{msg: "gzip decode failed: " + err.Error()}

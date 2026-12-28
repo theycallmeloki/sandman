@@ -654,7 +654,7 @@ func TestPromotionApprovalRollbackAndInvalidation(t *testing.T) {
 	if head, _ := d.store.BranchHead("data", "production"); head != source.ID {
 		t.Fatalf("branch moved on invalidated approval: %s", head)
 	}
-	code, raw = approvalTestDo(t, h, http.MethodGet, "/api/v1/promotions/approvals/"+rec.ID, nil, nil)
+	_, raw = approvalTestDo(t, h, http.MethodGet, "/api/v1/promotions/approvals/"+rec.ID, nil, nil)
 	invalidated := approvalTestDecode(t, raw)
 	if invalidated.Status != client.ApprovalStatusInvalidated || invalidated.InvalidatedAt == "" {
 		t.Fatalf("invalidated approval = %+v", invalidated)

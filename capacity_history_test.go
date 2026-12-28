@@ -70,13 +70,6 @@ func capacityTestConfig() client.CapacityConfig {
 	}
 }
 
-func capacityTestSaveJob(t *testing.T, d *daemon, rec *jobRec) {
-	t.Helper()
-	if err := d.saveJob(rec); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestCapacityConfigValidationDefaultsAndPersistence(t *testing.T) {
 	state := t.TempDir()
 	d := newDiskPressureTestDaemon(t, state)

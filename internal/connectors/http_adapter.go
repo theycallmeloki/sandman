@@ -352,7 +352,7 @@ func (s *HTTPScanner) scan(ctx context.Context) (httpScanResult, error) {
 	var pages int
 	var responseBytes int64
 	observedCursor := ""
-	page := cfg.Pagination.StartPage
+	var page int
 	cursorToken := ""
 	nextURL := ""
 	curETag := ""
@@ -545,11 +545,12 @@ func (s *HTTPScanner) scan(ctx context.Context) (httpScanResult, error) {
 			}
 		}
 		if more {
-			if cfg.Pagination.Mode == "page" {
+			switch cfg.Pagination.Mode {
+			case "page":
 				page = nextPos.Page
-			} else if cfg.Pagination.Mode == "cursor" {
+			case "cursor":
 				cursorToken = nextPos.Cursor
-			} else if cfg.Pagination.Mode == "link" {
+			case "link":
 				nextURL = nextPos.NextURL
 			}
 			prog := &HTTPScanProgress{

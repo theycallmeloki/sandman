@@ -153,12 +153,6 @@ func (f *fakeKafka) commits() []map[int32]int64 {
 	return out
 }
 
-func (f *fakeKafka) resolved() []fakeKafkaResolveCall {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]fakeKafkaResolveCall(nil), f.resolveCalls...)
-}
-
 func cloneKafkaRecord(rec KafkaRecord) KafkaRecord {
 	out := rec
 	if rec.Key != nil {

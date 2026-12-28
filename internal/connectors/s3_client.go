@@ -142,7 +142,7 @@ func (c S3Config) Validate() error {
 		c.Region = defaultS3Region
 	}
 	for _, r := range c.Region {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-') {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' {
 			return s3ConfigError(fmt.Sprintf("invalid S3 region %q", c.Region))
 		}
 	}
@@ -1257,7 +1257,7 @@ func (c *S3Client) StreamObject(ctx context.Context, ref S3ObjectRef, dst io.Wri
 	if err != nil {
 		return S3Downloaded{}, err
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	if _, err := io.Copy(dst, reader); err != nil {
 		if s3err, ok := err.(*S3Error); ok {
 			s3err.Message = c.redact(s3err.Message)

@@ -919,18 +919,18 @@ func (o *Origin) Reconcile() []DispatchRecord {
 		}
 		provider := o.providers[lease.ProviderInstallationID]
 		if provider == nil {
-			o.handleUnavailableLocked(lease, stored, CodeProviderUnreachable, "provider peer is not registered", now)
+			_ = o.handleUnavailableLocked(lease, stored, CodeProviderUnreachable, "provider peer is not registered", now)
 			out = append(out, o.snapshotLocked(stored))
 			continue
 		}
 		signedStatus, err := provider.LeaseStatus(id)
 		if err != nil {
-			o.handleUnavailableLocked(lease, stored, CodeOf(err), err.Error(), now)
+			_ = o.handleUnavailableLocked(lease, stored, CodeOf(err), err.Error(), now)
 			out = append(out, o.snapshotLocked(stored))
 			continue
 		}
 		if err := o.verifyAndApplyStatusLocked(lease, stored, signedStatus, now); err != nil {
-			o.handleUnavailableLocked(lease, stored, CodeOf(err), err.Error(), now)
+			_ = o.handleUnavailableLocked(lease, stored, CodeOf(err), err.Error(), now)
 		}
 		out = append(out, o.snapshotLocked(stored))
 	}

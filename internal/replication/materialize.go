@@ -250,7 +250,7 @@ func (s *Service) materializeLocked(req client.ReplicationMaterializeRequest, re
 	for path, pp := range parts {
 		wire := make([]ViewPartWire, 0, len(pp))
 		for _, p := range pp {
-			wire = append(wire, ViewPartWire{SHA: p.SHA, Size: p.Size, Overwrite: p.Overwrite})
+			wire = append(wire, ViewPartWire(p))
 		}
 		planParts[path] = wire
 	}

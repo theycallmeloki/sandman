@@ -85,15 +85,14 @@ type eventDeliveryRecord struct {
 }
 
 type eventSubscriptionManager struct {
-	mu                       sync.Mutex
-	dir                      string
-	subs                     map[string]*eventSubscriptionRecord
-	deliveries               map[string]*eventDeliveryRecord
-	processing               map[string]bool
-	httpClient               *http.Client
-	now                      func() time.Time
-	leaseOwner               string
-	lastDeliveryPersistError error
+	mu         sync.Mutex
+	dir        string
+	subs       map[string]*eventSubscriptionRecord
+	deliveries map[string]*eventDeliveryRecord
+	processing map[string]bool
+	httpClient *http.Client
+	now        func() time.Time
+	leaseOwner string
 }
 
 func (d *daemon) eventSubscriptionManager() (*eventSubscriptionManager, error) {

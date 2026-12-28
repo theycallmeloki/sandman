@@ -97,10 +97,10 @@ func mapCapacityError(err error) error {
 	if errors.As(err, &statusErr) {
 		return statusErr
 	}
-	if errors.Is(err, capacityErrInvalidFilter) {
+	if errors.Is(err, errCapacityInvalidFilter) {
 		return &apiStatusError{status: http.StatusBadRequest, code: "capacity_history_invalid_filter", msg: err.Error()}
 	}
-	if errors.Is(err, capacityErrNewerVersion) {
+	if errors.Is(err, errCapacityNewerVersion) {
 		return &apiStatusError{status: http.StatusInternalServerError, code: "capacity_history_incompatible", msg: err.Error()}
 	}
 	return &apiStatusError{status: http.StatusInternalServerError, code: "capacity_history_read_failed", msg: err.Error()}

@@ -118,10 +118,9 @@ func TestLeaseAcceptanceDuplicatesAndFencing(t *testing.T) {
 		t.Fatalf("old attempt result code = %s (%v)", CodeOf(err), err)
 	}
 	// Origin reconciles the superseded attempt and releases its reservation.
-	if _, err := peer.origin.CancelLease(lease.LeaseID, "unused"); err == nil {
-		// Cancel on a lease the provider considers superseded should settle
-		// through status, not error; if it returns nil that's fine too.
-	}
+	// Cancel on a lease the provider considers superseded should settle
+	// through status, not error; if it returns nil that's fine too.
+	_, _ = peer.origin.CancelLease(lease.LeaseID, "unused")
 	originOld, ok := peer.origin.Lease(lease.LeaseID)
 	if !ok {
 		t.Fatal("old origin lease missing")

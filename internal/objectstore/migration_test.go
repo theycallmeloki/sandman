@@ -449,8 +449,8 @@ func TestConfigDefaultsValidationAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenBackends enabled: %v", err)
 	}
-	defer local.Close()
-	defer mirror.Close()
+	defer func() { _ = local.Close() }()
+	defer func() { _ = mirror.Close() }()
 	if local.TargetID() == mirror.TargetID() ||
 		!slices.Contains([]string{LayoutLocalCAS, LayoutShared}, local.Capabilities().Layout) ||
 		mirror.Capabilities().Layout != LayoutShared {

@@ -1,7 +1,6 @@
 package replication
 
 import (
-	"fmt"
 	"net"
 	"net/url"
 	"path"
@@ -312,36 +311,10 @@ func validTombstoneTarget(t string) bool {
 	return false
 }
 
-func validateTombstoneStructure(t string) error {
-	trimmed := strings.TrimSpace(t)
-	if trimmed == "" || trimmed == "." || trimmed == ".." || strings.ContainsAny(trimmed, `/\`) || len(trimmed) > 256 {
-		return errInvalid("invalid tombstone identifier")
-	}
-	for _, r := range trimmed {
-		if r < 0x20 || r == 0x7f {
-			return errInvalid("invalid tombstone identifier")
-		}
-	}
-	return nil
-}
-
 func boundedMessage(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if len(s) > max {
 		s = s[:max]
 	}
 	return s
-}
-
-func formatReplicaKey(origin, repo string) string { return origin + "/" + repo }
-
-func safeJoin(base string, parts ...string) (string, error) {
-	cur := base
-	for _, p := range parts {
-		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, `/\`) {
-			return "", fmt.Errorf("invalid path component %q", p)
-		}
-		cur = path.Join(cur, p)
-	}
-	return cur, nil
 }

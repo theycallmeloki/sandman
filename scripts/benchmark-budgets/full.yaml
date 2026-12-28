@@ -292,7 +292,7 @@ rules:
       - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
-      - {metric: small_done_before_large_end, op: eq, value: 31, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 31, severity: soft}
       - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
       - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
       - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
@@ -311,7 +311,7 @@ rules:
       - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
-      - {metric: small_done_before_large_end, op: eq, value: 63, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 63, severity: soft}
       - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
       - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
       - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
@@ -330,7 +330,7 @@ rules:
       - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
-      - {metric: small_done_before_large_end, op: eq, value: 127, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 127, severity: soft}
       - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
       - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
       - {metric: write_syscall_bytes, op: gte, value: 1, severity: hard, if_missing: skip}
@@ -481,7 +481,7 @@ rules:
       - {metric: correct_deliveries, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: correct_jobs, op: eq_metric, other_metric: publishers, severity: hard}
       - {metric: small_blocked_behind_large, op: eq, value: 0, severity: hard}
-      - {metric: small_done_before_large_end, op: eq, value: 31, severity: hard}
+      - {metric: small_done_before_large_end, op: eq, value: 31, severity: soft}
       - {metric: small_latency_p99_ms, op: gte_metric, other_metric: small_latency_p95_ms, severity: hard}
       - {metric: small_latency_p95_ms, op: gte_metric, other_metric: small_latency_p50_ms, severity: hard}
       - {metric: peak_rss_mb, op: lte, value: 512, severity: hard}

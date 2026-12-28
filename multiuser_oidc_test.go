@@ -304,10 +304,14 @@ func (f *fakeIDP) serveJWKS(w http.ResponseWriter) {
 	keys := make([]map[string]any, 0, len(kids))
 	for _, kid := range kids {
 		pub := f.keys[kid].PublicKey
-		x := make([]byte, 32)
-		y := make([]byte, 32)
-		pub.X.FillBytes(x)
-		pub.Y.FillBytes(y)
+		raw, err := pub.Bytes()
+		if err != nil {
+			f.mu.Unlock()
+			http.Error(w, "invalid signing key", http.StatusInternalServerError)
+			return
+		}
+		x := raw[1:33]
+		y := raw[33:65]
 		keys = append(keys, map[string]any{
 			"kty": "EC", "crv": "P-256", "use": "sig", "alg": "ES256", "kid": kid,
 			"x": base64.RawURLEncoding.EncodeToString(x),

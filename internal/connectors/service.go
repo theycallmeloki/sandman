@@ -942,7 +942,7 @@ func (s *Service) execute(ctx context.Context, rec *connectorRecord, run client.
 	run.TargetCommit = result.TargetCommit
 	run.BranchHeadBefore = result.BranchHeadBefore
 	run.BranchHeadAfter = result.BranchHeadAfter
-	if result.Manifest != nil && len(result.Manifest) > 0 {
+	if len(result.Manifest) > 0 {
 		digest := result.CommittedManifestDigest
 		if !isSafeDigest(digest) {
 			digest = sha256Hex(string(result.Manifest))

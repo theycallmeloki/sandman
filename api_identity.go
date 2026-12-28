@@ -270,7 +270,9 @@ func (d *daemon) createPrincipalLocked(req client.CreatePrincipalRequest, actor 
 	if ownerWorkspace != "" && !validAccessWorkspaceName(ownerWorkspace) {
 		return client.Principal{}, workspaceStatusErr(http.StatusBadRequest, "invalid_principal", "invalid ownerWorkspace %q", ownerWorkspace)
 	}
-	d.ensureIdentityDirs()
+	if err := d.ensureIdentityDirs(); err != nil {
+		return client.Principal{}, err
+	}
 	st, err := d.loadIdentityStateLocked()
 	if err != nil {
 		return client.Principal{}, err
@@ -655,7 +657,7 @@ func (d *daemon) createServiceTokenH(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	plaintext, prefix := opaqueTokenFormat(serviceTokenPrefix, tokenIDPrefix, "")
+	plaintext, prefix := opaqueTokenFormat(serviceTokenPrefix, tokenIDPrefix)
 	id := strings.TrimPrefix(prefix, serviceTokenPrefix)
 	actor := actorFromContext(r.Context())
 	now := nowRFC3339()
@@ -801,7 +803,7 @@ func (d *daemon) rotateServiceTokenH(w http.ResponseWriter, r *http.Request) err
 	if err := d.ensureIdentityDirs(); err != nil {
 		return err
 	}
-	plaintext, prefix := opaqueTokenFormat(serviceTokenPrefix, tokenIDPrefix, "")
+	plaintext, prefix := opaqueTokenFormat(serviceTokenPrefix, tokenIDPrefix)
 	newID := strings.TrimPrefix(prefix, serviceTokenPrefix)
 	now := time.Now().UTC()
 	nowStr := now.Format(time.RFC3339Nano)

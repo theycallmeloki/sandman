@@ -240,7 +240,7 @@ func (c *rootPGConn) sendDataRow(vals []rootPGData) error {
 
 func (f *rootFakePG) serveConn(conn net.Conn) {
 	c := &rootPGConn{conn: conn, r: bufio.NewReader(conn), w: bufio.NewWriter(conn)}
-	defer c.w.Flush()
+	defer func() { _ = c.w.Flush() }()
 	// Startup message.
 	var hdr [4]byte
 	if _, err := io.ReadFull(c.r, hdr[:]); err != nil {

@@ -331,7 +331,7 @@ func coerceValue(ft client.ContractFieldType, raw any, fromCSV bool, fieldName s
 	case "struct":
 		obj, ok := raw.(map[string]any)
 		if !ok {
-			if s, ok := raw.(string); ok && fromCSV {
+			if s, sOK := raw.(string); sOK && fromCSV {
 				v, err := decodeJSONValue([]byte(s))
 				if err == nil {
 					obj, ok = v.(map[string]any)
@@ -372,7 +372,7 @@ func coerceValue(ft client.ContractFieldType, raw any, fromCSV bool, fieldName s
 	case "list":
 		arr, ok := raw.([]any)
 		if !ok {
-			if s, ok := raw.(string); ok && fromCSV {
+			if s, sOK := raw.(string); sOK && fromCSV {
 				v, err := decodeJSONValue([]byte(s))
 				if err == nil {
 					arr, ok = v.([]any)
@@ -400,7 +400,7 @@ func coerceValue(ft client.ContractFieldType, raw any, fromCSV bool, fieldName s
 	case "map":
 		obj, ok := raw.(map[string]any)
 		if !ok {
-			if s, ok := raw.(string); ok && fromCSV {
+			if s, sOK := raw.(string); sOK && fromCSV {
 				v, err := decodeJSONValue([]byte(s))
 				if err == nil {
 					obj, ok = v.(map[string]any)

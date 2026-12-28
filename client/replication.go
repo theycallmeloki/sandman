@@ -745,7 +745,7 @@ func ParseReplicationRevisionArg(raw string) (origin, repo, commit string, err e
 		return "", "", "", fmt.Errorf("replica commit id must be 16 lowercase hex characters")
 	}
 	for _, r := range commit {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return "", "", "", fmt.Errorf("replica commit id must be 16 lowercase hex characters")
 		}
 	}

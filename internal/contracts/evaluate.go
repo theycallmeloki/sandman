@@ -662,7 +662,7 @@ func (e *evaluator) evaluateCompatibility(doc *client.DatasetContract) string {
 	// Primary key, unique key, and foreign key structural changes.
 	if !stringSetsEqual(base.Schema.PrimaryKey, doc.Schema.PrimaryKey) {
 		msg := fmt.Sprintf("primary key changed from %v to %v and is not allowed by %s compatibility", base.Schema.PrimaryKey, doc.Schema.PrimaryKey, doc.Compatibility.Mode)
-		allowed := true
+		var allowed bool
 		switch {
 		case len(base.Schema.PrimaryKey) == 0:
 			msg = fmt.Sprintf("primary key %v was added and is not allowed by %s compatibility", doc.Schema.PrimaryKey, doc.Compatibility.Mode)

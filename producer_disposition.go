@@ -743,9 +743,7 @@ func classifyDisposition(rec *jobRec, quality disposition.Quality, pub dispositi
 		}
 		return disposition.CompletenessComplete, "producer_complete", "producer published a complete revision", []string{}
 	case stateKilled:
-		if qualityRejected {
-			// Cancellation/kill precedence retains producer state as primary.
-		}
+		// Cancellation/kill precedence retains producer state as primary.
 		primary := "producer_cancelled"
 		msg := "producer execution was cancelled"
 		if rec.TimedOut {

@@ -265,8 +265,8 @@ func hashOpaqueToken(token string) string {
 // opaqueTokenFormat builds a high-entropy token whose public lookup id is
 // embedded between a scheme prefix and a random secret. Only the SHA-256
 // hash and public prefix are persisted; the plaintext is returned once.
-func opaqueTokenFormat(scheme, idPrefix, id string) (plaintext, prefix string) {
-	id = identityID(idPrefix)
+func opaqueTokenFormat(scheme, idPrefix string) (plaintext, prefix string) {
+	id := identityID(idPrefix)
 	secretBytes := make([]byte, 32)
 	if _, err := rand.Read(secretBytes); err != nil {
 		// crypto/rand never fails on supported platforms; keep a hard
@@ -364,23 +364,6 @@ func (d *daemon) ensureIdentityDirs() error {
 		if err := os.Chmod(dir, 0o700); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func decodeStrictFile(path string, out any) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
-		return err
-	}
-	var trailing any
-	if err := dec.Decode(&trailing); err == nil {
-		return errors.New("unexpected trailing data")
 	}
 	return nil
 }
@@ -701,7 +684,7 @@ func resolveAuthConfigMode(user, pass, passFile, mode string) (authConfig, error
 	switch mode {
 	case client.AuthModeLegacyBasic:
 		if !cfg.enabled() {
-			return authConfig{}, errors.New("Auth mode legacy-basic requires both -auth-user and a password")
+			return authConfig{}, errors.New("auth mode legacy-basic requires both -auth-user and a password")
 		}
 	case client.AuthModeDisabled:
 		if cfg.enabled() {
@@ -933,7 +916,7 @@ func (d *daemon) createSessionFor(p *principalRecord, authMethod, providerID, is
 	if p.Kind != client.PrincipalKindOperator {
 		return client.LocalSession{}, workspaceStatusErr(http.StatusBadRequest, "session_unavailable", "sessions require an operator principal")
 	}
-	plaintext, prefix := opaqueTokenFormat(sessionTokenPrefix, sessionIDPrefix, "")
+	plaintext, prefix := opaqueTokenFormat(sessionTokenPrefix, sessionIDPrefix)
 	id := strings.TrimPrefix(prefix, sessionTokenPrefix)
 	now := time.Now().UTC()
 	idleTTL := d.sessionIdleTTL()
@@ -1753,10 +1736,6 @@ func (d *daemon) pipelineScope(name string) client.AccessScope {
 		Environment: owner.Environment,
 		Project:     d.resolvePipelineProject(owner, name),
 	}
-}
-
-func (d *daemon) workspaceScope(name string) client.AccessScope {
-	return client.AccessScope{Workspace: name}
 }
 
 func (d *daemon) defaultSecretScope() client.AccessScope {

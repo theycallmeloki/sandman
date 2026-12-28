@@ -687,7 +687,7 @@ func (d *daemon) buildAssessmentQuality(rec *jobRec, q *project.Quality) assessm
 		if len(names) == 0 {
 			names = append(names, res.quality.FailedChecks...)
 		}
-		if len(names) == 0 && rep.Passed == false {
+		if len(names) == 0 && !rep.Passed {
 			names = append(names, "quality")
 		}
 		res.quality.FailedChecks = assessmentUniqueSortedStrings(names)

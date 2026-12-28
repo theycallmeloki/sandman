@@ -322,15 +322,6 @@ type kafkaRunState struct {
 	counts     client.ConnectorRunCounts
 }
 
-func (s *kafkaRunState) sortedItems() []KafkaManifestItem {
-	items := make([]KafkaManifestItem, 0, len(s.items))
-	for _, it := range s.items {
-		items = append(items, it)
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Path < items[j].Path })
-	return items
-}
-
 func (a *KafkaAdapter) publishKafkaBatch(ctx context.Context, decl client.Connector, req SyncRequest, repo, branch, expectedHead, description, manifestPath string, manifestBytes []byte, manifestDigest string, changed map[string][]byte, counts client.ConnectorRunCounts, sourceCheckpoint map[string]string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", kafkaContextError(ctx, err)
@@ -610,7 +601,7 @@ func (a *KafkaAdapter) Sync(ctx context.Context, req SyncRequest) (SyncResult, e
 	if client == nil {
 		return SyncResult{}, kafkaAdapterError("adapter_unavailable", "Kafka client factory returned no client", false)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	maxPages, maxObjects, maxBytes := kafkaLimitBounds(decl.Limits)
 	pages := 0

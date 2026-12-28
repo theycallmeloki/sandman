@@ -636,7 +636,7 @@ func TestEventsSSEStreamBacklogLiveAndReconnect(t *testing.T) {
 		t.Fatalf("client stream event 2 = %+v err=%v", got2, err)
 	}
 	streamCancel()
-	stream.Close()
+	_ = stream.Close()
 }
 
 func TestEventSubscriptionLifecycleAckReplayAndAudit(t *testing.T) {
@@ -888,12 +888,8 @@ func (d *daemon) eventLogEventsForTest(t *testing.T) []events.Envelope {
 }
 
 type webhookCapture struct {
-	mu          sync.Mutex
-	requests    []webhookRequest
-	auth        []string
-	body        []string
-	idem        []string
-	eventHeader []string
+	mu       sync.Mutex
+	requests []webhookRequest
 }
 
 type webhookRequest struct {

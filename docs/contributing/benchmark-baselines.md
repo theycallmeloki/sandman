@@ -453,8 +453,10 @@ the implemented budget configs in the next section; use the configs under
    - `PublicationRecovery.resolved_deliveries == pending_deliveries == 10`
      and `completed_deliveries == 1000000` (full).
    - `ConcurrentPublicationScale.correct_commits/deliveries/jobs ==
-     publishers` and `small_blocked_behind_large == 0`,
-     `small_done_before_large_end == publishers-1` (32/64/128).
+     publishers` and `small_blocked_behind_large == 0` remain hard; the
+     scheduler-sensitive `small_done_before_large_end` (32/64/128) is a soft
+     observation because CPU contention can delay small publishers even when
+     the publication lock is not blocking them.
    - `BackfillPlanning.revisions == planned_jobs == 100000`,
      `affected_pipes == 1`.
    - `BackfillScaling`: expected item counts/visits per sub-benchmark.

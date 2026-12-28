@@ -94,7 +94,7 @@ func (d *daemon) reset() error {
 	}
 	d.jobsMu.Unlock()
 	for _, id := range ids {
-		d.jobCancellation().Cancel(id)
+		_ = d.jobCancellation().Cancel(id)
 	}
 	// The whole state dir goes (repos, pipelines, jobs, logs, dedup, spout
 	// markers, trigger ledgers, secrets, transactions, backfills, caches,

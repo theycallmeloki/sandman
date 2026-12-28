@@ -1035,7 +1035,7 @@ func (a *PostgresAdapter) Sync(ctx context.Context, req SyncRequest) (SyncResult
 	if err := pgclient.Connect(ctx); err != nil {
 		return SyncResult{}, postgresAdapterContextError(ctx, err)
 	}
-	defer pgclient.Close()
+	defer func() { _ = pgclient.Close() }()
 
 	schema, err := a.introspect(ctx, pgclient, cfg)
 	if err != nil {

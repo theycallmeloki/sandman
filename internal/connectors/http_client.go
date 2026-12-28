@@ -979,7 +979,7 @@ func (c *HTTPClient) buildPageURL(req HTTPPageRequest) (string, *url.URL, error)
 		if !strings.EqualFold(next.Scheme, base.Scheme) || !strings.EqualFold(next.Host, base.Host) {
 			return "", nil, &HTTPError{Code: "source_inconsistent", Message: "HTTP pagination link changed origin", Retryable: true}
 		}
-		if next.Scheme != "https" && !(next.Scheme == "http" && c.cfg.AllowInsecureHTTP && (isLoopbackHost(next.Hostname()) || next.Hostname() == "localhost")) {
+		if next.Scheme != "https" && (next.Scheme != "http" || !c.cfg.AllowInsecureHTTP || (!isLoopbackHost(next.Hostname()) && next.Hostname() != "localhost")) {
 			return "", nil, &HTTPError{Code: "source_inconsistent", Message: "HTTP pagination link uses an unapproved scheme", Retryable: true}
 		}
 		target = next

@@ -102,7 +102,7 @@ func newEventsTailCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("events tail: %w", err)
 			}
-			defer stream.Close()
+			defer func() { _ = stream.Close() }()
 			for {
 				ev, err := stream.Next(ctx)
 				if err != nil {

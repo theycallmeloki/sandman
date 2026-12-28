@@ -154,7 +154,7 @@ func normalizeProvider(p client.OIDCProvider) (client.OIDCProvider, error) {
 		if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
 			return p, errors.New("redirectUris entries must be absolute callback URLs")
 		}
-		if u.Scheme != "https" && !(u.Scheme == "http" && urlHostIsLoopback(u.Host)) {
+		if u.Scheme != "https" && (u.Scheme != "http" || !urlHostIsLoopback(u.Host)) {
 			return p, errors.New("redirectUris must use HTTPS (HTTP is only allowed on loopback)")
 		}
 		if u.Path != "/auth/callback" {
@@ -328,10 +328,7 @@ func validateGroupMapping(m client.GroupMapping) error {
 }
 
 func (d *daemon) oidcModeAvailable(w http.ResponseWriter, r *http.Request) bool {
-	if d.auth.effectiveMode() != client.AuthModeRBAC {
-		return false
-	}
-	return true
+	return d.auth.effectiveMode() == client.AuthModeRBAC
 }
 
 func providerView(rec *providerRecord) client.OIDCProvider {

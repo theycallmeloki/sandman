@@ -707,11 +707,12 @@ func (s *journeyState) pipelineStage() client.DatasetJourneyStage {
 	st.Truncated = pipeAns.Truncated
 	st.Gaps = append(st.Gaps, pipeAns.Gaps...)
 	var declared string
-	if pipeAns.Status == client.RevisionComparisonStatusUnknown {
+	switch pipeAns.Status {
+	case client.RevisionComparisonStatusUnknown:
 		declared = client.DatasetJourneyStatusUnknown
-	} else if pipeAns.Status == client.RevisionComparisonStatusNotApplicable {
+	case client.RevisionComparisonStatusNotApplicable:
 		declared = client.DatasetJourneyStatusNotApplicable
-	} else {
+	default:
 		declared = client.DatasetJourneyStatusOK
 	}
 	if len(pipeAns.Head.Producers) == 0 && len(s.producers) == 0 {

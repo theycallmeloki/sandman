@@ -7,7 +7,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -22,17 +21,6 @@ import (
 	"sandman/internal/migrations"
 	"sandman/internal/stateinventory"
 )
-
-func sessionEntryForTest(t *testing.T, env *identityTestEnv, id string) localSessionEntry {
-	t.Helper()
-	env.d.sessionsMu.Lock()
-	defer env.d.sessionsMu.Unlock()
-	entry, ok := env.d.sessions[id]
-	if !ok {
-		t.Fatalf("session %q not found", id)
-	}
-	return *entry
-}
 
 func TestSessionLifecyclePermissionsRotationExpiryAndRevocation(t *testing.T) {
 	adminUser := testAuthValue("compat", "sess", "7")
@@ -851,8 +839,4 @@ func rawRequest(t *testing.T, env *identityTestEnv, method, path string, body []
 		t.Fatal(err)
 	}
 	return string(raw), resp.StatusCode
-}
-
-func basicHeader(user, pass string) string {
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
 }

@@ -75,7 +75,7 @@ func validContractCommitID(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return false
 		}
 	}
@@ -100,10 +100,6 @@ func (d *daemon) contractQualityBaselineRevision(pl pipelineRec, rec *jobRec, pa
 	files, err := d.revisionContractFiles(parent.ID, pathGlob)
 	if err != nil {
 		return nil
-	}
-	branch := pl.Pipeline.OutputBranch
-	if branch == "" {
-		branch = "master"
 	}
 	var commitTime time.Time
 	if parent.CreatedAt != "" {
@@ -255,18 +251,14 @@ func (d *daemon) attachJobDatasetContract(ctx context.Context, pl pipelineRec, r
 		}
 		status := check.Status
 		passed := true
-		if status == "failed" || status == "unavailable" {
+		switch status {
+		case "failed", "unavailable":
 			if check.Required && effective != "advisory" {
 				status = quality.StatusFailed
 				passed = false
 			} else {
 				status = "warning"
-				passed = true
 			}
-		} else if status == "warning" {
-			passed = true
-		} else if status == "passed" || status == "skipped" {
-			passed = true
 		}
 		reason := check.Summary
 		if !check.Required && (check.Status == "failed" || check.Status == "unavailable") {

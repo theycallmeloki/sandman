@@ -507,7 +507,7 @@ func (s *EventStream) Next(ctx context.Context) (Event, error) {
 		}
 		ev, id, err := s.readEvent()
 		if err == io.EOF {
-			s.Close()
+			_ = s.Close()
 			if s.reconnect {
 				s.closed = false
 				s.resp = nil
@@ -517,7 +517,7 @@ func (s *EventStream) Next(ctx context.Context) (Event, error) {
 			return Event{}, io.EOF
 		}
 		if err != nil {
-			s.Close()
+			_ = s.Close()
 			if s.reconnect && ctx.Err() == nil && !strings.Contains(err.Error(), "invalid event JSON") {
 				s.closed = false
 				s.resp = nil

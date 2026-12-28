@@ -173,18 +173,6 @@ func recoveryJobOutcome(rec *jobRec) *client.JobOutcome {
 	return cloneJobOutcome(cp.Outcome)
 }
 
-func recoveryBounded(s string, max int) string {
-	s = strings.TrimSpace(s)
-	if max <= 0 || len(s) <= max {
-		return s
-	}
-	cut := max
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
-}
-
 func recoveryBoundWithEllipsis(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if max <= 0 || len(s) <= max {

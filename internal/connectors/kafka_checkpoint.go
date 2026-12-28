@@ -311,22 +311,22 @@ func (m KafkaManifest) Digest() (string, []byte, error) {
 
 func (m KafkaManifest) Validate(cfg KafkaConfig) error {
 	if m.SchemaVersion > KafkaManifestSchemaVersion {
-		return fmt.Errorf("Kafka manifest schema version %d is newer than supported %d", m.SchemaVersion, KafkaManifestSchemaVersion)
+		return fmt.Errorf("kafka manifest schema version %d is newer than supported %d", m.SchemaVersion, KafkaManifestSchemaVersion)
 	}
 	if m.SchemaVersion != KafkaManifestSchemaVersion {
 		return fmt.Errorf("unsupported Kafka manifest schema version %d", m.SchemaVersion)
 	}
 	if m.Provider != kafkaProviderName {
-		return fmt.Errorf("Kafka manifest provider %q does not match kafka", m.Provider)
+		return fmt.Errorf("kafka manifest provider %q does not match kafka", m.Provider)
 	}
 	if m.SourceFingerprint != cfg.SourceFingerprint || !isSHA256Hex(m.SourceFingerprint) {
-		return fmt.Errorf("Kafka manifest source configuration does not match the current connector source")
+		return fmt.Errorf("kafka manifest source configuration does not match the current connector source")
 	}
 	if m.Topic != cfg.Topic {
-		return fmt.Errorf("Kafka manifest topic %q does not match configured topic %q", m.Topic, cfg.Topic)
+		return fmt.Errorf("kafka manifest topic %q does not match configured topic %q", m.Topic, cfg.Topic)
 	}
 	if m.TotalBytes < 0 {
-		return fmt.Errorf("Kafka manifest total bytes must be non-negative")
+		return fmt.Errorf("kafka manifest total bytes must be non-negative")
 	}
 	seenPath := map[string]bool{}
 	seenCoord := map[string]bool{}
@@ -334,38 +334,38 @@ func (m KafkaManifest) Validate(cfg KafkaConfig) error {
 	prev := ""
 	for _, it := range m.Items {
 		if err := validateSafeRelativeFile(it.Path); err != nil {
-			return fmt.Errorf("Kafka manifest contains unsafe path: %v", err)
+			return fmt.Errorf("kafka manifest contains unsafe path: %v", err)
 		}
 		if it.Partition < 0 || it.Offset < 0 {
-			return fmt.Errorf("Kafka manifest item %q has invalid partition/offset", it.Path)
+			return fmt.Errorf("kafka manifest item %q has invalid partition/offset", it.Path)
 		}
 		wantPath := kafkaRecordRelPath(cfg.Topic, it.Partition, it.Offset)
 		if it.Path != wantPath {
-			return fmt.Errorf("Kafka manifest item path %q does not match partition/offset layout %q", it.Path, wantPath)
+			return fmt.Errorf("kafka manifest item path %q does not match partition/offset layout %q", it.Path, wantPath)
 		}
 		if prev != "" && it.Path < prev {
-			return fmt.Errorf("Kafka manifest items are not sorted by path")
+			return fmt.Errorf("kafka manifest items are not sorted by path")
 		}
 		prev = it.Path
 		if seenPath[it.Path] {
-			return fmt.Errorf("Kafka manifest contains duplicate path %q", it.Path)
+			return fmt.Errorf("kafka manifest contains duplicate path %q", it.Path)
 		}
 		coord := fmt.Sprintf("%d:%d", it.Partition, it.Offset)
 		if seenCoord[coord] {
-			return fmt.Errorf("Kafka manifest contains duplicate partition/offset %s", coord)
+			return fmt.Errorf("kafka manifest contains duplicate partition/offset %s", coord)
 		}
 		seenPath[it.Path] = true
 		seenCoord[coord] = true
 		if it.Size < 0 {
-			return fmt.Errorf("Kafka manifest item %q has a negative size", it.Path)
+			return fmt.Errorf("kafka manifest item %q has a negative size", it.Path)
 		}
 		if !isSHA256Hex(it.SHA256) {
-			return fmt.Errorf("Kafka manifest item %q is missing a valid content digest", it.Path)
+			return fmt.Errorf("kafka manifest item %q is missing a valid content digest", it.Path)
 		}
 		total += it.Size
 	}
 	if total != m.TotalBytes {
-		return fmt.Errorf("Kafka manifest total bytes do not match its items")
+		return fmt.Errorf("kafka manifest total bytes do not match its items")
 	}
 	return nil
 }

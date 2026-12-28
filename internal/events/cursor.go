@@ -520,10 +520,7 @@ func validateUniqueStrings(label string, vals []string, maxLen int) error {
 }
 
 func validTypeName(s string) bool {
-	if !typeRE.MatchString(s) {
-		return false
-	}
-	return true
+	return typeRE.MatchString(s)
 }
 
 func validTypePattern(s string) bool {
@@ -539,7 +536,7 @@ func validTypePattern(s string) bool {
 				if r < 'a' || r > 'z' {
 					return false
 				}
-			} else if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			} else if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
 				return false
 			}
 		}

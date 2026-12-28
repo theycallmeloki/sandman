@@ -66,8 +66,8 @@ func incrementalEvidenceText(evidence []client.IncrementalEvidence) string {
 func incrementalDecisionRenderSuffix(d client.IncrementalDatum) string {
 	var b strings.Builder
 	if d.ObservedDecision != nil {
-		b.WriteString(fmt.Sprintf(" decision=observed(recorded=%t reason=%s source=%s",
-			d.ObservedDecision.Recorded, d.ObservedDecision.Reason, d.ObservedDecision.Source))
+		_, _ = fmt.Fprintf(&b, " decision=observed(recorded=%t reason=%s source=%s",
+			d.ObservedDecision.Recorded, d.ObservedDecision.Reason, d.ObservedDecision.Source)
 		if d.ObservedDecision.PriorJobID != "" {
 			b.WriteString(" priorJob=" + d.ObservedDecision.PriorJobID)
 		}
@@ -85,7 +85,7 @@ func incrementalDecisionRenderSuffix(d client.IncrementalDatum) string {
 		b.WriteString(" decision=not_recorded")
 	}
 	if d.RelatedHistory != nil {
-		b.WriteString(fmt.Sprintf(" relatedHistory=inferred(job=%s", d.RelatedHistory.JobID))
+		_, _ = fmt.Fprintf(&b, " relatedHistory=inferred(job=%s", d.RelatedHistory.JobID)
 		if d.RelatedHistory.Outcome != "" {
 			b.WriteString(" outcome=" + d.RelatedHistory.Outcome)
 		}

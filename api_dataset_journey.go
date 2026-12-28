@@ -96,8 +96,8 @@ func journeyConnectionAddr(raw string) string {
 		return ""
 	}
 	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
-			strings.ContainsRune(".-:[]_", r)) {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') &&
+			!strings.ContainsRune(".-:[]_", r) {
 			return ""
 		}
 	}
@@ -177,10 +177,6 @@ func journeyJobHash(pipeline, jobID string, query url.Values) string {
 		href += "?" + query.Encode()
 	}
 	return href
-}
-
-func journeyDatumHash(pipeline, jobID, datumID string) string {
-	return "#/pipelines/" + url.PathEscape(pipeline) + "/jobs/" + url.PathEscape(jobID) + "/datums/" + url.PathEscape(datumID)
 }
 
 func journeyPipelineHash(name string) string {
@@ -348,7 +344,7 @@ func journeyFinalizeStage(stage *client.DatasetJourneyStage, declared string) cl
 			hasAttention = true
 		}
 	}
-	status := declared
+	var status string
 	switch {
 	case declared == client.DatasetJourneyStatusBlocked || hasBlocking:
 		status = client.DatasetJourneyStatusBlocked

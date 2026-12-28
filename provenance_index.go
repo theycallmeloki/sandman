@@ -1182,10 +1182,7 @@ func (d *daemon) verifyProvenanceEntry(e provenance.Entry) bool {
 		return false
 	}
 	// Producer membership must match the current in-memory/job-index view.
-	wantIDs := []string{}
-	for _, id := range d.outputJobs().IDs(e.Commit) {
-		wantIDs = append(wantIDs, id)
-	}
+	wantIDs := append([]string{}, d.outputJobs().IDs(e.Commit)...)
 	wantIDs = append(wantIDs, d.jobIndexOutputIDs(e.Commit)...)
 	if e.CommitRecord.ManagedJobID != "" {
 		wantIDs = append(wantIDs, e.CommitRecord.ManagedJobID)

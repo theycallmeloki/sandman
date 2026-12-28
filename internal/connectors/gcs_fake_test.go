@@ -72,12 +72,6 @@ func (f *fakeGCS) set(name string, data []byte) fakeGCSObject {
 	return obj
 }
 
-func (f *fakeGCS) remove(name string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.objects, name)
-}
-
 type fakeGCSServer struct {
 	*httptest.Server
 	fake *fakeGCS

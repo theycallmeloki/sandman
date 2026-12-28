@@ -39,6 +39,8 @@ linters:
         # response writes (class 2)
         - (*encoding/json.Encoder).Encode
         - fmt.Fprintf
+        - fmt.Fprint
+        - fmt.Fprintln
         - (io.Writer).Write
         - (*os.File).Write
         - (http.ResponseWriter).Write

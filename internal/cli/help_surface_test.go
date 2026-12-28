@@ -625,15 +625,6 @@ func sortedMapKeys(m map[string]string) []string {
 	return keys
 }
 
-func sortedBoolKeys(m map[string]bool) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // TestCLIHelpRequiredNewerCommands is an enforced invariant: the newer
 // workflow verbs must be registered, described in cobra root help, and expose
 // their own working --help surface on stdout.
