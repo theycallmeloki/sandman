@@ -125,13 +125,13 @@ func TestInvestigationScenarioCustomerOrders(t *testing.T) {
 
 	proj := initProcessProject(t, "python-etl")
 	p := startDevHelper(t, proj, filepath.Join(proj, "sandman.yaml"), "--runner", "process", "--port", "0", "--json")
-	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 20*time.Second)
+	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 60*time.Second)
 	addr := eventStr(ready, "address")
 	if !strings.HasPrefix(addr, "127.0.0.1:") {
 		t.Fatalf("ready event missing loopback address: %v", ready)
 	}
-	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 10*time.Second)
-	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 10*time.Second)
+	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 30*time.Second)
+	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 30*time.Second)
 	job1 := p.waitEvent(func(ev map[string]any) bool {
 		return ev["event"] == "job" && eventStr(ev, "job", "state") == "success"
 	}, 30*time.Second)

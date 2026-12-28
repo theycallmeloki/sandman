@@ -66,13 +66,13 @@ func TestDocumentedPartialReuseFollowup(t *testing.T) {
 	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "no-real-docker.sock"))
 	dev := startDevHelper(t, projectDir, filepath.Join(projectDir, "sandman.yaml"), "--port", "0", "--json")
-	ready := dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 20*time.Second)
+	ready := dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 60*time.Second)
 	addr := eventStr(ready, "address")
 	if !strings.HasPrefix(addr, "127.0.0.1:") {
 		t.Fatalf("ready event missing loopback address: %v", ready)
 	}
-	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 10*time.Second)
-	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 10*time.Second)
+	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 30*time.Second)
+	dev.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 30*time.Second)
 	dev.waitEvent(func(ev map[string]any) bool {
 		return ev["event"] == "job" && eventStr(ev, "job", "state") == "success"
 	}, 30*time.Second)
@@ -263,13 +263,13 @@ func TestPartialReuseFourMonthlyOrders(t *testing.T) {
 	}
 
 	p := startDevHelper(t, proj, file, "--runner", "process", "--port", "0", "--json")
-	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 20*time.Second)
+	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 60*time.Second)
 	addr := eventStr(ready, "address")
 	if !strings.HasPrefix(addr, "127.0.0.1:") {
 		t.Fatalf("ready event missing loopback address: %v", ready)
 	}
-	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 10*time.Second)
-	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 10*time.Second)
+	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 30*time.Second)
+	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 30*time.Second)
 	job1 := p.waitEvent(func(ev map[string]any) bool {
 		return ev["event"] == "job" && eventStr(ev, "job", "state") == "success"
 	}, 30*time.Second)

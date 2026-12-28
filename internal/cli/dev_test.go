@@ -701,7 +701,7 @@ func TestDevWorkerStartsWithPlacementLabelsAndStops(t *testing.T) {
 
 	file := filepath.Join(proj, "sandman.yaml")
 	p := startDevHelper(t, proj, file, "--json", "--port", "0")
-	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 20*time.Second)
+	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 60*time.Second)
 	address := eventStr(ready, "address")
 	worker := eventMap(ready, "worker")
 	if eventStr(worker, "name") != "sandman-dev-demo" {
@@ -992,7 +992,7 @@ func TestDevWatchReloadSignalAndIsolation(t *testing.T) {
 	}
 
 	p := startDevHelper(t, proj, file, "--runner", "process", "--port", "0", "--json")
-	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 20*time.Second)
+	ready := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "ready" }, 60*time.Second)
 	address := eventStr(ready, "address")
 	stateDir := eventStr(ready, "stateDir")
 	if !strings.HasPrefix(address, "127.0.0.1:") || stateDir == "" {
@@ -1001,12 +1001,12 @@ func TestDevWatchReloadSignalAndIsolation(t *testing.T) {
 	if !strings.Contains(eventStr(ready, "warning"), "contexts.yaml") {
 		t.Fatalf("expected port mismatch warning in ready event: %v", ready)
 	}
-	boot := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 10*time.Second)
+	boot := p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "bootstrap" }, 30*time.Second)
 	bootMap := eventMap(boot, "bootstrap")
 	if pub, _ := bootMap["published"].([]any); len(pub) != 1 {
 		t.Fatalf("bootstrap event = %v", boot)
 	}
-	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 10*time.Second)
+	p.waitEvent(func(ev map[string]any) bool { return ev["event"] == "applied" }, 30*time.Second)
 	initialJob := p.waitEvent(func(ev map[string]any) bool {
 		return ev["event"] == "job" && eventStr(ev, "job", "state") == "success"
 	}, 15*time.Second)

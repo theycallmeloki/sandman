@@ -287,7 +287,7 @@ func TestProducerDispositionCancelAndKillRecordNegative(t *testing.T) {
 		if err := d.store.CreateRepo("src"); err != nil {
 			t.Fatal(err)
 		}
-		c1 := ibCommit(t, d.store, "src", "master", map[string]string{"a.txt": "one"})
+		ibCommit(t, d.store, "src", "master", map[string]string{"a.txt": "one"})
 		if err := d.createPipeline(client.Pipeline{
 			Name:      "disp-cancel",
 			Transform: &client.Transform{Cmd: []string{"true"}},
@@ -295,7 +295,9 @@ func TestProducerDispositionCancelAndKillRecordNegative(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("create cancel pipeline: %v", err)
 		}
-		d.triggerForCommit(c1)
+		// createPipeline schedules the head job for the existing src commit;
+		// triggering the same commit again can race that spawn into a second
+		// job for the same input pairing.
 		var jobID string
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
