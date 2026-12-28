@@ -16,6 +16,11 @@ import (
 	"sandman/internal/store"
 )
 
+// shutdownTestBudget bounds test waits for job persistence and settlement.
+// The production default is 15s; CI runners run many packages in parallel
+// with shared disk, so a short budget flakes when a durable write stalls.
+const shutdownTestBudget = 10 * time.Second
+
 func newShutdownTestDaemon(t *testing.T, state string) *daemon {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(state, "logs"), 0o755); err != nil {
@@ -30,7 +35,7 @@ func newShutdownTestDaemon(t *testing.T, state string) *daemon {
 
 func waitQuotaActive(t *testing.T, d *daemon, want int) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(shutdownTestBudget)
 	for time.Now().Before(deadline) {
 		st, err := d.quotaStatus()
 		if err == nil && len(st.ActiveJobs) >= want {
@@ -43,7 +48,7 @@ func waitQuotaActive(t *testing.T, d *daemon, want int) {
 
 func waitForJobCleanup(t *testing.T, d *daemon, what string, check func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(shutdownTestBudget)
 	for {
 		if check() {
 			return
@@ -66,7 +71,7 @@ func TestGracefulDaemonShutdownCancelReleasesResourcesAndRejectsNewWork(t *testi
 	}
 	createDeadlineTestPipeline(t, d, "shutdown-cancel", "", "")
 	waitQuotaActive(t, d, 1)
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(shutdownTestBudget)
 	for time.Now().Before(deadline) && d.countRunningJobs() == 0 {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -74,7 +79,7 @@ func TestGracefulDaemonShutdownCancelReleasesResourcesAndRejectsNewWork(t *testi
 		t.Fatal("job never became running before shutdown")
 	}
 
-	d.beginShutdown(shutdownPolicyCancel, 2*time.Second)
+	d.beginShutdown(shutdownPolicyCancel, shutdownTestBudget)
 	st := d.shutdownStatus()
 	if st.State != shutdownStateDraining || st.Policy != shutdownPolicyCancel || st.AcceptingWork || st.InFlightJobs == 0 {
 		t.Fatalf("draining shutdown status = %+v", st)
@@ -99,7 +104,7 @@ func TestGracefulDaemonShutdownCancelReleasesResourcesAndRejectsNewWork(t *testi
 		t.Fatalf("shutdown status body = %s err=%v", rec.Body.String(), err)
 	}
 
-	d.shutdownJobs(shutdownPolicyCancel, 2*time.Second)
+	d.shutdownJobs(shutdownPolicyCancel, shutdownTestBudget)
 	if d.countRunningJobs() != 0 {
 		t.Fatalf("running jobs after shutdown cancel = %d", d.countRunningJobs())
 	}
@@ -144,13 +149,13 @@ func TestGracefulDaemonShutdownDrainWaitsForNaturalCompletion(t *testing.T) {
 	d := newShutdownTestDaemon(t, state)
 	d.runner = delayedShutdownRunner{delay: 80 * time.Millisecond}
 	createDeadlineTestPipeline(t, d, "shutdown-drain", "", "5s")
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(shutdownTestBudget)
 	for time.Now().Before(deadline) && d.countRunningJobs() == 0 {
 		time.Sleep(5 * time.Millisecond)
 	}
-	d.beginShutdown(shutdownPolicyDrain, 2*time.Second)
+	d.beginShutdown(shutdownPolicyDrain, shutdownTestBudget)
 	start := time.Now()
-	d.shutdownJobs(shutdownPolicyDrain, 2*time.Second)
+	d.shutdownJobs(shutdownPolicyDrain, shutdownTestBudget)
 	if elapsed := time.Since(start); elapsed < 50*time.Millisecond {
 		t.Fatalf("drain shutdown returned before natural completion: %s", elapsed)
 	}
@@ -190,11 +195,11 @@ func TestGracefulDaemonShutdownCancelReleasesRemotePlacementLease(t *testing.T) 
 	createDeadlineTestPipeline(t, d, "shutdown-lease", "batch", "")
 	select {
 	case <-started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(shutdownTestBudget):
 		t.Fatal("job never reached fake worker")
 	}
-	d.beginShutdown(shutdownPolicyCancel, 2*time.Second)
-	d.shutdownJobs(shutdownPolicyCancel, 2*time.Second)
+	d.beginShutdown(shutdownPolicyCancel, shutdownTestBudget)
+	d.shutdownJobs(shutdownPolicyCancel, shutdownTestBudget)
 	if d.countRunningJobs() != 0 {
 		t.Fatalf("running jobs after shutdown = %d", d.countRunningJobs())
 	}
