@@ -87,6 +87,8 @@ scan_blocking() {
 
 scan_blocking "private key block" \
   '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'
+scan_blocking "Clive-specific or private operator reference" \
+  'transparentlyrotatableproxy\.site|miladyosregistry|(^|[^A-Za-z0-9_-])(pemqual|Clivetech|clivetech|baserow)([^A-Za-z0-9_-]|$)'
 
 # ---------------------------------------------------------------------------
 # 2b. The residual ledger must stay an accountable debt list.

@@ -143,6 +143,11 @@ if [ "$mismatch" -ne 0 ]; then
 fi
 printf 'release-check: pin matches %s\n' "$expected"
 
+# Public/private boundary and release-hygiene gate. Secret scanning runs in
+# CI with the pinned gitleaks binary; the local gate stays dependency-free.
+printf 'release-check: gate: public/private release hygiene\n' >&2
+./scripts/release-hygiene.sh || fail "gate failed: release hygiene"
+
 # Lifecycle/state docs policy plus bounded deterministic qualification gates.
 # The label after "gate failed:" names the failing gate; each underlying make
 # target keeps its own -count=1 and -timeout bounds.

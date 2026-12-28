@@ -105,9 +105,24 @@ jobs:
           name: sandman-pipelines-sdk-dist
           path: dist/sdk/*
 
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check public/private release hygiene
+        run: ./scripts/release-hygiene.sh
+
+      - name: Scan the working tree for secrets
+        run: ./scripts/secret-scan.sh --tree
+
   publish:
     if: startsWith(github.ref, 'refs/tags/sdk-v')
-    needs: test-and-package
+    needs: [test-and-package, hygiene]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
