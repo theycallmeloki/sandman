@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -275,8 +276,12 @@ func (b *blockingRunner) Kill(name string) error {
 	ch, ok := b.alive[name]
 	delete(b.alive, name)
 	b.mu.Unlock()
-	if ok {
-		close(ch)
+	if !ok {
+		// Match the production runners: killing a container that has not
+		// registered yet is an error so the cancel loop retries rather than
+		// abandoning a job that is about to block.
+		return errors.New("blockingRunner: no such container")
 	}
+	close(ch)
 	return nil
 }
