@@ -66,8 +66,6 @@ import { exerciseRouteFlow } from "./browser/navigation.mjs";
 export { BROWSER_FIXTURE, isLocalDashboardURL, parseCDPBuffer };
 
 async function runSmoke(opts) {
-  const started = Date.now();
-  const deadline = started + opts.timeoutMs;
   const tempRoot = mkdtempSync(path.join(tmpdir(), "sandman-dashboard-smoke-"));
   const stateDir = path.join(tempRoot, "state");
   const chromeProfile = path.join(tempRoot, "chrome-profile");
@@ -86,6 +84,10 @@ async function runSmoke(opts) {
       );
     }
     const daemonBin = resolveDaemonBinary(opts, tempRoot);
+    // Start the bounded smoke window after the optional build: a cold Go
+    // build must not consume the daemon/browser deadline or the outer timeout.
+    const started = Date.now();
+    const deadline = started + opts.timeoutMs;
     const port = await freePort();
     const baseURL = `http://127.0.0.1:${port}`;
 

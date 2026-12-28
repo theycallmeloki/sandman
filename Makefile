@@ -104,7 +104,7 @@ test-browser-smoke:
 	  echo "test-browser-smoke: SKIP: Chrome/Chromium not found; install google-chrome/chromium or set CHROME_BIN (set SANDMAN_BROWSER_SMOKE_REQUIRE=1 to fail instead)"; \
 	  exit 0; \
 	fi; \
-	wall_seconds="$$(( $(BROWSER_SMOKE_TIMEOUT_MS) / 1000 + 15 ))"; \
+	wall_seconds="$$(( $(BROWSER_SMOKE_TIMEOUT_MS) / 1000 + 90 ))"; \
 	if command -v timeout >/dev/null 2>&1; then \
 	  timeout "$$wall_seconds" "$$node_bin" scripts/dashboard-browser-smoke.mjs --chrome "$$chrome" --timeout-ms "$(BROWSER_SMOKE_TIMEOUT_MS)"; \
 	else \

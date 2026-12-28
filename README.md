@@ -45,7 +45,7 @@ binary only after verification:
 
 ```sh
 VERSION=x.y.z  # published release, no leading v
-asset=sandman-linux-amd64  # or sandman-linux-arm64, -darwin-amd64, -darwin-arm64
+asset=sandman-linux-amd64  # or sandman-linux-arm64, sandman-darwin-amd64, sandman-darwin-arm64
 base="https://github.com/theycallmeloki/sandman/releases/download/v$VERSION"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/sandman-install.XXXXXX")" || exit 1
 curl -fsSL "$base/$asset" -o "$tmp/$asset" || \

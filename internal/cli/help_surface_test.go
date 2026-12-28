@@ -171,7 +171,9 @@ func helpSurfaceNormalizeHost(s string) string {
 	if err != nil || host == "" {
 		return s
 	}
-	return strings.ReplaceAll(s, host, "<hostname>")
+	s = strings.ReplaceAll(s, host, "<hostname>")
+	// The daemon default sanitizes dots to hyphens before printing the name.
+	return strings.ReplaceAll(s, strings.ReplaceAll(host, ".", "-"), "<hostname>")
 }
 
 func helpSurfaceBaselinePath() string {
