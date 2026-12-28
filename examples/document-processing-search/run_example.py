@@ -1294,7 +1294,15 @@ class Driver:
             int(updated["index"].get("version") or 0) >= 2,
             f"index pipeline version did not advance: {updated['index']!r}",
         )
-        explain = self.cli_json("explain", "pipeline", "index", "--json")
+        deadline = time.monotonic() + 30.0
+        explain: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            explain = self.cli_json("explain", "pipeline", "index", "--json")
+            placement = explain.get("placement") or {}
+            reason = str(explain.get("reason", ""))
+            if placement.get("label") == "gpu" and "gpu" in reason.lower() and "no execution host" in reason.lower():
+                break
+            time.sleep(0.1)
         placement = explain.get("placement") or {}
         self.expect("gpu.placement", placement.get("label"), "gpu", "placement label")
         self.expect("gpu.placement", placement.get("gpuRequest"), 1, "placement gpuRequest")

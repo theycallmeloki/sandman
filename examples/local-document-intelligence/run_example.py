@@ -1722,7 +1722,15 @@ class Driver:
             f"embed pipeline version did not advance: {updated['embed']!r}",
         )
         self.pass_check("gpu.apply", f"embed v{updated['embed'].get('version')}")
-        explain = self.cli_json("explain", "pipeline", "embed", "--json")
+        expected_reason = 'no execution host bearing placement label "gpu" with 1 free GPUs'
+        deadline = time.monotonic() + 30.0
+        explain: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            explain = self.cli_json("explain", "pipeline", "embed", "--json")
+            placement = explain.get("placement") or {}
+            if placement.get("label") == "gpu" and str(explain.get("reason", "")) == expected_reason:
+                break
+            time.sleep(0.1)
         placement = explain.get("placement") or {}
         self.expect("gpu.placement", placement.get("label"), "gpu", "placement label")
         self.expect("gpu.placement", placement.get("gpuRequest"), 1, "placement gpuRequest")
@@ -1745,7 +1753,7 @@ class Driver:
         self.expect(
             "gpu.placement",
             reason,
-            'no execution host bearing placement label "gpu" with 1 free GPUs',
+            expected_reason,
             "placement waiting reason",
         )
         post_embed_jobs = self.jobs("embed")
