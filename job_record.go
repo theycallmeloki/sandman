@@ -198,7 +198,7 @@ type jobRec struct {
 	// and tie-break values. Explain renders this stored snapshot verbatim
 	// instead of re-scoring against newer registry state. Absent on legacy
 	// job records.
-	PlacementDecision *PlacementDecision `json:"placementDecision,omitempty"`
+	PlacementDecision *client.PlacementDecision `json:"placementDecision,omitempty"`
 }
 
 // The immutable execution-request bindings live in internal/execution;

@@ -1333,12 +1333,7 @@ func (d *daemon) explainWorker(name string) (client.ExplainWorker, error) {
 	out.Capacity.FreeGPUs = snap.FreeGPUs
 	for _, g := range snap.Gpus {
 		out.Capacity.GPUMemoryMiB += g.MemoryMiB
-		out.Capacity.GPUDevices = append(out.Capacity.GPUDevices, client.ExplainGPUDevice{
-			Index:     g.Index,
-			Name:      g.Name,
-			MemoryMiB: g.MemoryMiB,
-			Busy:      g.Busy,
-		})
+		out.Capacity.GPUDevices = append(out.Capacity.GPUDevices, client.ExplainGPUDevice(g))
 	}
 	if found {
 		if snap.Live {

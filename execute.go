@@ -1,7 +1,7 @@
 package main
 
 // Job execution: runJob and the execution-backend seam — the
-// containerRunner/processRunner that run one pipeline transform, and the
+// runner.Container/runner.Process that run one pipeline transform, and the
 // datum execution glue. The rest of the control plane lives in
 // pipeline.go (spec validation + CRUD) and the job_*.go lifecycle files.
 
@@ -15,6 +15,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/jobs"
+	"sandman/internal/runner"
 )
 
 // jobRecordAdapter exposes a persisted job record to internal/jobs
@@ -311,7 +312,7 @@ func copyDir(src, dst string) int {
 // and stdin, plus the PathMap translating the execution-internal paths
 // (/sandman/out, /sandman/in/<side>, /sandman/view/<side>, /tmp) to the
 // staging directories the process backend runs against directly.
-func datumSpec(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) JobSpec {
+func datumSpec(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) runner.JobSpec {
 	pathMap := map[string]string{"/sandman/out": outDir}
 	for i := 0; i+1 < len(mounts); i += 2 {
 		if !strings.HasPrefix(mounts[i], "-v") {
@@ -324,7 +325,7 @@ func datumSpec(tr *client.Transform, nodeName, cname string, env []string, mount
 		container, _, _ := strings.Cut(rest, ":") // drop a ":ro"/":rw" mode
 		pathMap[container] = host
 	}
-	return JobSpec{
+	return runner.JobSpec{
 		Image:            tr.Image,
 		NodeName:         nodeName,
 		Name:             cname,
@@ -366,7 +367,7 @@ func (d *daemon) applyImageDigest(rec *jobRec, jx *jobExec) {
 	}
 	digest := jx.imageDigestValue()
 	if digest == "" && jx.host == nil && jx.imageExecuted() {
-		if resolver, ok := d.runner.(ImageDigester); ok {
+		if resolver, ok := d.runner.(runner.ImageDigester); ok {
 			if resolved, err := resolver.ImageDigest(jobExecutionImage(jx.pl.Pipeline.Transform)); err == nil {
 				digest = resolved
 			}
@@ -386,20 +387,6 @@ func (d *daemon) applyImageDigest(rec *jobRec, jx *jobExec) {
 func runDatumContainer(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) (int, string, string, *float64) {
 	spec := datumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, gpus)
 	spec.ResolveImageDigest = true // the worker's reply is the only evidence channel
-	res := containerRunner{}.Run(spec)
+	res := runner.Container{}.Run(spec)
 	return res.Code, res.Tail, res.ImageDigest, res.CPUSeconds
-}
-
-// shQuote single-quotes s for /bin/sh (busybox included).
-func shQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// joinSh renders argv as a single shell command, each element quoted.
-func joinSh(argv []string) string {
-	parts := make([]string, len(argv))
-	for i, a := range argv {
-		parts[i] = shQuote(a)
-	}
-	return strings.Join(parts, " ")
 }

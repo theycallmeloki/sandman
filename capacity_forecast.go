@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1070,7 +1071,7 @@ func (d *daemon) capacityDiagnosisSnapshot(now time.Time) CapacityDiagnosisInput
 			if wj.HostPin != "" && wj.HostPin != h.Name {
 				continue
 			}
-			if len(wj.RequiredLabels) > 0 && !placementHostHasLabel(h.Labels, wj.RequiredLabels[0]) {
+			if len(wj.RequiredLabels) > 0 && !slices.Contains(h.Labels, wj.RequiredLabels[0]) {
 				continue
 			}
 			if wj.GPURequest > 0 && h.GPUCount < wj.GPURequest {
@@ -1297,7 +1298,7 @@ func buildCapacityDiagnosis(snap CapacitySnapshot, rep client.CapacityReport, hi
 				if h.Drained || h.Disabled {
 					continue
 				}
-				if placementHostHasLabel(h.Labels, wj.RequiredLabels[0]) {
+				if slices.Contains(h.Labels, wj.RequiredLabels[0]) {
 					matched = true
 					break
 				}

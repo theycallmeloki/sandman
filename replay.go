@@ -26,18 +26,16 @@ package main
 // items whose recorded outcome or input binding cannot be reconstructed.
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/runner"
 )
 
 // replayCreateMu serializes replay creation (idempotency scan + job record
@@ -46,34 +44,15 @@ import (
 // rare and the critical section is short.
 var replayCreateMu sync.Mutex
 
-// imageAvailabilityChecker is the optional Runner capability that checks
+// imageAvailabilityChecker is the optional backend capability that checks
 // whether an image reference/digest is locally available before a replay
-// starts. containerRunner implements it; the processRunner has no image
+// starts. runner.Container implements it. The process backend has no image
 // concept and is skipped.
 type imageAvailabilityChecker interface {
 	ImageAvailable(image string) error
 }
 
-// ImageAvailable verifies the pinned image is present in the local
-// container runtime without pulling. It is used only by replay preflight
-// so a missing recorded image is a clear synchronous error rather than a
-// late provisioning failure.
-func (containerRunner) ImageAvailable(image string) error {
-	if image == "" {
-		image = "alpine"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).CombinedOutput()
-	if err != nil {
-		msg := strings.TrimSpace(string(out))
-		if msg == "" {
-			msg = err.Error()
-		}
-		return fmt.Errorf("%s", msg)
-	}
-	return nil
-}
+var _ imageAvailabilityChecker = runner.Container{}
 
 // replayBranchFor returns the deterministic linked output branch of a
 // replay of origID. It is sanitized to a plain branch-name component and
@@ -99,12 +78,12 @@ func replayBranchFor(origID string) string {
 // is kept.
 func pinnedImageReference(originalImage, digest string) string {
 	if strings.Contains(originalImage, "@") {
-		if digestFromImageRef(originalImage) == digest {
+		if runner.DigestFromImageRef(originalImage) == digest {
 			return originalImage
 		}
-		return imageRepository(originalImage) + "@" + digest
+		return runner.ImageRepository(originalImage) + "@" + digest
 	}
-	repo := imageRepository(originalImage)
+	repo := runner.ImageRepository(originalImage)
 	if repo == "" {
 		repo = "alpine"
 	}
@@ -267,7 +246,7 @@ func (d *daemon) checkReplayImage(imageRef string) error {
 		}
 		return nil
 	}
-	if r, ok := d.runner.(ImageDigester); ok {
+	if r, ok := d.runner.(runner.ImageDigester); ok {
 		if _, err := r.ImageDigest(imageRef); err != nil {
 			return fmt.Errorf("recorded image %s is not available: %v", imageRef, err)
 		}
@@ -428,7 +407,7 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 		return result, fmt.Errorf("job %s has no recorded image digest (imageDigest is null); replay requires the recorded immutable digest and will not fall back to the latest image digest", orig.ID)
 	}
 	digest := strings.TrimSpace(*orig.ImageDigest)
-	if !validImageDigest(digest) {
+	if !runner.ValidImageDigest(digest) {
 		return result, fmt.Errorf("job %s recorded image digest %q is not a valid OCI digest", orig.ID, digest)
 	}
 

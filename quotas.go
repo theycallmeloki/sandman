@@ -485,7 +485,7 @@ func quotaRequestForPipeline(pl pipelineRec) quotaRequest {
 			}
 			req.MemoryBytes = parsePlacementByteSize(rr.Memory)
 			req.DiskBytes = parsePlacementByteSize(rr.Disk)
-			req.GPUs = maxInt(rr.GPU, 0) * par
+			req.GPUs = max(rr.GPU, 0) * par
 		}
 		if rl := tr.ResourceLimits; rl != nil {
 			if req.CPUMillis == 0 && rl.CPU > 0 {

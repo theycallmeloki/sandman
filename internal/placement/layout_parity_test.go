@@ -1,4 +1,4 @@
-package main
+package placement
 
 // End-to-end parity tests for the extracted placement scoring layout:
 // versioned policy wire shape, deterministic ordering, unknown/stale
@@ -7,19 +7,14 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
-
-	"sandman/client"
 )
 
-func placementLayoutFixture(t *testing.T) (time.Time, []PlacementHost, PlacementRequest) {
+func placementLayoutFixture(t *testing.T) (time.Time, []Host, Request) {
 	t.Helper()
 	at := placementTestClock()
 	digestA := placementTestDigest("layout-parity-a")
@@ -27,16 +22,16 @@ func placementLayoutFixture(t *testing.T) (time.Time, []PlacementHost, Placement
 	fileA := 256 * placementTestMiB
 	fileB := 192 * placementTestMiB
 
-	var history []PlacementDurationSample
+	var history []DurationSample
 	for i, host := range []string{"worker-a", "worker-b"} {
 		base := int64(20+i*10) * int64(time.Second/time.Microsecond)
 		for j := range 3 {
-			history = append(history, PlacementDurationSample{
+			history = append(history, DurationSample{
 				Host: host, DurationMicros: base, At: at.Add(-time.Duration(j+1) * time.Minute),
 			})
 		}
 	}
-	req := PlacementRequest{
+	req := Request{
 		JobID: "job-layout", Pipeline: "pipe",
 		RequiredLabels:        []string{" batch ", "batch", ""},
 		RequireLabels:         []string{"gpu"},
@@ -45,16 +40,16 @@ func placementLayoutFixture(t *testing.T) (time.Time, []PlacementHost, Placement
 		MemoryRequestBytes:    placementTestGiB,
 		DiskRequestBytes:      2 * placementTestGiB,
 		SourceReadBytesPerSec: 200 * placementTestMiB,
-		InputFiles: []PlacementInputFile{
+		InputFiles: []InputFile{
 			{Digest: digestB, SizeBytes: fileB},
 			{Digest: digestA, SizeBytes: fileA},
 			{Digest: digestA, SizeBytes: fileA / 2},
 		},
 		History: history,
-		RequiredAffinity: []PlacementAffinityTerm{
+		RequiredAffinity: []AffinityTerm{
 			{Kind: "avoid_host", Target: "worker-z"},
 		},
-		SoftAffinity: []PlacementAffinityTerm{
+		SoftAffinity: []AffinityTerm{
 			{Kind: "prefer_label", Target: "gpu"},
 			{Kind: "prefer_host", Target: "worker-a"},
 			{Kind: "prefer_host", Target: "worker-b"},
@@ -64,23 +59,23 @@ func placementLayoutFixture(t *testing.T) (time.Time, []PlacementHost, Placement
 			"worker-a": {2000, 4000, 6000},
 			"worker-b": {5000, 5000, 5000},
 		}),
-		ObjectStore: &PlacementObjectStoreHint{
+		ObjectStore: &ObjectStoreHint{
 			Enabled: true, Available: true, CoverageKnown: true,
 			CoveredDigests: []string{digestA, digestB},
 			Source:         "configured", ObservedAt: at,
 			ReadRateBytesPerSec: 400 * placementTestMiB,
 		},
-		LocalityHints: []PlacementLocalityHint{
+		LocalityHints: []LocalityHint{
 			{Kind: "host_zone", Host: "worker-a", Zone: "zone-a", Source: "configured"},
 			{Kind: "host_zone", Host: "worker-b", Zone: "zone-b", Source: "configured"},
 		},
 	}
-	mkHost := func(name string, idx int, cacheDigests []string, cpu, link int64) PlacementHost {
+	mkHost := func(name string, idx int, cacheDigests []string, cpu, link int64) Host {
 		health := "healthy"
 		if idx%2 == 1 {
 			health = "degraded"
 		}
-		return placementTestHost(at, PlacementHost{
+		return placementTestHost(at, Host{
 			Name: name, Labels: []string{"batch", "gpu"},
 			CPUCapacityMillis: cpu, MemoryCapacityBytes: 32 * placementTestGiB, DiskCapacityBytes: 200 * placementTestGiB,
 			MaxInFlight: 8, InFlight: idx, WaitingOnHost: idx % 2,
@@ -95,13 +90,13 @@ func placementLayoutFixture(t *testing.T) (time.Time, []PlacementHost, Placement
 	}
 	alpha := mkHost("worker-a", 1, []string{digestA, digestB}, 8000, 200*placementTestMiB)
 	beta := mkHost("worker-b", 0, []string{digestA}, 4000, 100*placementTestMiB)
-	return at, []PlacementHost{beta, alpha}, req
+	return at, []Host{beta, alpha}, req
 }
 
 // placementLayoutReverse flips every ordering-sensitive input slice and host
 // field so a deterministic evaluator must produce byte-identical output.
-func placementLayoutReverse(hosts []PlacementHost, req PlacementRequest) ([]PlacementHost, PlacementRequest) {
-	revHosts := make([]PlacementHost, len(hosts))
+func placementLayoutReverse(hosts []Host, req Request) ([]Host, Request) {
+	revHosts := make([]Host, len(hosts))
 	for i := range hosts {
 		src := hosts[len(hosts)-1-i]
 		cp := src
@@ -159,20 +154,20 @@ func TestPlacementPolicyVersionWireParity(t *testing.T) {
 	at, hosts, req := placementLayoutFixture(t)
 	cases := []struct {
 		name         string
-		policy       PlacementPolicy
-		wantWeights  PlacementWeights
+		policy       Policy
+		wantWeights  Weights
 		wantPredict  bool
 		wantLocality bool
 	}{
 		{
 			name:        "placement-policy-v1",
-			policy:      PlacementPolicyForTTL(30 * time.Second),
-			wantWeights: PlacementWeights{Load: 250, Cache: 250, Transfer: 150, Queue: 150, History: 100, Health: 50, Affinity: 50},
+			policy:      PolicyForTTL(30 * time.Second),
+			wantWeights: Weights{Load: 250, Cache: 250, Transfer: 150, Queue: 150, History: 100, Health: 50, Affinity: 50},
 		},
 		{
 			name:   "placement-policy-v2",
 			policy: placementV2Policy(at, false),
-			wantWeights: PlacementWeights{
+			wantWeights: Weights{
 				Load: 200, Cache: 250, Transfer: 150, Queue: 150,
 				History: 100, Health: 50, Affinity: 50, PredictedHeadroom: 50,
 			},
@@ -181,14 +176,14 @@ func TestPlacementPolicyVersionWireParity(t *testing.T) {
 		{
 			name:         "placement-policy-v3",
 			policy:       localityTestPolicy(localityTestConfig(false)),
-			wantWeights:  PlacementWeights{Load: 250, Cache: 250, Transfer: 150, Queue: 150, History: 100, Health: 50, Affinity: 50},
+			wantWeights:  Weights{Load: 250, Cache: 250, Transfer: 150, Queue: 150, History: 100, Health: 50, Affinity: 50},
 			wantLocality: true,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dec := EvaluatePlacement(hosts, req, at, tc.policy)
-			if dec.SchemaVersion != PlacementSchemaVersionV1 || dec.ScoringPolicyVersion != tc.name {
+			dec := Evaluate(hosts, req, at, tc.policy)
+			if dec.SchemaVersion != SchemaVersionV1 || dec.ScoringPolicyVersion != tc.name {
 				t.Fatalf("decision identity = schema %d policy %q", dec.SchemaVersion, dec.ScoringPolicyVersion)
 			}
 			if dec.Mode != "worker" || dec.Chosen == nil || len(dec.Candidates) != 2 {
@@ -203,7 +198,7 @@ func TestPlacementPolicyVersionWireParity(t *testing.T) {
 			if got := dec.Chosen.Factors.Locality != nil; got != tc.wantLocality {
 				t.Fatalf("locality presence = %v, want %v", got, tc.wantLocality)
 			}
-			if reason := validatePlacementExplainDecision(&dec); reason != "" {
+			if reason := ValidateDecision(&dec); reason != "" {
 				t.Fatalf("valid %s decision rejected: %s", tc.name, reason)
 			}
 
@@ -228,7 +223,7 @@ func TestPlacementPolicyVersionWireParity(t *testing.T) {
 			}
 
 			revHosts, revReq := placementLayoutReverse(hosts, req)
-			rev := EvaluatePlacement(revHosts, revReq, at, tc.policy)
+			rev := Evaluate(revHosts, revReq, at, tc.policy)
 			revRaw, err := json.Marshal(rev)
 			if err != nil {
 				t.Fatalf("marshal reversed decision: %v", err)
@@ -243,7 +238,7 @@ func TestPlacementPolicyVersionWireParity(t *testing.T) {
 func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 	at := placementTestClock()
 	digest := placementTestDigest("failclosed-input")
-	stale := placementTestHost(at, PlacementHost{
+	stale := placementTestHost(at, Host{
 		Name: "worker-stale", Labels: []string{"batch"},
 		CPUCapacityMillis: 8000, MemoryCapacityBytes: 16 * placementTestGiB,
 		DiskCapacityBytes: 100 * placementTestGiB, MaxInFlight: 4,
@@ -253,14 +248,14 @@ func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 		Health:            "healthy", HealthReportedAt: at.Add(-5 * time.Minute),
 		CacheReportedAt: at.Add(-5 * time.Minute),
 	})
-	req := PlacementRequest{
+	req := Request{
 		JobID: "job-failclosed", Pipeline: "pipe",
 		RequiredLabels: []string{"batch"},
-		InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 10 * placementTestMiB}},
+		InputFiles:     []InputFile{{Digest: digest, SizeBytes: 10 * placementTestMiB}},
 	}
 
 	t.Run("v1 stale metrics fall back without fabricating measurements", func(t *testing.T) {
-		dec := EvaluatePlacement([]PlacementHost{stale}, req, at, PlacementPolicyForTTL(30*time.Second))
+		dec := Evaluate([]Host{stale}, req, at, PolicyForTTL(30*time.Second))
 		ch := dec.Chosen
 		if dec.Mode != "worker" || ch == nil || ch.Name != "worker-stale" || ch.Factors == nil {
 			t.Fatalf("stale v1 decision = %+v", dec)
@@ -299,7 +294,7 @@ func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 		staleReq.CapacityHistory = placementV2History(at.Add(-10*time.Minute), map[string][3]int{
 			"worker-stale": {5000, 5000, 5000},
 		})
-		advisory := EvaluatePlacement([]PlacementHost{freshCapacity}, staleReq, at, placementV2Policy(at, false))
+		advisory := Evaluate([]Host{freshCapacity}, staleReq, at, placementV2Policy(at, false))
 		if advisory.Mode != "worker" || advisory.Chosen == nil || advisory.Chosen.Factors.PredictedHeadroom == nil {
 			t.Fatalf("v2 advisory stale decision = %+v", advisory)
 		}
@@ -311,7 +306,7 @@ func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 			!slices.Equal(advisory.Chosen.UnknownMetrics, []string{"cpu", "disk", "memory", "slots"}) {
 			t.Fatalf("v2 advisory unknown projection = %+v", advisory.Chosen)
 		}
-		strict := EvaluatePlacement([]PlacementHost{freshCapacity}, staleReq, at, placementV2Policy(at, true))
+		strict := Evaluate([]Host{freshCapacity}, staleReq, at, placementV2Policy(at, true))
 		wantStrictReason := placementPredictionStrictRefusalReason("prediction_stale", "stale_history")
 		if strict.Mode != "unplaceable" || strict.Chosen != nil || strict.WaitingReason != wantStrictReason {
 			t.Fatalf("v2 strict stale decision = mode %q waiting %q chosen %+v", strict.Mode, strict.WaitingReason, strict.Chosen)
@@ -323,7 +318,7 @@ func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 			t.Fatalf("v2 strict stale rejected = %+v", strict.RejectedCandidates)
 		}
 
-		unknownStrict := EvaluatePlacement([]PlacementHost{freshCapacity}, req, at, placementV2Policy(at, true))
+		unknownStrict := Evaluate([]Host{freshCapacity}, req, at, placementV2Policy(at, true))
 		wantUnknownReason := placementPredictionStrictRefusalReason("prediction_unknown", "no_history_samples")
 		if unknownStrict.Mode != "unplaceable" || unknownStrict.Chosen != nil ||
 			unknownStrict.WaitingReason != wantUnknownReason {
@@ -340,7 +335,7 @@ func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 		cfg := localityTestConfig(false)
 		cfg.Scheduling.Locality.PreferredZone = ""
 		cfg.Scheduling.Locality.HostZones = nil
-		advisory := EvaluatePlacement([]PlacementHost{stale}, req, at, localityTestPolicy(cfg))
+		advisory := Evaluate([]Host{stale}, req, at, localityTestPolicy(cfg))
 		if advisory.Mode != "worker" || advisory.Chosen == nil || advisory.Chosen.Factors.Locality == nil {
 			t.Fatalf("v3 advisory stale decision = %+v", advisory)
 		}
@@ -363,7 +358,7 @@ func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 		strictCfg := localityTestConfig(true)
 		strictCfg.Scheduling.Locality.PreferredZone = ""
 		strictCfg.Scheduling.Locality.HostZones = nil
-		strict := EvaluatePlacement([]PlacementHost{stale}, req, at, localityTestPolicy(strictCfg))
+		strict := Evaluate([]Host{stale}, req, at, localityTestPolicy(strictCfg))
 		wantReason := placementLocalityStrictRefusalReason("locality_stale", "host link metric stale")
 		if strict.Mode != "unplaceable" || strict.Chosen != nil || strict.WaitingReason != wantReason {
 			t.Fatalf("v3 strict stale decision = mode %q waiting %q", strict.Mode, strict.WaitingReason)
@@ -379,8 +374,8 @@ func TestPlacementUnknownStaleFailClosedAllPolicies(t *testing.T) {
 
 func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 	at := placementTestClock()
-	mkHost := func(name string) PlacementHost {
-		return placementTestHost(at, PlacementHost{
+	mkHost := func(name string) Host {
+		return placementTestHost(at, Host{
 			Name: name, Labels: []string{"batch"},
 			CPUCapacityMillis: 4000, MemoryCapacityBytes: 4000, DiskCapacityBytes: 4000,
 			MaxInFlight: 4, LinkBytesPerSec: 100 << 20,
@@ -398,7 +393,7 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 	missingLink := mkHost("missing-link")
 	missingLink.LinkBytesPerSec = 0
 	okHost := mkHost("ok")
-	hosts := []PlacementHost{drained, disabled, unhealthy, noLabel, missingLink, okHost}
+	hosts := []Host{drained, disabled, unhealthy, noLabel, missingLink, okHost}
 
 	v3StrictCfg := localityTestConfig(true)
 	v3StrictCfg.Scheduling.Locality.PreferredZone = ""
@@ -408,12 +403,12 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 	v3AdvisoryCfg.Scheduling.Locality.HostZones = nil
 
 	v2History := placementV2History(at, map[string][3]int{"ok": {5000, 5000, 5000}})
-	baseReq := PlacementRequest{
+	baseReq := Request{
 		JobID: "job-precedence", Pipeline: "pipe",
 		RequiredLabels: []string{"batch"},
 	}
 
-	checkRejected := func(t *testing.T, dec PlacementDecision, name, code, detail string) {
+	checkRejected := func(t *testing.T, dec Decision, name, code, detail string) {
 		t.Helper()
 		for _, rj := range dec.RejectedCandidates {
 			if rj.Name == name {
@@ -426,7 +421,7 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 		}
 		t.Fatalf("rejected candidate %q missing: %+v", name, dec.RejectedCandidates)
 	}
-	checkPinUnplaceable := func(t *testing.T, dec PlacementDecision, pin, code, detail string) {
+	checkPinUnplaceable := func(t *testing.T, dec Decision, pin, code, detail string) {
 		t.Helper()
 		want := placementHostPinIneligibleReason(pin, code, detail)
 		if dec.Mode != "unplaceable" || dec.Chosen != nil || dec.WaitingReason != want {
@@ -452,8 +447,8 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 	}
 
 	t.Run("v1 administers overrides before hard constraints and pins are strict", func(t *testing.T) {
-		policy := PlacementPolicyForTTL(30 * time.Second)
-		dec := EvaluatePlacement(hosts, baseReq, at, policy)
+		policy := PolicyForTTL(30 * time.Second)
+		dec := Evaluate(hosts, baseReq, at, policy)
 		checkRejected(t, dec, "drained", "admin_drained", "administrative drain")
 		checkRejected(t, dec, "disabled", "admin_disabled", "administrative disable")
 		checkRejected(t, dec, "unhealthy", "unhealthy", "worker reported health unhealthy")
@@ -464,24 +459,24 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 
 		pinOK := baseReq
 		pinOK.HostPin = "missing-link"
-		ok := EvaluatePlacement(hosts, pinOK, at, policy)
+		ok := Evaluate(hosts, pinOK, at, policy)
 		if ok.Mode != "worker" || ok.Chosen == nil || ok.Chosen.Name != "missing-link" ||
 			ok.Chosen.DecidedBy != placementDecidedByOverride {
 			t.Fatalf("v1 pin to linkless host = %+v", ok.Chosen)
 		}
 		pinBad := baseReq
 		pinBad.HostPin = "no-label"
-		checkPinUnplaceable(t, EvaluatePlacement(hosts, pinBad, at, policy), "no-label", "label_mismatch", "missing required placement label(s): batch")
+		checkPinUnplaceable(t, Evaluate(hosts, pinBad, at, policy), "no-label", "label_mismatch", "missing required placement label(s): batch")
 		pinDrained := baseReq
 		pinDrained.HostPin = "drained"
-		checkPinUnplaceable(t, EvaluatePlacement(hosts, pinDrained, at, policy), "drained", "admin_drained", "administrative drain")
+		checkPinUnplaceable(t, Evaluate(hosts, pinDrained, at, policy), "drained", "admin_drained", "administrative drain")
 	})
 
 	t.Run("v2 strict prediction runs after hard constraints and before pin fallback", func(t *testing.T) {
 		req := baseReq
 		req.CapacityHistory = v2History
 		strict := placementV2Policy(at, true)
-		dec := EvaluatePlacement(hosts, req, at, strict)
+		dec := Evaluate(hosts, req, at, strict)
 		checkRejected(t, dec, "drained", "admin_drained", "administrative drain")
 		checkRejected(t, dec, "unhealthy", "unhealthy", "worker reported health unhealthy")
 		checkRejected(t, dec, "no-label", "label_mismatch", "missing required placement label(s): batch")
@@ -493,17 +488,17 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 		pin := baseReq
 		pin.HostPin = "missing-link"
 		pin.CapacityHistory = v2History
-		checkPinUnplaceable(t, EvaluatePlacement(hosts, pin, at, strict), "missing-link", "prediction_unknown", "missing_history_metric")
+		checkPinUnplaceable(t, Evaluate(hosts, pin, at, strict), "missing-link", "prediction_unknown", "missing_history_metric")
 		pinDrained := baseReq
 		pinDrained.CapacityHistory = v2History
 		pinDrained.HostPin = "drained"
-		checkPinUnplaceable(t, EvaluatePlacement(hosts, pinDrained, at, strict), "drained", "admin_drained", "administrative drain")
+		checkPinUnplaceable(t, Evaluate(hosts, pinDrained, at, strict), "drained", "admin_drained", "administrative drain")
 
 		advisoryReq := baseReq
 		advisoryReq.CapacityHistory = v2History
 		advisoryPin := advisoryReq
 		advisoryPin.HostPin = "missing-link"
-		advisory := EvaluatePlacement(hosts, advisoryPin, at, placementV2Policy(at, false))
+		advisory := Evaluate(hosts, advisoryPin, at, placementV2Policy(at, false))
 		if advisory.Mode != "worker" || advisory.Chosen == nil || advisory.Chosen.Name != "missing-link" {
 			t.Fatalf("v2 advisory pin decision = mode %q chosen %+v", advisory.Mode, advisory.Chosen)
 		}
@@ -511,7 +506,7 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 
 	t.Run("v3 strict locality runs before pin fallback and admin still wins", func(t *testing.T) {
 		policy := localityTestPolicy(v3StrictCfg)
-		dec := EvaluatePlacement(hosts, baseReq, at, policy)
+		dec := Evaluate(hosts, baseReq, at, policy)
 		checkRejected(t, dec, "drained", "admin_drained", "administrative drain")
 		checkRejected(t, dec, "unhealthy", "unhealthy", "worker reported health unhealthy")
 		checkRejected(t, dec, "no-label", "label_mismatch", "missing required placement label(s): batch")
@@ -522,13 +517,13 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 
 		pin := baseReq
 		pin.HostPin = "missing-link"
-		checkPinUnplaceable(t, EvaluatePlacement(hosts, pin, at, policy), "missing-link", "locality_unknown", "host link metric missing")
+		checkPinUnplaceable(t, Evaluate(hosts, pin, at, policy), "missing-link", "locality_unknown", "host link metric missing")
 		pinDrained := baseReq
 		pinDrained.HostPin = "drained"
-		checkPinUnplaceable(t, EvaluatePlacement(hosts, pinDrained, at, policy), "drained", "admin_drained", "administrative drain")
+		checkPinUnplaceable(t, Evaluate(hosts, pinDrained, at, policy), "drained", "admin_drained", "administrative drain")
 		pinOK := baseReq
 		pinOK.HostPin = "ok"
-		ok := EvaluatePlacement(hosts, pinOK, at, policy)
+		ok := Evaluate(hosts, pinOK, at, policy)
 		if ok.Mode != "worker" || ok.Chosen == nil || ok.Chosen.Name != "ok" ||
 			ok.Chosen.DecidedBy != placementDecidedByOverride {
 			t.Fatalf("v3 strict pin to eligible host = %+v", ok.Chosen)
@@ -536,130 +531,27 @@ func TestPlacementPrecedenceAndPinRefusalAcrossPolicies(t *testing.T) {
 
 		advisoryPin := baseReq
 		advisoryPin.HostPin = "missing-link"
-		advisory := EvaluatePlacement(hosts, advisoryPin, at, localityTestPolicy(v3AdvisoryCfg))
+		advisory := Evaluate(hosts, advisoryPin, at, localityTestPolicy(v3AdvisoryCfg))
 		if advisory.Mode != "worker" || advisory.Chosen == nil || advisory.Chosen.Name != "missing-link" {
 			t.Fatalf("v3 advisory pin decision = mode %q chosen %+v", advisory.Mode, advisory.Chosen)
 		}
 	})
 }
 
-func TestPlacementExplainStoredVersionsAndMalformedFailClosed(t *testing.T) {
-	at, hosts, req := placementLayoutFixture(t)
-	policies := []struct {
-		name   string
-		policy PlacementPolicy
-	}{
-		{"v1", PlacementPolicyForTTL(30 * time.Second)},
-		{"v2", placementV2Policy(at, false)},
-		{"v3", localityTestPolicy(localityTestConfig(false))},
-	}
-	d := newExplainTestDaemon(t)
-	var base PlacementDecision
-	for _, p := range policies {
-		dec := EvaluatePlacement(hosts, req, at, p.policy)
-		if reason := validatePlacementExplainDecision(&dec); reason != "" {
-			t.Fatalf("%s decision rejected: %s", p.name, reason)
-		}
-		if base.SchemaVersion == 0 {
-			base = dec
-		}
-		jobID := "job-explain-" + p.name
-		placementExplainSaveDecision(t, d, jobID, dec)
-		got, err := d.explainPlacement(jobID)
-		if err != nil {
-			t.Fatalf("explain %s: %v", p.name, err)
-		}
-		before, _ := json.Marshal(dec)
-		after, _ := json.Marshal(got.PlacementDecision)
-		if string(before) != string(after) {
-			t.Fatalf("explain %s changed stored decision", p.name)
-		}
-	}
-	for _, valid := range []PlacementDecision{
-		EvaluatePlacement(nil, PlacementRequest{JobID: "job-local", Pipeline: "pipe"}, at, PlacementPolicyForTTL(30*time.Second)),
-		EvaluatePlacement([]PlacementHost{{Name: "worker-x", Labels: []string{"other"}}}, PlacementRequest{JobID: "job-none", Pipeline: "pipe", RequiredLabels: []string{"batch"}}, at, PlacementPolicyForTTL(30*time.Second)),
-	} {
-		if reason := validatePlacementExplainDecision(&valid); reason != "" {
-			t.Fatalf("valid %s decision rejected: %s", valid.Mode, reason)
-		}
-	}
-	if reason := validatePlacementExplainDecision(nil); reason != "decision is nil" {
-		t.Fatalf("nil decision validation = %q", reason)
-	}
-
-	cases := []struct {
-		name   string
-		mutate func(*PlacementDecision)
-		want   string
-	}{
-		{"zero schema version", func(d *PlacementDecision) { d.SchemaVersion = 0 }, "unsupported schemaVersion 0"},
-		{"future schema version", func(d *PlacementDecision) { d.SchemaVersion = 2 }, "unsupported schemaVersion 2"},
-		{"blank policy version", func(d *PlacementDecision) { d.ScoringPolicyVersion = "  " }, "missing scoringPolicyVersion"},
-		{"unknown policy version", func(d *PlacementDecision) { d.ScoringPolicyVersion = "placement-policy-v9" }, `unknown scoringPolicyVersion "placement-policy-v9"`},
-		{"unknown mode", func(d *PlacementDecision) { d.Mode = "mystery" }, `unknown mode "mystery"`},
-		{"local default with chosen host", func(d *PlacementDecision) { d.Mode = "local_default" }, "local_default carries a chosen host"},
-		{"worker mode without chosen host", func(d *PlacementDecision) { d.Chosen = nil }, "worker mode has no chosen host"},
-		{"worker chosen host without name", func(d *PlacementDecision) {
-			cp := *d.Chosen
-			cp.Name = " "
-			d.Chosen = &cp
-		}, "worker chosen host has no name"},
-		{"unplaceable with chosen host", func(d *PlacementDecision) { d.Mode = "unplaceable" }, "unplaceable carries a chosen host"},
-	}
-	for i, tc := range cases {
-		bad := base
-		tc.mutate(&bad)
-		jobID := "job-malformed-" + string(rune('a'+i))
-		placementExplainSaveDecision(t, d, jobID, bad)
-		_, err := d.explainPlacement(jobID)
-		var pe *placementExplainErr
-		if !errors.As(err, &pe) || pe.status != http.StatusInternalServerError ||
-			pe.code != client.PlacementExplainCodeUnknown || pe.jobID != jobID ||
-			!strings.Contains(pe.message, "has an unknown placement decision: "+tc.want) {
-			t.Fatalf("%s error = %+v, want 500 placement_unknown containing %q", tc.name, err, tc.want)
-		}
-	}
-
-	// The HTTP handler preserves the structured unknown-decision error body
-	// and is deterministic across repeated reads.
-	mux := http.NewServeMux()
-	d.registerExplainPlacementRoutes(mux)
-	get := func() (int, placementExplainErrorBody, string) {
-		req := httptest.NewRequest("GET", "/api/v1/explain/placement/job-malformed-b", nil)
-		rr := httptest.NewRecorder()
-		mux.ServeHTTP(rr, req)
-		var body placementExplainErrorBody
-		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-			t.Fatalf("decode error body %q: %v", rr.Body.String(), err)
-		}
-		return rr.Code, body, rr.Body.String()
-	}
-	code, body, raw1 := get()
-	if code != http.StatusInternalServerError || body.Code != client.PlacementExplainCodeUnknown ||
-		body.JobID != "job-malformed-b" ||
-		!strings.Contains(body.Error, "has an unknown placement decision: unsupported schemaVersion 2") {
-		t.Fatalf("HTTP malformed decision = status %d body %+v", code, body)
-	}
-	_, _, raw2 := get()
-	if raw1 != raw2 {
-		t.Fatalf("malformed explain response is nondeterministic:\n%s\n%s", raw1, raw2)
-	}
-}
-
 func TestPlacementTieBreakDeterminismAcrossPolicyVersions(t *testing.T) {
 	at := placementTestClock()
-	mkHost := func(name string) PlacementHost {
-		return placementTestHost(at, PlacementHost{
+	mkHost := func(name string) Host {
+		return placementTestHost(at, Host{
 			Name: name, Labels: []string{"batch"},
 			CPUCapacityMillis: 4000, MemoryCapacityBytes: 4000, DiskCapacityBytes: 4000,
 			MaxInFlight: 4, LinkBytesPerSec: 100 << 20,
 			Gpus: []GpuInfo{{Index: 0}}, Health: "healthy",
 		})
 	}
-	hosts := []PlacementHost{mkHost("worker-b"), mkHost("worker-a")}
-	req := PlacementRequest{JobID: "job-tie-policies", Pipeline: "pipe", RequiredLabels: []string{"batch"}}
+	hosts := []Host{mkHost("worker-b"), mkHost("worker-a")}
+	req := Request{JobID: "job-tie-policies", Pipeline: "pipe", RequiredLabels: []string{"batch"}}
 
-	assertTie := func(t *testing.T, dec PlacementDecision, step, winner, runnerUp string) {
+	assertTie := func(t *testing.T, dec Decision, step, winner, runnerUp string) {
 		t.Helper()
 		if dec.Mode != "worker" || dec.Chosen == nil || dec.Chosen.Name != winner {
 			t.Fatalf("chosen = %+v mode %q, want %q", dec.Chosen, dec.Mode, winner)
@@ -673,11 +565,11 @@ func TestPlacementTieBreakDeterminismAcrossPolicyVersions(t *testing.T) {
 	}
 
 	t.Run("v1 host-name tie", func(t *testing.T) {
-		policy := PlacementPolicyForTTL(30 * time.Second)
-		dec := EvaluatePlacement(hosts, req, at, policy)
+		policy := PolicyForTTL(30 * time.Second)
+		dec := Evaluate(hosts, req, at, policy)
 		assertTie(t, dec, placementDecidedByHostName, "worker-a", "worker-b")
 		revHosts, revReq := placementLayoutReverse(hosts, req)
-		rev := EvaluatePlacement(revHosts, revReq, at, policy)
+		rev := Evaluate(revHosts, revReq, at, policy)
 		a, _ := json.Marshal(dec)
 		b, _ := json.Marshal(rev)
 		if string(a) != string(b) {
@@ -692,14 +584,14 @@ func TestPlacementTieBreakDeterminismAcrossPolicyVersions(t *testing.T) {
 			"worker-a": {5000, 5000, 5000},
 			"worker-b": {5000, 5000, 5000},
 		})
-		dec := EvaluatePlacement(hosts, v2Req, at, policy)
+		dec := Evaluate(hosts, v2Req, at, policy)
 		assertTie(t, dec, placementDecidedByHostName, "worker-a", "worker-b")
 		if dec.Chosen.Factors.PredictedHeadroom == nil ||
 			dec.Chosen.Factors.PredictedHeadroom.Status != "known" {
 			t.Fatalf("v2 tie prediction factor = %+v", dec.Chosen.Factors.PredictedHeadroom)
 		}
 		revHosts, revReq := placementLayoutReverse(hosts, v2Req)
-		rev := EvaluatePlacement(revHosts, revReq, at, policy)
+		rev := Evaluate(revHosts, revReq, at, policy)
 		a, _ := json.Marshal(dec)
 		b, _ := json.Marshal(rev)
 		if string(a) != string(b) {
@@ -712,13 +604,13 @@ func TestPlacementTieBreakDeterminismAcrossPolicyVersions(t *testing.T) {
 		cfg.Scheduling.Locality.PreferredZone = "zone-a"
 		cfg.Scheduling.Locality.HostZones = map[string]string{"worker-a": "zone-b", "worker-b": "zone-a"}
 		policy := localityTestPolicy(cfg)
-		dec := EvaluatePlacement(hosts, req, at, policy)
+		dec := Evaluate(hosts, req, at, policy)
 		assertTie(t, dec, placementDecidedByLocality, "worker-b", "worker-a")
 		if !dec.TieBreak.WinnerValues.LocalityMatch || dec.TieBreak.RunnerValues.LocalityMatch {
 			t.Fatalf("v3 tie locality values = %+v / %+v", dec.TieBreak.WinnerValues, dec.TieBreak.RunnerValues)
 		}
 		revHosts, revReq := placementLayoutReverse(hosts, req)
-		rev := EvaluatePlacement(revHosts, revReq, at, policy)
+		rev := Evaluate(revHosts, revReq, at, policy)
 		a, _ := json.Marshal(dec)
 		b, _ := json.Marshal(rev)
 		if string(a) != string(b) {

@@ -1,14 +1,15 @@
-package main
+package placement
 
 // Placement eligibility: hard constraints and refusal evidence.
 //
 // Eligibility checks are pure and fail closed on missing/stale freshness,
 // missing capacity, unsatisfied required affinity, and explicit avoids.
-// Administrative overrides (disable/drain) are applied by EvaluatePlacement
+// Administrative overrides (disable/drain) are applied by Evaluate
 // before these constraints; both can only shrink the eligible set.
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,25 +22,16 @@ type placementFailure struct {
 	Source    string
 }
 
-func placementHostHasLabel(labels []string, want string) bool {
-	for _, l := range labels {
-		if l == want {
-			return true
-		}
-	}
-	return false
-}
-
-func placementTermSatisfied(h PlacementHost, term PlacementAffinityTerm, refs map[string]string) bool {
+func placementTermSatisfied(h Host, term AffinityTerm, refs map[string]string) bool {
 	switch term.Kind {
 	case "prefer_host":
 		return h.Name == term.Target
 	case "avoid_host":
 		return h.Name != term.Target
 	case "prefer_label":
-		return placementHostHasLabel(h.Labels, term.Target)
+		return slices.Contains(h.Labels, term.Target)
 	case "avoid_label":
-		return !placementHostHasLabel(h.Labels, term.Target)
+		return !slices.Contains(h.Labels, term.Target)
 	case "colocate":
 		ref := refs[term.Target]
 		return ref != "" && h.Name == ref
@@ -55,7 +47,7 @@ func placementTermIsAvoid(kind string) bool {
 	return kind == "avoid_host" || kind == "avoid_label"
 }
 
-func checkPlacementHard(a *placementHostAnalysis, n *placementNormalizedRequest, policy PlacementPolicy) []placementFailure {
+func checkPlacementHard(a *placementHostAnalysis, n *placementNormalizedRequest, policy Policy) []placementFailure {
 	var fs []placementFailure
 	h := a.host
 
@@ -74,7 +66,7 @@ func checkPlacementHard(a *placementHostAnalysis, n *placementNormalizedRequest,
 
 	var missingLabels []string
 	for _, want := range n.requiredLabels {
-		if !placementHostHasLabel(h.Labels, want) {
+		if !slices.Contains(h.Labels, want) {
 			missingLabels = append(missingLabels, want)
 		}
 	}
@@ -118,9 +110,9 @@ func checkPlacementHard(a *placementHostAnalysis, n *placementNormalizedRequest,
 		request  int64
 	}
 	dims := []capacityDim{
-		{name: "cpu", cap: h.CPUCapacityMillis, reserved: h.ReservedCPUMillis, request: maxInt64(n.req.CPURequestMillis, 0)},
-		{name: "memory", cap: h.MemoryCapacityBytes, reserved: h.ReservedMemoryBytes, request: maxInt64(n.req.MemoryRequestBytes, 0)},
-		{name: "disk", cap: h.DiskCapacityBytes, reserved: h.ReservedDiskBytes, request: maxInt64(n.req.DiskRequestBytes, 0)},
+		{name: "cpu", cap: h.CPUCapacityMillis, reserved: h.ReservedCPUMillis, request: max(n.req.CPURequestMillis, 0)},
+		{name: "memory", cap: h.MemoryCapacityBytes, reserved: h.ReservedMemoryBytes, request: max(n.req.MemoryRequestBytes, 0)},
+		{name: "disk", cap: h.DiskCapacityBytes, reserved: h.ReservedDiskBytes, request: max(n.req.DiskRequestBytes, 0)},
 	}
 	for _, d := range dims {
 		if d.cap <= 0 || !a.metricsFresh {
@@ -183,8 +175,8 @@ func checkPlacementHard(a *placementHostAnalysis, n *placementNormalizedRequest,
 	return fs
 }
 
-func placementRejectedFromFailures(name string, fs []placementFailure) PlacementRejectedCandidate {
-	r := PlacementRejectedCandidate{Name: name, Reasons: make([]string, 0, len(fs))}
+func placementRejectedFromFailures(name string, fs []placementFailure) RejectedCandidate {
+	r := RejectedCandidate{Name: name, Reasons: make([]string, 0, len(fs))}
 	for _, f := range fs {
 		r.Reasons = append(r.Reasons, f.Name)
 	}

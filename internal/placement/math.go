@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Exact integer/fixed-point scoring arithmetic and duration formatting.
 //

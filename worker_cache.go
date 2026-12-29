@@ -6,7 +6,7 @@ package main
 // read. They serve two advisory purposes:
 //
 //   - placement: when a job must be placed on a registered worker,
-//     placement_factors.go and placement_score.go score eligible workers by
+//     the placement package scores eligible workers by
 //     cached input bytes and transfer estimate among the other policy
 //     factors, without relaxing label, GPU, liveness, or capacity
 //     constraints;

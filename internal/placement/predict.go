@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Placement-policy-v2 predictive headroom resource evaluation.
 //
@@ -16,7 +16,7 @@ import (
 	"sandman/client"
 )
 
-func selectPlacementHistoryWindow(samples []PlacementHistorySample, at time.Time, window time.Duration, minSamples int, interval time.Duration) ([]PlacementHistorySample, string) {
+func selectPlacementHistoryWindow(samples []HistorySample, at time.Time, window time.Duration, minSamples int, interval time.Duration) ([]HistorySample, string) {
 	if len(samples) == 0 {
 		return nil, "no_history_samples"
 	}
@@ -29,9 +29,9 @@ func selectPlacementHistoryWindow(samples []PlacementHistorySample, at time.Time
 	if minSamples <= 0 {
 		minSamples = placementDefaultForecastMin
 	}
-	sorted := append([]PlacementHistorySample(nil), samples...)
+	sorted := append([]HistorySample(nil), samples...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].At.Before(sorted[j].At) })
-	eligible := make([]PlacementHistorySample, 0, len(sorted))
+	eligible := make([]HistorySample, 0, len(sorted))
 	for _, s := range sorted {
 		if s.At.After(at) {
 			continue
@@ -80,7 +80,7 @@ func selectPlacementHistoryWindow(samples []PlacementHistorySample, at time.Time
 	return suffix, ""
 }
 
-func placementHistorySlopeBP(points []capacitySeriesPoint) *big.Rat {
+func placementHistorySlopeBP(points []placementSeriesPoint) *big.Rat {
 	if len(points) < 2 {
 		return new(big.Rat)
 	}
@@ -106,7 +106,7 @@ func placementHistorySlopeBP(points []capacitySeriesPoint) *big.Rat {
 	return new(big.Rat).Quo(num, den)
 }
 
-func placementHostSampleForDimension(row PlacementHostSample, dim string) (int, bool) {
+func placementHostSampleForDimension(row HostSample, dim string) (int, bool) {
 	switch dim {
 	case "cpu":
 		return row.CPURatioBP, row.CPUKnown
@@ -123,20 +123,20 @@ func placementHostSampleForDimension(row PlacementHostSample, dim string) (int, 
 	}
 }
 
-func findPlacementHostSample(sample PlacementHistorySample, host string) (PlacementHostSample, bool) {
+func findPlacementHostSample(sample HistorySample, host string) (HostSample, bool) {
 	for _, h := range sample.Hosts {
 		if h.Name == host {
 			return h, true
 		}
 	}
-	return PlacementHostSample{}, false
+	return HostSample{}, false
 }
 
 // buildPlacementPredictionFactor computes the v2 predicted-headroom factor
 // from fresh contiguous per-host history. It never subtracts negative slopes,
 // never substitutes zero utilization for unknown history, and never uses a
 // stale sample as current. Unknown returns points=0.
-func buildPlacementPredictionFactor(h PlacementHost, a *placementHostAnalysis, load PlacementLoadFactor, req PlacementRequest, historyMicros int64, at time.Time, policy PlacementPolicy) (*client.PlacementPredictionFactor, *big.Rat, string, string) {
+func buildPlacementPredictionFactor(h Host, a *placementHostAnalysis, load LoadFactor, req Request, historyMicros int64, at time.Time, policy Policy) (*client.PlacementPredictionFactor, *big.Rat, string, string) {
 	weight := policy.Weights.PredictedHeadroom
 	if weight <= 0 {
 		weight = placementWeightPrediction
@@ -254,7 +254,7 @@ func buildPlacementPredictionFactor(h PlacementHost, a *placementHostAnalysis, l
 		if cur.RatioBasisPoints > maxCurrentBP {
 			maxCurrentBP = cur.RatioBasisPoints
 		}
-		points := make([]capacitySeriesPoint, 0, len(windowSamples))
+		points := make([]placementSeriesPoint, 0, len(windowSamples))
 		missingMetric := false
 		for _, s := range windowSamples {
 			row, ok := findPlacementHostSample(s, h.Name)
@@ -267,7 +267,7 @@ func buildPlacementPredictionFactor(h PlacementHost, a *placementHostAnalysis, l
 				missingMetric = true
 				break
 			}
-			points = append(points, capacitySeriesPoint{At: s.At, Value: int64(val)})
+			points = append(points, placementSeriesPoint{At: s.At, Value: int64(val)})
 		}
 		if missingMetric || len(points) < minSamples {
 			factor.Dimensions[dim] = client.PlacementPredictionDimension{Known: false, Reason: "missing_history_metric", Estimate: "unknown", Samples: len(points)}
@@ -290,13 +290,10 @@ func buildPlacementPredictionFactor(h PlacementHost, a *placementHostAnalysis, l
 		if predRat.Cmp(max) > 0 {
 			predRat.Set(max)
 		}
-		predBP := int(capacityRatRoundHalfUp(predRat))
-		if predBP < 0 {
-			predBP = 0
-		}
-		if predBP > 10000 {
-			predBP = 10000
-		}
+		// Round the bounded nonnegative prediction half up, keeping the
+		// exact ratio available for ranking.
+		rounded := new(big.Rat).Add(predRat, big.NewRat(1, 2))
+		predBP := int(new(big.Int).Quo(rounded.Num(), rounded.Denom()).Int64())
 		slopeDisplay := new(big.Rat).Quo(slopeBP, big.NewRat(10000, 1))
 		slopeFloat, _ := slopeDisplay.Float64()
 		factor.Dimensions[dim] = client.PlacementPredictionDimension{
@@ -337,4 +334,9 @@ func buildPlacementPredictionFactor(h PlacementHost, a *placementHostAnalysis, l
 		maxPredictedRat = new(big.Rat).SetFrac64(int64(maxPredictedBP), 10000)
 	}
 	return factor, maxPredictedRat, "known", ""
+}
+
+type placementSeriesPoint struct {
+	At    time.Time
+	Value int64
 }

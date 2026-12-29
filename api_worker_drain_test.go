@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/placement"
 	"sandman/internal/store"
 )
 
@@ -46,7 +47,7 @@ func TestWorkerDrainAPIStatusAndActions(t *testing.T) {
 	at := placementTestClock()
 	d := newWorkerDrainAPIDaemon(t)
 	d.hosts.register("worker-a", "10.20.30.40:9595", []string{"batch"}, []GpuInfo{{Index: 0, Name: "test-gpu"}})
-	req := PlacementRequest{JobID: "job-api", Pipeline: "pipe-api", RequiredLabels: []string{"batch"}, GPURequest: 1}
+	req := placement.Request{JobID: "job-api", Pipeline: "pipe-api", RequiredLabels: []string{"batch"}, GPURequest: 1}
 	_, _, lease, _, ok := d.hosts.pickAndReserveScored(req)
 	if !ok || lease == nil {
 		t.Fatal("seed placement failed")
@@ -181,7 +182,7 @@ func TestWorkerDrainAPIStatusAndActions(t *testing.T) {
 		hostRestart.Schedulable {
 		t.Fatalf("restarted host status = %+v", hostRestart)
 	}
-	if _, _, _, _, ok := d2.hosts.pickAndReserveScored(PlacementRequest{JobID: "job-restart", RequiredLabels: []string{"batch"}}); ok {
+	if _, _, _, _, ok := d2.hosts.pickAndReserveScored(placement.Request{JobID: "job-restart", RequiredLabels: []string{"batch"}}); ok {
 		t.Fatal("restarted daemon placed on persisted drained host")
 	}
 

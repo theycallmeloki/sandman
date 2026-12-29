@@ -25,6 +25,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/runner"
 )
 
 // jobPlanOptions carries the mode-specific lineage and overrides a job plan
@@ -434,7 +435,7 @@ func compareExecutionPlanToManifest(plan *execution.Plan, m *client.Reproducibil
 		// Live plan imageDigest is explicitly unknown before execution; the
 		// observed manifest digest is evidence, not a mismatch, but it still
 		// must be a well-formed OCI digest when present.
-		if !validImageDigest(strings.TrimSpace(*m.ImageDigest)) {
+		if !runner.ValidImageDigest(strings.TrimSpace(*m.ImageDigest)) {
 			add("imageDigest", "null|<valid OCI digest>", *m.ImageDigest)
 		}
 	}

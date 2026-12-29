@@ -1,4 +1,4 @@
-package main
+package placement
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 	"sandman/client"
 )
 
-func placementV2Policy(at time.Time, strict bool) PlacementPolicy {
+func placementV2Policy(at time.Time, strict bool) Policy {
 	cfg := client.CapacityConfig{
 		SchemaVersion: 1,
 		History: client.CapacityHistoryConfig{
@@ -26,11 +26,11 @@ func placementV2Policy(at time.Time, strict bool) PlacementPolicy {
 		cfg.Scheduling.PredictionMode = client.CapacityPredictionStrict
 	}
 	_ = at
-	return PlacementPolicyForCapacity(30*time.Second, cfg)
+	return PolicyForCapacity(30*time.Second, cfg)
 }
 
-func placementV2Host(at time.Time, name string) PlacementHost {
-	return placementTestHost(at, PlacementHost{
+func placementV2Host(at time.Time, name string) Host {
+	return placementTestHost(at, Host{
 		Name: name, Labels: []string{"batch"},
 		CPUCapacityMillis: 4000, MemoryCapacityBytes: 4000, DiskCapacityBytes: 4000,
 		MaxInFlight: 4, InFlight: 0,
@@ -41,26 +41,26 @@ func placementV2Host(at time.Time, name string) PlacementHost {
 	})
 }
 
-func placementV2Request(at time.Time) PlacementRequest {
-	history := []PlacementDurationSample{}
+func placementV2Request(at time.Time) Request {
+	history := []DurationSample{}
 	for _, h := range []string{"host-a", "host-b"} {
 		for i := 0; i < 3; i++ {
-			history = append(history, PlacementDurationSample{
+			history = append(history, DurationSample{
 				Host: h, DurationMicros: 3600 * 1_000_000, At: at.Add(-time.Duration(i+1) * time.Minute),
 			})
 		}
 	}
-	return PlacementRequest{
+	return Request{
 		JobID: "job-v2", Pipeline: "pipe", RequiredLabels: []string{"batch"},
 		CPURequestMillis: 1000, MemoryRequestBytes: 1000, DiskRequestBytes: 1000,
 		History: history,
 	}
 }
 
-func placementV2History(at time.Time, cpuByHost map[string][3]int) []PlacementHistorySample {
-	var out []PlacementHistorySample
+func placementV2History(at time.Time, cpuByHost map[string][3]int) []HistorySample {
+	var out []HistorySample
 	for i := 0; i < 3; i++ {
-		s := PlacementHistorySample{At: at.Add(-time.Duration(2-i) * time.Minute), Hosts: []PlacementHostSample{}}
+		s := HistorySample{At: at.Add(-time.Duration(2-i) * time.Minute), Hosts: []HostSample{}}
 		names := []string{}
 		for name := range cpuByHost {
 			names = append(names, name)
@@ -68,7 +68,7 @@ func placementV2History(at time.Time, cpuByHost map[string][3]int) []PlacementHi
 		sort.Strings(names)
 		for _, name := range names {
 			vals := cpuByHost[name]
-			s.Hosts = append(s.Hosts, PlacementHostSample{
+			s.Hosts = append(s.Hosts, HostSample{
 				Name: name, CPUKnown: true, CPURatioBP: vals[i],
 				MemoryKnown: true, MemoryRatioBP: 6000,
 				DiskKnown: true, DiskRatioBP: 6000,
@@ -80,7 +80,7 @@ func placementV2History(at time.Time, cpuByHost map[string][3]int) []PlacementHi
 	return out
 }
 
-func placementV2Candidate(dec PlacementDecision, name string) *PlacementCandidate {
+func placementV2Candidate(dec Decision, name string) *Candidate {
 	for i := range dec.Candidates {
 		if dec.Candidates[i].Name == name {
 			return &dec.Candidates[i]
@@ -91,7 +91,7 @@ func placementV2Candidate(dec PlacementDecision, name string) *PlacementCandidat
 
 func TestPlacementPolicyV2PredictiveHeadroomAndLabels(t *testing.T) {
 	at := placementTestClock()
-	hosts := []PlacementHost{placementV2Host(at, "host-a"), placementV2Host(at, "host-b")}
+	hosts := []Host{placementV2Host(at, "host-a"), placementV2Host(at, "host-b")}
 	req := placementV2Request(at)
 	// Same current utilization (0.6 after request); host-a rises to
 	// saturation over the horizon, host-b stays flat at 0.6.
@@ -99,8 +99,8 @@ func TestPlacementPolicyV2PredictiveHeadroomAndLabels(t *testing.T) {
 		"host-a": {2000, 4000, 6000},
 		"host-b": {6000, 6000, 6000},
 	})
-	dec := EvaluatePlacement(hosts, req, at, placementV2Policy(at, false))
-	if dec.ScoringPolicyVersion != PlacementPolicyVersionV2 || dec.SchemaVersion != 1 {
+	dec := Evaluate(hosts, req, at, placementV2Policy(at, false))
+	if dec.ScoringPolicyVersion != PolicyVersionV2 || dec.SchemaVersion != 1 {
 		t.Fatalf("decision identity = %+v", dec)
 	}
 	if dec.Weights.Load != 200 || dec.Weights.PredictedHeadroom != 50 ||
@@ -153,10 +153,10 @@ func TestPlacementPolicyV2PredictiveHeadroomAndLabels(t *testing.T) {
 
 func TestPlacementPolicyV2NegativeSlopeNeverSubtractsLoad(t *testing.T) {
 	at := placementTestClock()
-	hosts := []PlacementHost{placementV2Host(at, "host-a")}
+	hosts := []Host{placementV2Host(at, "host-a")}
 	req := placementV2Request(at)
 	req.CapacityHistory = placementV2History(at, map[string][3]int{"host-a": {9000, 6000, 3000}})
-	dec := EvaluatePlacement(hosts, req, at, placementV2Policy(at, false))
+	dec := Evaluate(hosts, req, at, placementV2Policy(at, false))
 	if dec.Chosen == nil || dec.Chosen.Name != "host-a" {
 		t.Fatalf("chosen = %+v", dec.Chosen)
 	}
@@ -173,11 +173,11 @@ func TestPlacementPolicyV2NegativeSlopeNeverSubtractsLoad(t *testing.T) {
 
 func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	at := placementTestClock()
-	hosts := []PlacementHost{placementV2Host(at, "host-a"), placementV2Host(at, "host-b")}
+	hosts := []Host{placementV2Host(at, "host-a"), placementV2Host(at, "host-b")}
 	req := placementV2Request(at)
 
 	// Advisory: unknown history gets zero points and remains eligible.
-	dec := EvaluatePlacement(hosts, req, at, placementV2Policy(at, false))
+	dec := Evaluate(hosts, req, at, placementV2Policy(at, false))
 	if dec.Mode != "worker" || dec.Chosen == nil || dec.Chosen.Name != "host-a" {
 		t.Fatalf("advisory unknown chosen = %+v", dec.Chosen)
 	}
@@ -188,7 +188,7 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	}
 
 	// Strict: unknown prediction is a deterministic rejection with no fallback.
-	strict := EvaluatePlacement(hosts, req, at, placementV2Policy(at, true))
+	strict := Evaluate(hosts, req, at, placementV2Policy(at, true))
 	if strict.Mode != "unplaceable" || strict.Chosen != nil {
 		t.Fatalf("strict unknown decision = mode %s chosen %+v", strict.Mode, strict.Chosen)
 	}
@@ -210,7 +210,7 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	})
 	staleReq := req
 	staleReq.CapacityHistory = staleHist
-	stale := EvaluatePlacement(hosts, staleReq, at, placementV2Policy(at, true))
+	stale := Evaluate(hosts, staleReq, at, placementV2Policy(at, true))
 	if stale.Mode != "unplaceable" || !strings.Contains(stale.WaitingReason, "prediction_stale") {
 		t.Fatalf("strict stale = mode %s reason %q rejected=%+v", stale.Mode, stale.WaitingReason, stale.RejectedCandidates)
 	}
@@ -223,7 +223,7 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	// Insufficient history is explicitly unknown in advisory mode.
 	insufficient := req
 	insufficient.CapacityHistory = placementV2History(at, map[string][3]int{"host-a": {6000, 6000, 6000}, "host-b": {6000, 6000, 6000}})[:1]
-	decIns := EvaluatePlacement(hosts, insufficient, at, placementV2Policy(at, false))
+	decIns := Evaluate(hosts, insufficient, at, placementV2Policy(at, false))
 	if decIns.Chosen == nil || decIns.Chosen.Factors.PredictedHeadroom == nil ||
 		decIns.Chosen.Factors.PredictedHeadroom.Status != "unknown" ||
 		decIns.Chosen.Factors.PredictedHeadroom.Reason != "insufficient_history" ||
@@ -238,8 +238,8 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	gpuHost.Gpus = []GpuInfo{{Index: 0}}
 	gpuHost.Drained = true
 	noGPU := placementV2Host(at, "host-nogpu")
-	gpuReq := PlacementRequest{JobID: "job-gpu", Pipeline: "pipe", RequiredLabels: []string{"batch"}, GPURequest: 1}
-	hard := EvaluatePlacement([]PlacementHost{gpuHost, noGPU}, gpuReq, at, placementV2Policy(at, true))
+	gpuReq := Request{JobID: "job-gpu", Pipeline: "pipe", RequiredLabels: []string{"batch"}, GPURequest: 1}
+	hard := Evaluate([]Host{gpuHost, noGPU}, gpuReq, at, placementV2Policy(at, true))
 	if hard.Mode != "unplaceable" || hard.Chosen != nil {
 		t.Fatalf("hard constraint decision = %+v", hard)
 	}
@@ -259,9 +259,9 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	goodReq.CapacityHistory = placementV2History(at, map[string][3]int{
 		"host-a": {2000, 4000, 6000}, "host-b": {6000, 6000, 6000},
 	})
-	revHosts := []PlacementHost{hosts[1], hosts[0]}
+	revHosts := []Host{hosts[1], hosts[0]}
 	revReq := goodReq
-	revReq.CapacityHistory = append([]PlacementHistorySample(nil), goodReq.CapacityHistory...)
+	revReq.CapacityHistory = append([]HistorySample(nil), goodReq.CapacityHistory...)
 	for i, j := 0, len(revReq.CapacityHistory)-1; i < j; i, j = i+1, j-1 {
 		revReq.CapacityHistory[i], revReq.CapacityHistory[j] = revReq.CapacityHistory[j], revReq.CapacityHistory[i]
 	}
@@ -271,8 +271,8 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 			hs[a], hs[b] = hs[b], hs[a]
 		}
 	}
-	d1 := EvaluatePlacement(hosts, goodReq, at, placementV2Policy(at, false))
-	d2 := EvaluatePlacement(revHosts, revReq, at, placementV2Policy(at, false))
+	d1 := Evaluate(hosts, goodReq, at, placementV2Policy(at, false))
+	d2 := Evaluate(revHosts, revReq, at, placementV2Policy(at, false))
 	b1, _ := json.Marshal(d1)
 	b2, _ := json.Marshal(d2)
 	if string(b1) != string(b2) {
@@ -280,8 +280,8 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	}
 
 	// v1 ignores predictive history and keeps its exact weight/field shape.
-	v1 := EvaluatePlacement(hosts, goodReq, at, PlacementPolicyForTTL(30*time.Second))
-	if v1.ScoringPolicyVersion != PlacementPolicyVersionV1 || v1.Weights.Load != 250 || v1.Weights.PredictedHeadroom != 0 {
+	v1 := Evaluate(hosts, goodReq, at, PolicyForTTL(30*time.Second))
+	if v1.ScoringPolicyVersion != PolicyVersionV1 || v1.Weights.Load != 250 || v1.Weights.PredictedHeadroom != 0 {
 		t.Fatalf("v1 decision = %+v", v1)
 	}
 	if v1.Chosen == nil || v1.Chosen.Factors == nil || v1.Chosen.Factors.PredictedHeadroom != nil {
@@ -290,64 +290,5 @@ func TestPlacementPolicyV2UnknownStaleStrictAndDeterminism(t *testing.T) {
 	rawV1, _ := json.Marshal(v1)
 	if strings.Contains(string(rawV1), "predictedHeadroom") {
 		t.Fatalf("v1 JSON changed shape: %s", rawV1)
-	}
-}
-
-func TestPlacementHistoryConversionFromCapacitySample(t *testing.T) {
-	now := forecastTestNow()
-	sample := client.CapacitySample{
-		SchemaVersion: 1, CollectedAt: now.UTC().Format(time.RFC3339Nano),
-		Measurement: client.CapacityMeasurementMeasured,
-		Hosts: []client.CapacitySampleHost{{
-			Name: "host-a", Live: true, CPUCapacityMillis: 4000, ReservedCPUMillis: 1000,
-			MemoryCapacityBytes: 4000, ReservedMemoryBytes: 2000,
-			DiskCapacityBytes: 4000, ReservedDiskBytes: 0,
-			Gpus: 4, GpuBusy: 1, MaxInFlight: 8, InFlight: 2,
-		}, {
-			Name: "host-stale", Live: false, CPUCapacityMillis: 4000, ReservedCPUMillis: 1000,
-		}},
-	}
-	samples := placementHistoryFromCapacitySamples([]client.CapacitySample{sample})
-	if len(samples) != 1 || len(samples[0].Hosts) != 2 {
-		t.Fatalf("converted samples = %+v", samples)
-	}
-	h := samples[0].Hosts[0]
-	if h.Name != "host-a" || !h.CPUKnown || h.CPURatioBP != 2500 || h.MemoryRatioBP != 5000 ||
-		h.DiskRatioBP != 0 || h.GPURatioBP != 2500 || h.SlotsRatioBP != 2500 {
-		t.Fatalf("converted host-a = %+v", h)
-	}
-	stale := samples[0].Hosts[1]
-	if stale.CPUKnown || stale.MemoryKnown || stale.DiskKnown || stale.GPUKnown || stale.SlotsKnown {
-		t.Fatalf("stale host converted known ratios: %+v", stale)
-	}
-}
-
-func TestPlacementExplainAcceptsStoredV2Decision(t *testing.T) {
-	at := placementTestClock()
-	hosts := []PlacementHost{placementV2Host(at, "host-a"), placementV2Host(at, "host-b")}
-	req := placementV2Request(at)
-	req.CapacityHistory = placementV2History(at, map[string][3]int{
-		"host-a": {2000, 4000, 6000}, "host-b": {6000, 6000, 6000},
-	})
-	dec := EvaluatePlacement(hosts, req, at, placementV2Policy(at, false))
-	d := newExplainTestDaemon(t)
-	placementExplainSaveDecision(t, d, "job-v2", dec)
-	got, err := d.explainPlacement("job-v2")
-	if err != nil {
-		t.Fatalf("explain v2: %v", err)
-	}
-	before, _ := json.Marshal(dec)
-	after, _ := json.Marshal(got.PlacementDecision)
-	if string(before) != string(after) {
-		t.Fatalf("explain changed stored v2 decision")
-	}
-	if got.PlacementDecision.ScoringPolicyVersion != PlacementPolicyVersionV2 ||
-		got.PlacementDecision.Chosen.Factors.PredictedHeadroom == nil {
-		t.Fatalf("served v2 decision = %+v", got.PlacementDecision)
-	}
-	unknown := dec
-	unknown.ScoringPolicyVersion = "placement-policy-v9"
-	if reason := validatePlacementExplainDecision(&unknown); reason == "" {
-		t.Fatal("unknown scoring policy version accepted")
 	}
 }

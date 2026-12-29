@@ -26,6 +26,7 @@ import (
 	"sandman/client"
 	"sandman/internal/execution"
 	"sandman/internal/jobs"
+	"sandman/internal/placement"
 	"sandman/internal/quality"
 	"sandman/internal/store"
 )
@@ -772,7 +773,7 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		}
 		now := time.Now()
 		policy, history := p.d.placementPolicyContext(now)
-		if policy.Version == PlacementPolicyVersionV3 && policy.LocalityEnabled {
+		if policy.Version == placement.PolicyVersionV3 && policy.LocalityEnabled {
 			request.ObjectStore = p.d.placementObjectStoreHint(now)
 		}
 		h, gpus, lease, dec, ok := p.d.hosts.pickAndReserveScoredWith(request, policy, history)
@@ -822,7 +823,7 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 // recordPlacementDecision stores the snapshot used for this dispatch on the
 // job record. Persisting is optional for callers that already persist the
 // record immediately afterwards; the in-memory assignment is always kept.
-func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec PlacementDecision, persist bool) {
+func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec placement.Decision, persist bool) {
 	if rec == nil {
 		return
 	}
@@ -838,7 +839,7 @@ func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec PlacementDecis
 // recordPlacementDecisionChanged reports whether the freshly evaluated
 // decision differs from the one already stored in a way explain should see:
 // mode, deterministic waiting reason, or candidate/rejection shape.
-func (p daemonJobPlacer) recordPlacementDecisionChanged(rec *jobRec, dec PlacementDecision) bool {
+func (p daemonJobPlacer) recordPlacementDecisionChanged(rec *jobRec, dec placement.Decision) bool {
 	if rec == nil {
 		return false
 	}

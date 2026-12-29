@@ -36,6 +36,8 @@ import (
 	"sandman/client"
 	cachepkg "sandman/internal/cache"
 	"sandman/internal/execution"
+	"sandman/internal/hoststats"
+	"sandman/internal/runner"
 	"sandman/internal/store"
 )
 
@@ -246,9 +248,9 @@ func cmdWorker(args []string) {
 						// no background cpu ticker on the worker: sample
 						// a short window on demand so the dashboard's
 						// host-cpu column has a real number
-						prev := readCpu()
+						prev := hoststats.ReadCPU()
 						time.Sleep(300 * time.Millisecond)
-						writeStatsReply(w, cpuBusyDelta(prev, readCpu()))
+						writeStatsReply(w, hoststats.BusyDelta(prev, hoststats.ReadCPU()))
 					},
 				}.serve)
 			})
@@ -864,7 +866,7 @@ func runRemoteServiceWithDownloader(req serviceStartRequest, dl *inputDownloader
 	args = append(args, req.Cmd...)
 	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
-		if isProvisioningError(string(out)) {
+		if runner.IsProvisioningError(string(out)) {
 			return "", fmt.Errorf("provisioning failed: %s", strings.TrimSpace(string(out)))
 		}
 		return "", fmt.Errorf("docker run: %s", strings.TrimSpace(string(out)))
@@ -875,7 +877,7 @@ func runRemoteServiceWithDownloader(req serviceStartRequest, dl *inputDownloader
 	// The image is local now. A missing repo digest is explicit unknown:
 	// the service still runs, but the worker does not fabricate evidence.
 	digest := ""
-	if resolved, derr := (containerRunner{}).ImageDigest(image); derr == nil {
+	if resolved, derr := (runner.Container{}).ImageDigest(image); derr == nil {
 		digest = resolved
 	}
 	return digest, nil

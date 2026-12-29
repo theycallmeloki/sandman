@@ -136,10 +136,10 @@ What is **measured**:
   plane/store path stays bounded in memory; they do not exercise a
   cache-enabled warm hit at fleet scale.
 - Placement scoring and cache affinity have deterministic unit/explain/parity
-  tests (`placement_score_test.go`, `placement_scoring_parity_test.go`,
-  `placement_eligibility_resources_test.go`, `placement_layout_parity_test.go`,
-  `placement_v2_test.go`, `locality_cost_test.go`,
-  `placement_explain_test.go`, `cache_affinity_test.go`): hard constraints and
+  tests in [the placement package](../../internal/placement/) and the
+  [registry](../../placement_registry_test.go),
+  [explain](../../placement_explain_test.go) and
+  [cache affinity](../../cache_affinity_test.go) integration tests. Hard constraints and
   overrides win, stale reports contribute zero cached bytes, cache misses fall
   back, ties break deterministically, and explain renders the stored decision
   without rescoring. Fixed-snapshot synthetic microbenchmarks

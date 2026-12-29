@@ -593,7 +593,7 @@
       "testCoverage": {
         "qualificationFeatureRefs": ["worker-fleet-placement-draining"],
         "evidence": [
-          {"id": "placement-score-test", "kind": "test", "path": "placement_score_test.go", "name": "TestPlacementScoreExample1HeterogeneousFleet", "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' ."},
+          {"id": "placement-score-test", "kind": "test", "path": "internal/placement/score_test.go", "name": "TestPlacementScoreExample1HeterogeneousFleet", "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' ./internal/placement"},
           {"id": "drain-api-test", "kind": "test", "path": "api_worker_drain_test.go", "name": "TestWorkerDrainAPIStatusAndActions", "command": "go test -count=1 -run '^TestWorkerDrainAPIStatusAndActions$' ."},
           {"id": "drain-restart-test", "kind": "test", "path": "worker_drain_lifecycle_test.go", "name": "TestWorkerDrainPersistsAcrossRestart", "command": "go test -count=1 -run '^TestWorkerDrainPersistsAcrossRestart$' ."},
           {"id": "placement-doc", "kind": "doc", "path": "docs/operations/worker-placement.md"}
@@ -1815,7 +1815,7 @@
       "testCoverage": {
         "qualificationFeatureRefs": [],
         "evidence": [
-          {"id": "placement-v2-test", "kind": "test", "path": "placement_v2_test.go", "name": "TestPlacementPolicyV2PredictiveHeadroomAndLabels", "command": "go test -count=1 -run '^TestPlacementPolicyV2PredictiveHeadroomAndLabels$' ."},
+          {"id": "placement-v2-test", "kind": "test", "path": "internal/placement/v2_test.go", "name": "TestPlacementPolicyV2PredictiveHeadroomAndLabels", "command": "go test -count=1 -run '^TestPlacementPolicyV2PredictiveHeadroomAndLabels$' ./internal/placement"},
           {"id": "locality-v3-test", "kind": "test", "path": "locality_cost_test.go", "name": "TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal", "command": "go test -count=1 -run '^TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal$' ."},
           {"id": "locality-explain-test", "kind": "test", "path": "locality_cost_test.go", "name": "TestExplainPlacementV3LocalityPlanAndRefusal", "command": "go test -count=1 -run '^TestExplainPlacementV3LocalityPlanAndRefusal$' ."},
           {"id": "locality-placement-doc", "kind": "doc", "path": "docs/operations/worker-placement.md"}

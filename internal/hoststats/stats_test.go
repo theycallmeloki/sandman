@@ -1,4 +1,4 @@
-package main
+package hoststats
 
 import "testing"
 
@@ -21,7 +21,7 @@ func TestParseProcStat(t *testing.T) {
 }
 
 func TestParseProcStatShortLine(t *testing.T) {
-	if got := parseProcStat([]byte("cpu  1 2 3\n")); got != (cpuSample{}) {
+	if got := parseProcStat([]byte("cpu  1 2 3\n")); got != (CPUSample{}) {
 		t.Errorf("truncated line = %+v, want zero sample", got)
 	}
 }
@@ -80,18 +80,18 @@ func TestParseVmStatIncomplete(t *testing.T) {
 
 func TestCpuBusyDelta(t *testing.T) {
 	// half the window busy
-	if got := cpuBusyDelta(cpuSample{idle: 100, total: 200}, cpuSample{idle: 150, total: 300}); got != 50000 {
+	if got := BusyDelta(CPUSample{idle: 100, total: 200}, CPUSample{idle: 150, total: 300}); got != 50000 {
 		t.Errorf("50%% busy = %d, want 50000", got)
 	}
 	for _, c := range []struct {
 		name     string
-		prev, cu cpuSample
+		prev, cu CPUSample
 	}{
-		{"empty window", cpuSample{idle: 10, total: 20}, cpuSample{idle: 10, total: 20}},
-		{"counter reset", cpuSample{idle: 10, total: 20}, cpuSample{idle: 5, total: 30}},
-		{"idle went backwards", cpuSample{idle: 10, total: 20}, cpuSample{idle: 9, total: 30}},
+		{"empty window", CPUSample{idle: 10, total: 20}, CPUSample{idle: 10, total: 20}},
+		{"counter reset", CPUSample{idle: 10, total: 20}, CPUSample{idle: 5, total: 30}},
+		{"idle went backwards", CPUSample{idle: 10, total: 20}, CPUSample{idle: 9, total: 30}},
 	} {
-		if got := cpuBusyDelta(c.prev, c.cu); got != 0 {
+		if got := BusyDelta(c.prev, c.cu); got != 0 {
 			t.Errorf("%s = %d, want 0", c.name, got)
 		}
 	}

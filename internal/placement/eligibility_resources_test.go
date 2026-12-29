@@ -1,4 +1,4 @@
-package main
+package placement
 
 import (
 	"math/big"
@@ -18,20 +18,20 @@ func placementFailureNames(fs []placementFailure) []string {
 }
 
 func TestPlacementPolicyVersionConstantsMatchClient(t *testing.T) {
-	if PlacementPolicyVersionV1 != client.CapacitySchedulingV1 ||
-		PlacementPolicyVersionV2 != client.CapacitySchedulingV2 ||
-		PlacementPolicyVersionV3 != client.CapacitySchedulingV3 {
-		t.Fatalf("policy version constants drifted: v1=%q v2=%q v3=%q", PlacementPolicyVersionV1, PlacementPolicyVersionV2, PlacementPolicyVersionV3)
+	if PolicyVersionV1 != client.CapacitySchedulingV1 ||
+		PolicyVersionV2 != client.CapacitySchedulingV2 ||
+		PolicyVersionV3 != client.CapacitySchedulingV3 {
+		t.Fatalf("policy version constants drifted: v1=%q v2=%q v3=%q", PolicyVersionV1, PolicyVersionV2, PolicyVersionV3)
 	}
-	if PlacementSchemaVersionV1 != 1 {
-		t.Fatalf("schema version = %d, want 1", PlacementSchemaVersionV1)
+	if SchemaVersionV1 != 1 {
+		t.Fatalf("schema version = %d, want 1", SchemaVersionV1)
 	}
 }
 
 func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
-	failuresFor := func(host PlacementHost, req PlacementRequest) []placementFailure {
+	policy := PolicyForTTL(30 * time.Second)
+	failuresFor := func(host Host, req Request) []placementFailure {
 		t.Helper()
 		a := analyzePlacementHost(host, at, policy)
 		n := placementNormalizeRequest(req)
@@ -39,8 +39,8 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 	}
 
 	t.Run("missing and stale heartbeat fail closed", func(t *testing.T) {
-		missing := PlacementHost{Name: "h", Labels: []string{"zone"}, HealthReportedAt: at.Add(-2 * time.Second), MetricsReportedAt: at.Add(-5 * time.Second)}
-		fs := failuresFor(missing, PlacementRequest{RequiredLabels: []string{"zone"}})
+		missing := Host{Name: "h", Labels: []string{"zone"}, HealthReportedAt: at.Add(-2 * time.Second), MetricsReportedAt: at.Add(-5 * time.Second)}
+		fs := failuresFor(missing, Request{RequiredLabels: []string{"zone"}})
 		if got := placementFailureNames(fs); !reflect.DeepEqual(got, []string{"stale_heartbeat"}) {
 			t.Fatalf("missing heartbeat failures = %+v", fs)
 		}
@@ -48,10 +48,10 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 			t.Fatalf("missing heartbeat failure = %+v", fs[0])
 		}
 
-		stale := placementTestHost(at, PlacementHost{
+		stale := placementTestHost(at, Host{
 			Name: "h", Labels: []string{"zone"}, Seen: at.Add(-40 * time.Second), Health: "healthy",
 		})
-		fs = failuresFor(stale, PlacementRequest{RequiredLabels: []string{"zone"}})
+		fs = failuresFor(stale, Request{RequiredLabels: []string{"zone"}})
 		if got := placementFailureNames(fs); !reflect.DeepEqual(got, []string{"stale_heartbeat"}) {
 			t.Fatalf("stale heartbeat failures = %+v", fs)
 		}
@@ -61,8 +61,8 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 	})
 
 	t.Run("unhealthy rejects", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}, Health: "unhealthy"})
-		fs := failuresFor(host, PlacementRequest{RequiredLabels: []string{"zone"}})
+		host := placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}, Health: "unhealthy"})
+		fs := failuresFor(host, Request{RequiredLabels: []string{"zone"}})
 		if got := placementFailureNames(fs); !reflect.DeepEqual(got, []string{"unhealthy"}) {
 			t.Fatalf("unhealthy failures = %+v", fs)
 		}
@@ -72,8 +72,8 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 	})
 
 	t.Run("label mismatch attributes job requirement", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}, Health: "healthy"})
-		req := PlacementRequest{RequiredLabels: []string{"zone"}, RequireLabels: []string{"zone", "extra"}}
+		host := placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}, Health: "healthy"})
+		req := Request{RequiredLabels: []string{"zone"}, RequireLabels: []string{"zone", "extra"}}
 		fs := failuresFor(host, req)
 		if got := placementFailureNames(fs); !reflect.DeepEqual(got, []string{"label_mismatch"}) {
 			t.Fatalf("label failures = %+v", fs)
@@ -91,11 +91,11 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 	})
 
 	t.Run("GPU and capacity fit only reject known fresh values", func(t *testing.T) {
-		gpuHost := placementTestHost(at, PlacementHost{
+		gpuHost := placementTestHost(at, Host{
 			Name: "h", Labels: []string{"zone"}, Health: "healthy",
 			Gpus: []GpuInfo{{Index: 0}, {Index: 1, Busy: true}},
 		})
-		fs := failuresFor(gpuHost, PlacementRequest{RequiredLabels: []string{"zone"}, GPURequest: 2})
+		fs := failuresFor(gpuHost, Request{RequiredLabels: []string{"zone"}, GPURequest: 2})
 		if got := placementFailureNames(fs); !reflect.DeepEqual(got, []string{"insufficient_gpus"}) {
 			t.Fatalf("gpu failures = %+v", fs)
 		}
@@ -103,12 +103,12 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 			t.Fatalf("gpu failure = %+v", fs[0])
 		}
 
-		full := placementTestHost(at, PlacementHost{
+		full := placementTestHost(at, Host{
 			Name: "h", Labels: []string{"zone"}, Health: "healthy",
 			CPUCapacityMillis: 1000, MemoryCapacityBytes: 1000, DiskCapacityBytes: 1000,
 			ReservedCPUMillis: 700, ReservedMemoryBytes: 700, ReservedDiskBytes: 700,
 		})
-		fs = failuresFor(full, PlacementRequest{
+		fs = failuresFor(full, Request{
 			RequiredLabels:     []string{"zone"},
 			CPURequestMillis:   400,
 			MemoryRequestBytes: 400,
@@ -122,11 +122,11 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 		}
 
 		// Stale capacity skips size comparison and fails strict capacity only.
-		stale := placementTestHost(at, PlacementHost{
+		stale := placementTestHost(at, Host{
 			Name: "h", Labels: []string{"zone"}, Health: "healthy",
 			CPUCapacityMillis: 1000, MetricsReportedAt: at.Add(-120 * time.Second),
 		})
-		fs = failuresFor(stale, PlacementRequest{RequiredLabels: []string{"zone"}, CPURequestMillis: 100, RequireCapacity: true})
+		fs = failuresFor(stale, Request{RequiredLabels: []string{"zone"}, CPURequestMillis: 100, RequireCapacity: true})
 		if got := placementFailureNames(fs); !reflect.DeepEqual(got, []string{"capacity_stale"}) {
 			t.Fatalf("stale capacity failures = %+v", fs)
 		}
@@ -134,10 +134,10 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 			t.Fatalf("stale capacity failure = %+v", fs[0])
 		}
 
-		unknown := placementTestHost(at, PlacementHost{
+		unknown := placementTestHost(at, Host{
 			Name: "h", Labels: []string{"zone"}, Health: "healthy", Seen: at.Add(-time.Second),
 		})
-		fs = failuresFor(unknown, PlacementRequest{RequiredLabels: []string{"zone"}, CPURequestMillis: 100, RequireCapacity: true})
+		fs = failuresFor(unknown, Request{RequiredLabels: []string{"zone"}, CPURequestMillis: 100, RequireCapacity: true})
 		if got := placementFailureNames(fs); !reflect.DeepEqual(got, []string{"capacity_unknown"}) {
 			t.Fatalf("unknown capacity failures = %+v", fs)
 		}
@@ -147,11 +147,11 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 	})
 
 	t.Run("required affinity and avoids fail closed", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}, Health: "healthy"})
-		req := PlacementRequest{
+		host := placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}, Health: "healthy"})
+		req := Request{
 			RequiredLabels: []string{"zone"},
 			AvoidHosts:     []string{"h"},
-			RequiredAffinity: []PlacementAffinityTerm{
+			RequiredAffinity: []AffinityTerm{
 				{Kind: "prefer_host", Target: "other"},
 				{Kind: "avoid_host", Target: "h"},
 				{Kind: "bogus", Target: "x"},
@@ -185,23 +185,23 @@ func TestPlacementEligibilityHardConstraintParity(t *testing.T) {
 }
 
 func TestPlacementEligibilityTermSatisfactionParity(t *testing.T) {
-	host := PlacementHost{Name: "h", Labels: []string{"zone"}}
+	host := Host{Name: "h", Labels: []string{"zone"}}
 	refs := map[string]string{"job": "h"}
 	cases := []struct {
-		term PlacementAffinityTerm
+		term AffinityTerm
 		want bool
 	}{
-		{PlacementAffinityTerm{Kind: "prefer_host", Target: "h"}, true},
-		{PlacementAffinityTerm{Kind: "prefer_host", Target: "other"}, false},
-		{PlacementAffinityTerm{Kind: "avoid_host", Target: "other"}, true},
-		{PlacementAffinityTerm{Kind: "avoid_host", Target: "h"}, false},
-		{PlacementAffinityTerm{Kind: "prefer_label", Target: "zone"}, true},
-		{PlacementAffinityTerm{Kind: "avoid_label", Target: "gpu"}, true},
-		{PlacementAffinityTerm{Kind: "colocate", Target: "job"}, true},
-		{PlacementAffinityTerm{Kind: "colocate", Target: "missing"}, false},
-		{PlacementAffinityTerm{Kind: "spread", Target: "job"}, false},
-		{PlacementAffinityTerm{Kind: "spread", Target: "missing"}, true},
-		{PlacementAffinityTerm{Kind: "unknown", Target: "best-effort"}, false},
+		{AffinityTerm{Kind: "prefer_host", Target: "h"}, true},
+		{AffinityTerm{Kind: "prefer_host", Target: "other"}, false},
+		{AffinityTerm{Kind: "avoid_host", Target: "other"}, true},
+		{AffinityTerm{Kind: "avoid_host", Target: "h"}, false},
+		{AffinityTerm{Kind: "prefer_label", Target: "zone"}, true},
+		{AffinityTerm{Kind: "avoid_label", Target: "gpu"}, true},
+		{AffinityTerm{Kind: "colocate", Target: "job"}, true},
+		{AffinityTerm{Kind: "colocate", Target: "missing"}, false},
+		{AffinityTerm{Kind: "spread", Target: "job"}, false},
+		{AffinityTerm{Kind: "spread", Target: "missing"}, true},
+		{AffinityTerm{Kind: "unknown", Target: "best-effort"}, false},
 	}
 	for _, tc := range cases {
 		if got := placementTermSatisfied(host, tc.term, refs); got != tc.want {
@@ -212,11 +212,11 @@ func TestPlacementEligibilityTermSatisfactionParity(t *testing.T) {
 
 func TestPlacementHostAnalysisFreshnessParity(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
+	policy := PolicyForTTL(30 * time.Second)
 
 	// Missing metrics report timestamp falls back to heartbeat; cache/health
 	// fallbacks and free GPU ordering are deterministic.
-	h := PlacementHost{
+	h := Host{
 		Name: "h", Labels: []string{"zone"},
 		Seen:              at.Add(-40 * time.Second),
 		CPUCapacityMillis: 1000,
@@ -250,7 +250,7 @@ func TestPlacementHostAnalysisFreshnessParity(t *testing.T) {
 	}
 
 	// Stale health is unknown with neutral points and recorded as stale.
-	staleHealth := analyzePlacementHost(PlacementHost{
+	staleHealth := analyzePlacementHost(Host{
 		Name: "h", Seen: at.Add(-time.Second), Health: "healthy", HealthReportedAt: at.Add(-120 * time.Second),
 	}, at, policy)
 	if staleHealth.healthState != "unknown" || !staleHealth.healthStale || staleHealth.healthRank != 0 || staleHealth.healthPoints != 13 {
@@ -261,7 +261,7 @@ func TestPlacementHostAnalysisFreshnessParity(t *testing.T) {
 	}
 
 	// Missing health and stale/disabled cache states stay explicitly labeled.
-	unknownHealth := analyzePlacementHost(PlacementHost{
+	unknownHealth := analyzePlacementHost(Host{
 		Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheReportedAt: at.Add(-120 * time.Second),
 	}, at, policy)
 	if unknownHealth.healthState != "unknown" || unknownHealth.healthStale || unknownHealth.healthPoints != 13 {
@@ -273,7 +273,7 @@ func TestPlacementHostAnalysisFreshnessParity(t *testing.T) {
 	if pf := placementFreshness(&unknownHealth); pf.HealthStatus != "unknown" || pf.CacheStatus != "stale" {
 		t.Fatalf("unknown health freshness = %+v", pf)
 	}
-	disabledCache := analyzePlacementHost(PlacementHost{
+	disabledCache := analyzePlacementHost(Host{
 		Name: "h", Seen: at.Add(-time.Second), CacheEnabled: false,
 	}, at, policy)
 	if disabledCache.cacheReportState != "disabled" {
@@ -283,11 +283,11 @@ func TestPlacementHostAnalysisFreshnessParity(t *testing.T) {
 
 func TestPlacementResourceFactorParity(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
+	policy := PolicyForTTL(30 * time.Second)
 
 	t.Run("load unknown fallback and exact/clamped ratios", func(t *testing.T) {
-		empty := analyzePlacementHost(PlacementHost{Name: "h", Seen: at.Add(-time.Second), InFlight: 2}, at, policy)
-		f, frac := buildPlacementLoadFactor(&empty, PlacementRequest{}, policy)
+		empty := analyzePlacementHost(Host{Name: "h", Seen: at.Add(-time.Second), InFlight: 2}, at, policy)
+		f, frac := buildPlacementLoadFactor(&empty, Request{}, policy)
 		if !f.Fallback || f.MaxDimension != "" || f.Utilization != "2/3" || f.UtilizationBasisPoints != 6667 ||
 			f.Points != 83 || f.Weight != 250 ||
 			!reflect.DeepEqual(f.UnknownMetrics, []string{"cpu", "memory", "disk", "slots"}) ||
@@ -295,12 +295,12 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 			t.Fatalf("fallback load factor = %+v frac=%s", f, frac)
 		}
 
-		known := placementTestHost(at, PlacementHost{
+		known := placementTestHost(at, Host{
 			Name: "h", Seen: at.Add(-time.Second),
 			CPUCapacityMillis: 4000, ReservedCPUMillis: 1000,
 		})
 		a := analyzePlacementHost(known, at, policy)
-		f, frac = buildPlacementLoadFactor(&a, PlacementRequest{CPURequestMillis: 1000}, policy)
+		f, frac = buildPlacementLoadFactor(&a, Request{CPURequestMillis: 1000}, policy)
 		if f.Fallback || f.MaxDimension != "cpu" || f.Utilization != "2000/4000" ||
 			f.UtilizationBasisPoints != 5000 || f.Points != 125 || frac.String() != "2000/4000" ||
 			!reflect.DeepEqual(f.UnknownMetrics, []string{"memory", "disk", "slots"}) {
@@ -310,12 +310,12 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 			t.Fatalf("cpu dimension = %+v", dim)
 		}
 
-		clampedHost := placementTestHost(at, PlacementHost{
+		clampedHost := placementTestHost(at, Host{
 			Name: "h", Seen: at.Add(-time.Second),
 			CPUCapacityMillis: 1000, ReservedCPUMillis: 900,
 		})
 		a = analyzePlacementHost(clampedHost, at, policy)
-		f, frac = buildPlacementLoadFactor(&a, PlacementRequest{CPURequestMillis: 200}, policy)
+		f, frac = buildPlacementLoadFactor(&a, Request{CPURequestMillis: 200}, policy)
 		if f.MaxDimension != "cpu" || f.Utilization != "1/1" || f.UtilizationBasisPoints != 10000 ||
 			f.Points != 0 || frac.String() != "1/1" {
 			t.Fatalf("clamped load factor = %+v frac=%s", f, frac)
@@ -326,7 +326,7 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 		inputs := []placementInput{{Digest: "a", SizeBytes: 60}, {Digest: "b", SizeBytes: 40}}
 		cases := []struct {
 			name    string
-			host    PlacementHost
+			host    Host
 			inputs  []placementInput
 			total   int64
 			status  string
@@ -334,12 +334,12 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 			percent float64
 			points  int
 		}{
-			{"no inputs", PlacementHost{Name: "h"}, nil, 0, "no_inputs", 0, 0, 0},
-			{"disabled", PlacementHost{Name: "h", CacheEnabled: false}, inputs, 100, "disabled", 0, 0, 0},
-			{"stale", PlacementHost{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"a"}, CacheReportedAt: at.Add(-120 * time.Second)}, inputs, 100, "stale", 0, 0, 0},
-			{"miss", PlacementHost{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"c"}, CacheReportedAt: at.Add(-time.Second)}, inputs, 100, "miss", 0, 0, 0},
-			{"partial", PlacementHost{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"a"}, CacheReportedAt: at.Add(-time.Second)}, inputs, 100, "partial", 60, 60, 150},
-			{"hit", PlacementHost{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"a", "b"}, CacheReportedAt: at.Add(-time.Second)}, inputs, 100, "hit", 100, 100, 250},
+			{"no inputs", Host{Name: "h"}, nil, 0, "no_inputs", 0, 0, 0},
+			{"disabled", Host{Name: "h", CacheEnabled: false}, inputs, 100, "disabled", 0, 0, 0},
+			{"stale", Host{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"a"}, CacheReportedAt: at.Add(-120 * time.Second)}, inputs, 100, "stale", 0, 0, 0},
+			{"miss", Host{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"c"}, CacheReportedAt: at.Add(-time.Second)}, inputs, 100, "miss", 0, 0, 0},
+			{"partial", Host{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"a"}, CacheReportedAt: at.Add(-time.Second)}, inputs, 100, "partial", 60, 60, 150},
+			{"hit", Host{Name: "h", Seen: at.Add(-time.Second), CacheEnabled: true, CacheDigests: []string{"a", "b"}, CacheReportedAt: at.Add(-time.Second)}, inputs, 100, "hit", 100, 100, 250},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -355,11 +355,11 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 
 	t.Run("transfer stale fallback and rate source tie-break", func(t *testing.T) {
 		const mib = int64(1 << 20)
-		n := placementNormalizeRequest(PlacementRequest{
-			InputFiles:            []PlacementInputFile{{Digest: "d", SizeBytes: 100 * mib}},
+		n := placementNormalizeRequest(Request{
+			InputFiles:            []InputFile{{Digest: "d", SizeBytes: 100 * mib}},
 			SourceReadBytesPerSec: 100 * mib,
 		})
-		staleHost := analyzePlacementHost(placementTestHost(at, PlacementHost{
+		staleHost := analyzePlacementHost(placementTestHost(at, Host{
 			Name: "h", Seen: at.Add(-time.Second),
 			LinkBytesPerSec: 500 * mib, MetricsReportedAt: at.Add(-120 * time.Second),
 			CPUCapacityMillis: 1000, Health: "healthy",
@@ -373,7 +373,7 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 			t.Fatalf("stale fallback transfer = %+v frac=%s", f, frac)
 		}
 
-		freshHost := analyzePlacementHost(placementTestHost(at, PlacementHost{
+		freshHost := analyzePlacementHost(placementTestHost(at, Host{
 			Name: "h", Seen: at.Add(-time.Second), LinkBytesPerSec: 100 * mib,
 			CPUCapacityMillis: 1000, Health: "healthy",
 		}), at, policy)
@@ -397,7 +397,7 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 		if got := placementMedianMicros([]int64{1, 2}); got != 2 {
 			t.Fatalf("even half-up median = %d", got)
 		}
-		samples := []PlacementDurationSample{
+		samples := []DurationSample{
 			{Host: "h", DurationMicros: 10_000_000, At: at.Add(-time.Hour)},
 			{Host: "h", DurationMicros: 20_000_000, At: at.Add(-2 * time.Hour)},
 			{Host: "h", DurationMicros: 30_000_000, At: at.Add(-3 * time.Hour)},
@@ -409,7 +409,7 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 		if micros != 20_000_000 || source != "host" || count != 3 {
 			t.Fatalf("host history = %d %q %d", micros, source, count)
 		}
-		pipeline := []PlacementDurationSample{
+		pipeline := []DurationSample{
 			{DurationMicros: 10_000_000, At: at.Add(-time.Hour)},
 			{DurationMicros: 20_000_000, At: at.Add(-2 * time.Hour)},
 			{DurationMicros: 60_000_000, At: at.Add(-3 * time.Hour)},
@@ -425,26 +425,26 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 	})
 
 	t.Run("queue concurrency and health affinity projections", func(t *testing.T) {
-		busy := placementTestHost(at, PlacementHost{
+		busy := placementTestHost(at, Host{
 			Name: "h", Seen: at.Add(-time.Second), MaxInFlight: 2, InFlight: 2, WaitingOnHost: 1,
 		})
 		a := analyzePlacementHost(busy, at, policy)
-		q, delay := buildPlacementQueueFactor(&a, PlacementRequest{}, 30_000_000, "host", policy)
+		q, delay := buildPlacementQueueFactor(&a, Request{}, 30_000_000, "host", policy)
 		if !q.ConcurrencyKnown || q.PendingAhead != 2 || delay != 60_000_000 ||
 			q.QueueDelayMicros != 60_000_000 || q.QueueDelaySeconds != 60 ||
 			q.EstimatedDurationSeconds != 30 || q.DurationSource != "host" ||
 			q.InFlight != 2 || q.WaitingOnHost != 1 || q.MaxInFlight != 2 || q.Weight != 150 {
 			t.Fatalf("queue factor = %+v delay=%d", q, delay)
 		}
-		unknown := analyzePlacementHost(PlacementHost{
+		unknown := analyzePlacementHost(Host{
 			Name: "h", Seen: at.Add(-time.Second), InFlight: 1, WaitingOnHost: 3,
 		}, at, policy)
-		q, delay = buildPlacementQueueFactor(&unknown, PlacementRequest{}, 10_000_000, "default", policy)
+		q, delay = buildPlacementQueueFactor(&unknown, Request{}, 10_000_000, "default", policy)
 		if q.ConcurrencyKnown || q.PendingAhead != 3 || delay != 30_000_000 {
 			t.Fatalf("unknown queue factor = %+v delay=%d", q, delay)
 		}
 
-		degraded := analyzePlacementHost(PlacementHost{
+		degraded := analyzePlacementHost(Host{
 			Name: "h", Seen: at.Add(-time.Second), Health: "degraded", HealthReportedAt: at.Add(-2 * time.Second),
 		}, at, policy)
 		hf := buildPlacementHealthFactor(&degraded)
@@ -454,8 +454,8 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 			t.Fatalf("health factor = %+v", hf)
 		}
 
-		host := PlacementHost{Name: "h", Labels: []string{"zone"}}
-		af, frac, satisfied, total := buildPlacementAffinityFactor(host, []PlacementAffinityTerm{
+		host := Host{Name: "h", Labels: []string{"zone"}}
+		af, frac, satisfied, total := buildPlacementAffinityFactor(host, []AffinityTerm{
 			{Kind: "prefer_host", Target: "h"},
 			{Kind: "avoid_label", Target: "gpu"},
 		}, nil)
@@ -471,7 +471,7 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 			t.Fatalf("neutral affinity factor = %+v frac=%s sat=%d total=%d", af, frac, satisfied, total)
 		}
 
-		unknownMetrics := placementUnknownMetrics(&unknown, PlacementRequest{GPURequest: 1})
+		unknownMetrics := placementUnknownMetrics(&unknown, Request{GPURequest: 1})
 		if !reflect.DeepEqual(unknownMetrics, []string{"cpu", "memory", "disk", "slots", "gpu"}) {
 			t.Fatalf("unknown metrics = %v", unknownMetrics)
 		}
@@ -480,31 +480,31 @@ func TestPlacementResourceFactorParity(t *testing.T) {
 
 func TestPlacementPredictionResourceParity(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
+	policy := PolicyForTTL(30 * time.Second)
 
-	sample := func(d time.Duration) PlacementHistorySample {
-		return PlacementHistorySample{At: at.Add(-d)}
+	sample := func(d time.Duration) HistorySample {
+		return HistorySample{At: at.Add(-d)}
 	}
 	if got, reason := selectPlacementHistoryWindow(nil, at, time.Hour, 3, time.Minute); got != nil || reason != "no_history_samples" {
 		t.Fatalf("empty history window = %v %q", got, reason)
 	}
-	if got, reason := selectPlacementHistoryWindow([]PlacementHistorySample{{At: at.Add(time.Minute)}}, at, time.Hour, 3, time.Minute); got != nil || reason != "insufficient_history" {
+	if got, reason := selectPlacementHistoryWindow([]HistorySample{{At: at.Add(time.Minute)}}, at, time.Hour, 3, time.Minute); got != nil || reason != "insufficient_history" {
 		t.Fatalf("future history window = %v %q", got, reason)
 	}
-	stale := []PlacementHistorySample{sample(10 * time.Minute), sample(11 * time.Minute), sample(12 * time.Minute)}
+	stale := []HistorySample{sample(10 * time.Minute), sample(11 * time.Minute), sample(12 * time.Minute)}
 	if got, reason := selectPlacementHistoryWindow(stale, at, time.Hour, 3, time.Minute); got != nil || reason != "stale_history" {
 		t.Fatalf("stale history window = %v %q", got, reason)
 	}
-	gap := []PlacementHistorySample{sample(time.Minute), sample(2 * time.Minute), sample(10 * time.Minute)}
+	gap := []HistorySample{sample(time.Minute), sample(2 * time.Minute), sample(10 * time.Minute)}
 	if got, reason := selectPlacementHistoryWindow(gap, at, time.Hour, 3, time.Minute); len(got) != 2 || reason != "non_contiguous_history" {
 		t.Fatalf("gapped history window = %v %q", got, reason)
 	}
-	good := []PlacementHistorySample{sample(3 * time.Minute), sample(time.Minute), sample(2 * time.Minute)}
+	good := []HistorySample{sample(3 * time.Minute), sample(time.Minute), sample(2 * time.Minute)}
 	if got, reason := selectPlacementHistoryWindow(good, at, time.Hour, 3, time.Minute); reason != "" || len(got) != 3 || !got[0].At.Before(got[1].At) {
 		t.Fatalf("good history window = %v %q", got, reason)
 	}
 
-	slope := placementHistorySlopeBP([]capacitySeriesPoint{
+	slope := placementHistorySlopeBP([]placementSeriesPoint{
 		{At: at, Value: 6000},
 		{At: at.Add(time.Minute), Value: 7000},
 		{At: at.Add(2 * time.Minute), Value: 8000},
@@ -516,7 +516,7 @@ func TestPlacementPredictionResourceParity(t *testing.T) {
 		t.Fatalf("short slope = %s", slope.RatString())
 	}
 
-	row := PlacementHostSample{
+	row := HostSample{
 		Name: "h", CPUKnown: true, CPURatioBP: 1000,
 		MemoryKnown: true, MemoryRatioBP: 2000,
 		DiskKnown: true, DiskRatioBP: 3000,
@@ -531,20 +531,20 @@ func TestPlacementPredictionResourceParity(t *testing.T) {
 	if _, ok := placementHostSampleForDimension(row, "unknown"); ok {
 		t.Fatal("unknown dimension reported known")
 	}
-	if found, ok := findPlacementHostSample(PlacementHistorySample{Hosts: []PlacementHostSample{row}}, "h"); !ok || found.Name != "h" {
+	if found, ok := findPlacementHostSample(HistorySample{Hosts: []HostSample{row}}, "h"); !ok || found.Name != "h" {
 		t.Fatalf("host sample lookup = %+v %v", found, ok)
 	}
-	if _, ok := findPlacementHostSample(PlacementHistorySample{Hosts: []PlacementHostSample{row}}, "missing"); ok {
+	if _, ok := findPlacementHostSample(HistorySample{Hosts: []HostSample{row}}, "missing"); ok {
 		t.Fatal("missing host sample reported found")
 	}
 
-	host := placementTestHost(at, PlacementHost{
+	host := placementTestHost(at, Host{
 		Name: "h", Seen: at.Add(-time.Second), Health: "healthy",
 		CPUCapacityMillis: 4000, MemoryCapacityBytes: 4000, DiskCapacityBytes: 4000,
 		MaxInFlight: 4, LinkBytesPerSec: 100 << 20,
 	})
 	a := analyzePlacementHost(host, at, policy)
-	req := PlacementRequest{CPURequestMillis: 1000, MemoryRequestBytes: 1000, DiskRequestBytes: 1000}
+	req := Request{CPURequestMillis: 1000, MemoryRequestBytes: 1000, DiskRequestBytes: 1000}
 	load, _ := buildPlacementLoadFactor(&a, req, policy)
 	factor, rat, status, reject := buildPlacementPredictionFactor(host, &a, load, req, 60_000_000, at, policy)
 	if factor == nil || rat != nil || status != "unknown" || reject != "prediction_unknown" ||
@@ -553,10 +553,10 @@ func TestPlacementPredictionResourceParity(t *testing.T) {
 		t.Fatalf("unknown prediction = %+v rat=%v status=%q reject=%q", factor, rat, status, reject)
 	}
 
-	req.CapacityHistory = []PlacementHistorySample{
-		{At: at.Add(-10 * time.Minute), Hosts: []PlacementHostSample{row}},
-		{At: at.Add(-11 * time.Minute), Hosts: []PlacementHostSample{row}},
-		{At: at.Add(-12 * time.Minute), Hosts: []PlacementHostSample{row}},
+	req.CapacityHistory = []HistorySample{
+		{At: at.Add(-10 * time.Minute), Hosts: []HostSample{row}},
+		{At: at.Add(-11 * time.Minute), Hosts: []HostSample{row}},
+		{At: at.Add(-12 * time.Minute), Hosts: []HostSample{row}},
 	}
 	factor, rat, status, reject = buildPlacementPredictionFactor(host, &a, load, req, 60_000_000, at, policy)
 	if factor == nil || rat != nil || status != "unknown" || reject != "prediction_stale" ||

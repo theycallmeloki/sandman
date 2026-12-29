@@ -40,10 +40,9 @@ quietly acquire an API, runtime, or sibling-subsystem dependency:
 | `client` | none (standard library and external dependencies only) | all `sandman/...` packages |
 
 The root service-pipeline adapter (`service.go` and `service_*.go`) is pinned
-separately: it may import only `sandman/client`, `sandman/internal/execution`,
-and `sandman/internal/store` from the module, keeping service planning and
-durable state behind those seams instead of reaching into connectors,
-scheduler, revision, or other runtime subsystems.
+separately. It uses `client` for wire types, `internal/execution` for planning,
+`internal/runner` for command execution and `internal/store` for durable state.
+Other module imports are disallowed.
 
 ## Guards
 
@@ -55,7 +54,8 @@ scheduler, revision, or other runtime subsystems.
   (`internal/execution`, `internal/jobs`, `internal/backfill`,
   `internal/cache`, `internal/transactions`, `internal/recovery`,
   `internal/retention`, `internal/publication`, `internal/project`,
-  `internal/watch`) must not import the root package or `internal/cli`, and
+  `internal/watch`, `internal/hoststats`, `internal/placement`) must not import
+  the root package or `internal/cli`, and
   must not declare mutable package-level variables. The immutable schema trees
   in `internal/project/parse.go` are the only allowlisted package variables.
 - `TestArchitectureBoundaryImportDirections` — scans the root, `client`,
@@ -67,7 +67,7 @@ scheduler, revision, or other runtime subsystems.
   `client` a leaf through the import-direction guard.
 - `TestArchitectureBoundaryExecutionService` — restricts the root
   `service.go`/`service_*.go` runtime adapter to `client`,
-  `internal/execution`, and `internal/store` module imports.
+  `internal/execution`, `internal/runner` and `internal/store` module imports.
 - `TestArchitectureBoundaryRootExtraction` — rejects re-adding extracted root
   helper files (`platform.go`/`platform_*.go`, `secretfs.go`/`secretfs_*.go`,
   `evidence_provenance.go`/`evidence_provenance_*.go`) or redeclaring the
@@ -103,26 +103,17 @@ pure or only needs narrow data/callbacks belongs in an internal package; the
 root adapter should call it. The files and symbols listed in the extraction
 guard above are denied at the root so extraction does not silently regress.
 
-### Deferred extraction candidates
+### Runtime boundaries
 
-These root files remain in `package main` until a deliberate dependency seam
-is designed; do not move them mechanically:
-
-- **Placement scoring** (`placement_*.go`, `locality_cost.go`): the file split
-  is behavior-preserving, but extracting the pure engine into a new
-  `internal/placement` package is deferred. History, locality, and object-store
-  inputs need a placement-local seam, stored-explain validation stays with the
-  HTTP surface, and `hostRegistry` snapshot/lease methods and daemon adapters
-  must remain in `package main`. Fleet-scale latency remains unmeasured;
-  placement benchmarks are synthetic whole-function measurements.
-- **Type-coupled leaves**: `job_phases.go` (neutral timestamps into
-  `internal/jobs`), `zero_datum.go` (neutral outcome input plus persistence
-  schema tests), `worker_exec_json.go` (wire DTO/codec into
-  `internal/execution`), and `promotion_managed_commits.go` (formatter).
-- **New-owner decisions**: host telemetry (`hoststats*.go`) needs a deliberate
-  `internal/hoststats` package with build-tag parity, and the text protocol
-  (`capabilities.go`, `protocol.go`) needs a protocol package or injected
-  version contract. Neither is a mechanical move.
+- [Host statistics](../../internal/hoststats/) samples CPU and memory using
+  platform-specific readers. The daemon and worker choose the sampling interval
+  and encode the results in the peer protocol.
+- [Placement](../../internal/placement/) evaluates frozen snapshots. The daemon
+  assembles job and locality inputs. The host registry owns locking, reservations
+  and lease release. The explain endpoint reads the recorded decision.
+- [Runners](../../internal/runner/) execute individual commands. Callers supply
+  the job specification and own retry, timeout and settlement policy. Keep
+  process tracking on the runner instance so independent daemons stay isolated.
 
 ## Where new helpers belong
 
@@ -197,8 +188,8 @@ package and its documented extension point rather than widening the seam:
   pieces and unavailable evidence stays an explicit gap.
 - **Service-pipeline runtime (`service.go`, `service_*.go`).** Owns service
   job spawn/lifecycle, serve-directory refresh, proxy listeners, and remote
-  service RPC. It composes `internal/execution` plans and `internal/store`
-  state and must not import connectors, scheduler, revision, workspace, or
+  service RPC. It composes `internal/execution` plans, `internal/runner` backends
+  and `internal/store` state and must not import connectors, scheduler, revision, workspace, or
   other runtime subsystems. New service behavior belongs in this adapter when
   it is process/network lifecycle, in `internal/execution` when it is plan or
   binding policy, and in `internal/store` when it is durable state.

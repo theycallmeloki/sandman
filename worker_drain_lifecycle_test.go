@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/placement"
 	"sandman/internal/store"
 )
 
@@ -96,12 +97,12 @@ func TestWorkerDrainExcludesPlacementBeforeCacheAndConstraints(t *testing.T) {
 	}
 
 	// Existing in-flight placement holds a GPU lease on worker-a.
-	inflightReq := PlacementRequest{
+	inflightReq := placement.Request{
 		JobID:          "job-inflight",
 		Pipeline:       "pipe",
 		RequiredLabels: []string{"batch"},
 		GPURequest:     1,
-		InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 1 << 20}},
+		InputFiles:     []placement.InputFile{{Digest: digest, SizeBytes: 1 << 20}},
 	}
 	h, gpus, lease, _, ok := d.hosts.pickAndReserveScored(inflightReq)
 	if !ok || h.Name != "worker-a" || len(gpus) != 1 || gpus[0] != 0 || lease == nil {
@@ -128,11 +129,11 @@ func TestWorkerDrainExcludesPlacementBeforeCacheAndConstraints(t *testing.T) {
 
 	// New placement with cache/score preference must skip drained worker-a
 	// before scoring and select worker-b (cache locality cannot override drain).
-	nextReq := PlacementRequest{
+	nextReq := placement.Request{
 		JobID:          "job-next",
 		Pipeline:       "pipe",
 		RequiredLabels: []string{"batch"},
-		InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 1 << 20}},
+		InputFiles:     []placement.InputFile{{Digest: digest, SizeBytes: 1 << 20}},
 	}
 	h2, _, lease2, dec2, ok2 := d.hosts.pickAndReserveScored(nextReq)
 	if !ok2 || h2.Name != "worker-b" || lease2 == nil {
@@ -153,11 +154,11 @@ func TestWorkerDrainExcludesPlacementBeforeCacheAndConstraints(t *testing.T) {
 	}
 
 	// Explicit pin to the drained host is rejected, never silently re-routed.
-	pinReq := PlacementRequest{
+	pinReq := placement.Request{
 		JobID:      "job-pin",
 		Pipeline:   "pipe",
 		HostPin:    "worker-a",
-		InputFiles: []PlacementInputFile{{Digest: digest, SizeBytes: 1 << 20}},
+		InputFiles: []placement.InputFile{{Digest: digest, SizeBytes: 1 << 20}},
 	}
 	_, _, leasePin, decPin, okPin := d.hosts.pickAndReserveScored(pinReq)
 	if okPin || leasePin != nil || decPin.Mode != "unplaceable" ||
@@ -352,7 +353,7 @@ func TestWorkerDrainImmediateCancelPolicy(t *testing.T) {
 	d := newWorkerDrainTestDaemon(t)
 	d.hosts.now = func() time.Time { return at }
 	d.hosts.register("worker-a", "10.0.0.1:9000", []string{"batch"}, []GpuInfo{{Index: 0, Name: "test-gpu"}})
-	req := PlacementRequest{JobID: "job-run", Pipeline: "pipe", RequiredLabels: []string{"batch"}, GPURequest: 1}
+	req := placement.Request{JobID: "job-run", Pipeline: "pipe", RequiredLabels: []string{"batch"}, GPURequest: 1}
 	_, _, lease, _, ok := d.hosts.pickAndReserveScored(req)
 	if !ok || lease == nil {
 		t.Fatal("initial placement failed")
@@ -383,7 +384,7 @@ func TestWorkerDrainImmediateCancelPolicy(t *testing.T) {
 	if hostA.InFlight != 0 || hostA.Drained != true || hostA.State != client.WorkerDrainStateDrained {
 		t.Fatalf("post-cancel host status = %+v", hostA)
 	}
-	if _, _, _, _, ok := d.hosts.pickAndReserveScored(PlacementRequest{JobID: "job-next", RequiredLabels: []string{"batch"}}); ok {
+	if _, _, _, _, ok := d.hosts.pickAndReserveScored(placement.Request{JobID: "job-next", RequiredLabels: []string{"batch"}}); ok {
 		t.Fatal("drained host received new placement after cancellation")
 	}
 }
@@ -391,7 +392,7 @@ func TestWorkerDrainImmediateCancelPolicy(t *testing.T) {
 func TestWorkerDrainTimeoutCancelPolicy(t *testing.T) {
 	d := newWorkerDrainTestDaemon(t) // real clock for the timer
 	d.hosts.register("worker-a", "10.0.0.1:9000", []string{"batch"}, []GpuInfo{{Index: 0, Name: "test-gpu"}})
-	req := PlacementRequest{JobID: "job-timeout", Pipeline: "pipe", RequiredLabels: []string{"batch"}, GPURequest: 1}
+	req := placement.Request{JobID: "job-timeout", Pipeline: "pipe", RequiredLabels: []string{"batch"}, GPURequest: 1}
 	_, _, lease, _, ok := d.hosts.pickAndReserveScored(req)
 	if !ok || lease == nil {
 		t.Fatal("initial placement failed")
@@ -434,7 +435,7 @@ func TestWorkerDrainWaitPolicyTimeoutIsAdvisory(t *testing.T) {
 	d := newWorkerDrainTestDaemon(t)
 	d.hosts.now = func() time.Time { return at }
 	d.hosts.register("worker-a", "10.0.0.1:9000", []string{"batch"}, []GpuInfo{{Index: 0, Name: "test-gpu"}})
-	_, _, lease, _, ok := d.hosts.pickAndReserveScored(PlacementRequest{
+	_, _, lease, _, ok := d.hosts.pickAndReserveScored(placement.Request{
 		JobID: "job-wait-policy", Pipeline: "pipe", RequiredLabels: []string{"batch"}, GPURequest: 1,
 	})
 	if !ok || lease == nil {

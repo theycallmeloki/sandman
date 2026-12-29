@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package hoststats
 
 import (
 	"os/exec"
@@ -16,7 +16,7 @@ import (
 // launchd hands a LaunchAgent, and the host figures must not disappear
 // because the service manager's environment is thin.
 
-// readCpu has no macOS implementation, and this is deliberate: the
+// ReadCPU has no macOS implementation, and this is deliberate: the
 // kern.cp_time (and per-core kern.cp_times) sysctl that would carry the
 // tick counters is gone on modern macOS — `sysctl kern.cp_time` answers
 // "unknown oid" on Apple Silicon — and the Mach host_statistics route
@@ -27,14 +27,14 @@ import (
 //
 // The zero sample is the same value a Linux host with an unreadable
 // /proc/stat produces: the node reports its cpu count and memory, and
-// cpuBusyDelta stays 0 rather than inventing a utilization figure.
-func readCpu() cpuSample { return cpuSample{} }
+// BusyDelta stays 0 rather than inventing a utilization figure.
+func ReadCPU() CPUSample { return CPUSample{} }
 
-// readMem reads total memory from the hw.memsize sysctl and the
+// ReadMemory reads total memory from the hw.memsize sysctl and the
 // reclaimable pages from vm_stat. A probe that fails reports used as 0
 // (unknown) rather than 100% (a full host), matching the Linux path's
 // refusal to invent a figure.
-func readMem() (total, used uint64) {
+func ReadMemory() (total, used uint64) {
 	out, err := exec.Command("/usr/sbin/sysctl", "-n", "hw.memsize").Output()
 	if err != nil {
 		return 0, 0

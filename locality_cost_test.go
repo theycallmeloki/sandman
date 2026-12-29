@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/placement"
 	"sandman/internal/stateinventory"
 )
 
@@ -31,11 +32,11 @@ func localityTestConfig(strict bool) client.CapacityConfig {
 	return cfg
 }
 
-func localityTestPolicy(cfg client.CapacityConfig) PlacementPolicy {
-	return PlacementPolicyForCapacity(30*time.Second, cfg)
+func localityTestPolicy(cfg client.CapacityConfig) placement.Policy {
+	return placement.PolicyForCapacity(30*time.Second, cfg)
 }
 
-func localityTestPlan(t *testing.T, c *PlacementCandidate) *client.PlacementLocalityPlan {
+func localityTestPlan(t *testing.T, c *placement.Candidate) *client.PlacementLocalityPlan {
 	t.Helper()
 	if c == nil || c.Factors == nil || c.Factors.Locality == nil {
 		t.Fatalf("candidate %+v missing locality plan", c)
@@ -58,8 +59,8 @@ func TestPlacementLocalityPolicyV3CachePlanAndReduction(t *testing.T) {
 	at := placementTestClock()
 	digest := placementTestDigest("locality-cache-input")
 	const inputSize = int64(100 * placementTestMiB)
-	baselineHost := func(name string, cache bool) PlacementHost {
-		return placementTestHost(at, PlacementHost{
+	baselineHost := func(name string, cache bool) placement.Host {
+		return placementTestHost(at, placement.Host{
 			Name: name, Labels: []string{"batch"},
 			CPUCapacityMillis: 8000, MemoryCapacityBytes: 16 * placementTestGiB, DiskCapacityBytes: 100 * placementTestGiB,
 			MaxInFlight: 4, LinkBytesPerSec: 100 * placementTestMiB,
@@ -67,27 +68,27 @@ func TestPlacementLocalityPolicyV3CachePlanAndReduction(t *testing.T) {
 			Health: "healthy",
 		})
 	}
-	hosts := []PlacementHost{baselineHost("plain", false), baselineHost("cached", true)}
-	req := PlacementRequest{
+	hosts := []placement.Host{baselineHost("plain", false), baselineHost("cached", true)}
+	req := placement.Request{
 		JobID: "job-locality-cache", Pipeline: "pipe", RequiredLabels: []string{"batch"},
-		InputFiles: []PlacementInputFile{{Digest: digest, SizeBytes: inputSize}},
+		InputFiles: []placement.InputFile{{Digest: digest, SizeBytes: inputSize}},
 	}
 	cfg := localityTestConfig(false)
 	cfg.Scheduling.Locality.PreferredZone = ""
 	cfg.Scheduling.Locality.HostZones = nil
 	policy := localityTestPolicy(cfg)
-	dec := EvaluatePlacement(hosts, req, at, policy)
-	if dec.ScoringPolicyVersion != PlacementPolicyVersionV3 || dec.Mode != "worker" || dec.Chosen == nil || dec.Chosen.Name != "cached" {
+	dec := placement.Evaluate(hosts, req, at, policy)
+	if dec.ScoringPolicyVersion != placement.PolicyVersionV3 || dec.Mode != "worker" || dec.Chosen == nil || dec.Chosen.Name != "cached" {
 		t.Fatalf("v3 cache decision = mode %s chosen %+v", dec.Mode, dec.Chosen)
 	}
 	cached := placementCandidateByName(t, dec, "cached")
 	plain := placementCandidateByName(t, dec, "plain")
 	cp := localityTestPlan(t, &cached)
 	pp := localityTestPlan(t, &plain)
-	if cp.Measurement != LocalityMeasurementModeled || cp.Observed || !strings.Contains(cp.Caveat, "not an observed transfer measurement") {
+	if cp.Measurement != placement.LocalityMeasurementModeled || cp.Observed || !strings.Contains(cp.Caveat, "not an observed transfer measurement") {
 		t.Fatalf("modeled labels = %+v", cp)
 	}
-	if cp.PolicyVersion != LocalityCostModelPolicyV1 || len(cp.Paths) != 3 {
+	if cp.PolicyVersion != placement.LocalityCostModelPolicyV1 || len(cp.Paths) != 3 {
 		t.Fatalf("plan bounded paths = %+v", cp)
 	}
 	cachePath := localityPathByName(t, cp, "worker_cache")
@@ -113,7 +114,7 @@ func TestPlacementLocalityPolicyV3CachePlanAndReduction(t *testing.T) {
 	}
 	// Transfer factor carries the modeled cost evidence and uses the modeled
 	// seconds for scoring.
-	if cached.Factors.Transfer.Measurement != LocalityMeasurementModeled ||
+	if cached.Factors.Transfer.Measurement != placement.LocalityMeasurementModeled ||
 		cached.Factors.Transfer.ModeledBytesSaved != inputSize ||
 		cached.Factors.Transfer.Seconds != 0 ||
 		cached.Factors.Transfer.Points != 150 {
@@ -135,16 +136,16 @@ func TestPlacementLocalityPolicyV3CachePlanAndReduction(t *testing.T) {
 	if strings.Contains(text, digest) {
 		t.Fatalf("v3 decision leaked input digest: %s", text)
 	}
-	v1Policy := PlacementPolicyForCapacity(30*time.Second, defaultCapacityConfig())
-	if v1Policy.Version != PlacementPolicyVersionV1 || v1Policy.LocalityEnabled {
+	v1Policy := placement.PolicyForCapacity(30*time.Second, defaultCapacityConfig())
+	if v1Policy.Version != placement.PolicyVersionV1 || v1Policy.LocalityEnabled {
 		t.Fatalf("default policy changed: %+v", v1Policy)
 	}
-	v1 := EvaluatePlacement(hosts, req, at, v1Policy)
+	v1 := placement.Evaluate(hosts, req, at, v1Policy)
 	v1Raw, _ := json.Marshal(v1)
 	if strings.Contains(string(v1Raw), `"locality"`) || strings.Contains(string(v1Raw), `"measurement":"modeled"`) {
 		t.Fatalf("default v1 placement shape changed: %s", v1Raw)
 	}
-	if v1.ScoringPolicyVersion != PlacementPolicyVersionV1 || v1.Chosen == nil || v1.Chosen.Name != "cached" {
+	if v1.ScoringPolicyVersion != placement.PolicyVersionV1 || v1.Chosen == nil || v1.Chosen.Name != "cached" {
 		t.Fatalf("v1 decision = %+v", v1)
 	}
 }
@@ -153,8 +154,8 @@ func TestPlacementLocalityPolicyV3SharedStoreHintAndLocalityTieBreak(t *testing.
 	at := placementTestClock()
 	digest := placementTestDigest("locality-shared-input")
 	const inputSize = int64(100 * placementTestMiB)
-	host := func(name string) PlacementHost {
-		return placementTestHost(at, PlacementHost{
+	host := func(name string) placement.Host {
+		return placementTestHost(at, placement.Host{
 			Name: name, Labels: []string{"batch"},
 			LinkBytesPerSec: 100 * placementTestMiB, Health: "healthy",
 		})
@@ -162,16 +163,16 @@ func TestPlacementLocalityPolicyV3SharedStoreHintAndLocalityTieBreak(t *testing.
 	cfg := localityTestConfig(false)
 	cfg.Scheduling.Locality.PreferredZone = ""
 	cfg.Scheduling.Locality.HostZones = nil
-	req := PlacementRequest{
+	req := placement.Request{
 		JobID: "job-locality-shared", Pipeline: "pipe", RequiredLabels: []string{"batch"},
-		InputFiles: []PlacementInputFile{{Digest: digest, SizeBytes: inputSize}},
-		ObjectStore: &PlacementObjectStoreHint{
+		InputFiles: []placement.InputFile{{Digest: digest, SizeBytes: inputSize}},
+		ObjectStore: &placement.ObjectStoreHint{
 			Enabled: true, Available: true, CoverageKnown: true,
 			CoveredDigests: []string{digest}, Source: "configured",
 			ObservedAt: at, ReadRateBytesPerSec: 500 * placementTestMiB,
 		},
 	}
-	dec := EvaluatePlacement([]PlacementHost{host("worker-a")}, req, at, localityTestPolicy(cfg))
+	dec := placement.Evaluate([]placement.Host{host("worker-a")}, req, at, localityTestPolicy(cfg))
 	if dec.Chosen == nil || dec.Chosen.Name != "worker-a" {
 		t.Fatalf("shared chosen = %+v", dec.Chosen)
 	}
@@ -180,7 +181,7 @@ func TestPlacementLocalityPolicyV3SharedStoreHintAndLocalityTieBreak(t *testing.
 	if p.Inputs.ObjectStoreHint != "available" || shared.Status != "planned" ||
 		shared.Bytes != inputSize || shared.TransferBytes != inputSize ||
 		shared.RateBytesPerSec != 500*placementTestMiB || shared.RateSource != "configured" ||
-		shared.SecondsExact != "1/5" || shared.EstimateSource != LocalityMeasurementModeled {
+		shared.SecondsExact != "1/5" || shared.EstimateSource != placement.LocalityMeasurementModeled {
 		t.Fatalf("shared path = %+v inputs=%+v", shared, p.Inputs)
 	}
 	control := localityPathByName(t, p, "control_plane_stream")
@@ -198,14 +199,14 @@ func TestPlacementLocalityPolicyV3SharedStoreHintAndLocalityTieBreak(t *testing.
 	// wins deterministically over the lexicographically earlier host.
 	cfg = localityTestConfig(false)
 	policy := localityTestPolicy(cfg)
-	emptyReq := PlacementRequest{
+	emptyReq := placement.Request{
 		JobID: "job-locality-zone", Pipeline: "pipe", RequiredLabels: []string{"batch"},
-		LocalityHints: []PlacementLocalityHint{
+		LocalityHints: []placement.LocalityHint{
 			{Kind: "host_zone", Host: "worker-a", Zone: "zone-a", Source: "configured"},
 			{Kind: "host_zone", Host: "worker-b", Zone: "zone-b", Source: "configured"},
 		},
 	}
-	tie := EvaluatePlacement([]PlacementHost{host("worker-b"), host("worker-a")}, emptyReq, at, policy)
+	tie := placement.Evaluate([]placement.Host{host("worker-b"), host("worker-a")}, emptyReq, at, policy)
 	if tie.Chosen == nil || tie.Chosen.Name != "worker-a" || tie.Chosen.DecidedBy != placementDecidedByLocality {
 		t.Fatalf("locality tie chosen = %+v", tie.Chosen)
 	}
@@ -223,8 +224,8 @@ func TestPlacementLocalityPolicyV3SharedStoreHintAndLocalityTieBreak(t *testing.
 	}
 	// Reverse host and hint insertion order: identical JSON.
 	revReq := emptyReq
-	revReq.LocalityHints = []PlacementLocalityHint{emptyReq.LocalityHints[1], emptyReq.LocalityHints[0]}
-	rev := EvaluatePlacement([]PlacementHost{host("worker-a"), host("worker-b")}, revReq, at, policy)
+	revReq.LocalityHints = []placement.LocalityHint{emptyReq.LocalityHints[1], emptyReq.LocalityHints[0]}
+	rev := placement.Evaluate([]placement.Host{host("worker-a"), host("worker-b")}, revReq, at, policy)
 	b1, _ := json.Marshal(tie)
 	b2, _ := json.Marshal(rev)
 	if string(b1) != string(b2) {
@@ -234,10 +235,10 @@ func TestPlacementLocalityPolicyV3SharedStoreHintAndLocalityTieBreak(t *testing.
 	// A measured hint must be fresh; a stale measured hint never overrides
 	// the configured zone or grants a match.
 	staleReq := emptyReq
-	staleReq.LocalityHints = []PlacementLocalityHint{
+	staleReq.LocalityHints = []placement.LocalityHint{
 		{Kind: "host_zone", Host: "worker-b", Zone: "zone-a", Source: "measured", ObservedAt: at.Add(-5 * time.Minute)},
 	}
-	stale := EvaluatePlacement([]PlacementHost{host("worker-b"), host("worker-a")}, staleReq, at, policy)
+	stale := placement.Evaluate([]placement.Host{host("worker-b"), host("worker-a")}, staleReq, at, policy)
 	if stale.Chosen == nil || stale.Chosen.Name != "worker-a" {
 		t.Fatalf("stale measured locality chosen = %+v", stale.Chosen)
 	}
@@ -253,9 +254,9 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 	at := placementTestClock()
 	digest := placementTestDigest("locality-failclosed-input")
 	const inputSize = int64(10 * placementTestMiB)
-	req := PlacementRequest{
+	req := placement.Request{
 		JobID: "job-locality-fail", Pipeline: "pipe", RequiredLabels: []string{"batch"},
-		InputFiles: []PlacementInputFile{{Digest: digest, SizeBytes: inputSize}},
+		InputFiles: []placement.InputFile{{Digest: digest, SizeBytes: inputSize}},
 	}
 	advisory := localityTestConfig(false)
 	advisory.Scheduling.Locality.PreferredZone = ""
@@ -265,12 +266,12 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 	strict.Scheduling.Locality.HostZones = nil
 
 	t.Run("stale cache degrades to control-plane without optimistic savings", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{
+		host := placementTestHost(at, placement.Host{
 			Name: "stale-cache", Labels: []string{"batch"}, LinkBytesPerSec: 100 * placementTestMiB,
 			CacheEnabled: true, CacheDigests: []string{digest},
 			CacheReportedAt: at.Add(-5 * time.Minute), Health: "healthy",
 		})
-		dec := EvaluatePlacement([]PlacementHost{host}, req, at, localityTestPolicy(advisory))
+		dec := placement.Evaluate([]placement.Host{host}, req, at, localityTestPolicy(advisory))
 		if dec.Chosen == nil || dec.Chosen.Name != "stale-cache" {
 			t.Fatalf("advisory stale cache decision = %+v", dec)
 		}
@@ -283,7 +284,7 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 			t.Fatalf("stale cache plan = %+v factor=%+v", p, dec.Chosen.Factors.Cache)
 		}
 		// Strict mode refuses a stale cache report instead of assuming a miss.
-		sdec := EvaluatePlacement([]PlacementHost{host}, req, at, localityTestPolicy(strict))
+		sdec := placement.Evaluate([]placement.Host{host}, req, at, localityTestPolicy(strict))
 		if sdec.Mode != "unplaceable" || sdec.Chosen != nil || len(sdec.RejectedCandidates) != 1 ||
 			sdec.RejectedCandidates[0].FailedConstraint != "locality_stale" ||
 			!strings.Contains(sdec.WaitingReason, "locality_stale") {
@@ -292,11 +293,11 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 	})
 
 	t.Run("stale and missing link rates fail closed", func(t *testing.T) {
-		stale := placementTestHost(at, PlacementHost{
+		stale := placementTestHost(at, placement.Host{
 			Name: "stale-link", Labels: []string{"batch"}, LinkBytesPerSec: 500 * placementTestMiB,
 			MetricsReportedAt: at.Add(-5 * time.Minute), Health: "healthy",
 		})
-		dec := EvaluatePlacement([]PlacementHost{stale}, req, at, localityTestPolicy(advisory))
+		dec := placement.Evaluate([]placement.Host{stale}, req, at, localityTestPolicy(advisory))
 		if dec.Chosen == nil {
 			t.Fatalf("advisory stale link decision = %+v", dec)
 		}
@@ -307,14 +308,14 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 			dec.Chosen.Factors.Transfer.RateSource != "default" || !dec.Chosen.Factors.Transfer.Stale {
 			t.Fatalf("stale link plan = %+v transfer=%+v", p, dec.Chosen.Factors.Transfer)
 		}
-		sdec := EvaluatePlacement([]PlacementHost{stale}, req, at, localityTestPolicy(strict))
+		sdec := placement.Evaluate([]placement.Host{stale}, req, at, localityTestPolicy(strict))
 		if sdec.Mode != "unplaceable" || len(sdec.RejectedCandidates) != 1 ||
 			sdec.RejectedCandidates[0].FailedConstraint != "locality_stale" ||
 			sdec.RejectedCandidates[0].Observed != "stale" || sdec.RejectedCandidates[0].Requested != "fresh link metric" {
 			t.Fatalf("strict stale link = %+v", sdec)
 		}
-		missing := placementTestHost(at, PlacementHost{Name: "missing-link", Labels: []string{"batch"}, Health: "healthy"})
-		sdec = EvaluatePlacement([]PlacementHost{missing}, req, at, localityTestPolicy(strict))
+		missing := placementTestHost(at, placement.Host{Name: "missing-link", Labels: []string{"batch"}, Health: "healthy"})
+		sdec = placement.Evaluate([]placement.Host{missing}, req, at, localityTestPolicy(strict))
 		if sdec.Mode != "unplaceable" || len(sdec.RejectedCandidates) != 1 ||
 			sdec.RejectedCandidates[0].FailedConstraint != "locality_unknown" ||
 			sdec.RejectedCandidates[0].Observed != "unknown" {
@@ -323,7 +324,7 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 	})
 
 	t.Run("stale or invalid locality hints refuse in strict mode", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{
+		host := placementTestHost(at, placement.Host{
 			Name: "worker-a", Labels: []string{"batch"}, LinkBytesPerSec: 100 * placementTestMiB, Health: "healthy",
 		})
 		cfg := localityTestConfig(true)
@@ -331,19 +332,19 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 		cfg.Scheduling.Locality.PreferredZone = "zone-a"
 		policy := localityTestPolicy(cfg)
 		staleReq := req
-		staleReq.LocalityHints = []PlacementLocalityHint{{
+		staleReq.LocalityHints = []placement.LocalityHint{{
 			Kind: "host_zone", Host: "worker-a", Zone: "zone-a", Source: "measured", ObservedAt: at.Add(-5 * time.Minute),
 		}}
-		dec := EvaluatePlacement([]PlacementHost{host}, staleReq, at, policy)
+		dec := placement.Evaluate([]placement.Host{host}, staleReq, at, policy)
 		if dec.Mode != "unplaceable" || len(dec.RejectedCandidates) != 1 ||
 			dec.RejectedCandidates[0].FailedConstraint != "locality_stale" {
 			t.Fatalf("strict stale locality = %+v", dec)
 		}
 		invalidReq := req
-		invalidReq.LocalityHints = []PlacementLocalityHint{{
+		invalidReq.LocalityHints = []placement.LocalityHint{{
 			Kind: "host_zone", Host: "worker-a", Zone: "zone-a", Source: "gossip",
 		}}
-		dec = EvaluatePlacement([]PlacementHost{host}, invalidReq, at, policy)
+		dec = placement.Evaluate([]placement.Host{host}, invalidReq, at, policy)
 		if dec.Mode != "unplaceable" || len(dec.RejectedCandidates) != 1 ||
 			dec.RejectedCandidates[0].FailedConstraint != "locality_unknown" {
 			t.Fatalf("strict invalid locality = %+v", dec)
@@ -353,7 +354,7 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 		advisoryCfg := localityTestConfig(false)
 		advisoryCfg.Scheduling.Locality.HostZones = nil
 		advisoryCfg.Scheduling.Locality.PreferredZone = "zone-a"
-		adec := EvaluatePlacement([]PlacementHost{host}, staleReq, at, localityTestPolicy(advisoryCfg))
+		adec := placement.Evaluate([]placement.Host{host}, staleReq, at, localityTestPolicy(advisoryCfg))
 		if adec.Chosen == nil || localityTestPlan(t, adec.Chosen).Inputs.LocalityHint != "stale" ||
 			localityTestPlan(t, adec.Chosen).LocalityMatch {
 			t.Fatalf("advisory stale locality = %+v", adec)
@@ -361,20 +362,20 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 	})
 
 	t.Run("object-store hint unknown, stale, slower, or uncovered falls back", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{
+		host := placementTestHost(at, placement.Host{
 			Name: "worker-a", Labels: []string{"batch"}, LinkBytesPerSec: 100 * placementTestMiB,
 			CacheEnabled: true, CacheDigests: []string{digest}, Health: "healthy",
 		})
 		cases := []struct {
 			name   string
-			hint   *PlacementObjectStoreHint
+			hint   *placement.ObjectStoreHint
 			status string
 			reason string
 		}{
-			{"coverage_unknown", &PlacementObjectStoreHint{Enabled: true, Available: true, CoverageKnown: false, Source: "configured", ObservedAt: at, ReadRateBytesPerSec: 500 * placementTestMiB}, "unknown", "coverage_unknown"},
-			{"stale_hint", &PlacementObjectStoreHint{Enabled: true, Available: true, CoverageKnown: true, CoveredDigests: []string{digest}, Source: "measured", ObservedAt: at.Add(-5 * time.Minute), ReadRateBytesPerSec: 500 * placementTestMiB}, "stale", "hint_stale"},
-			{"unavailable", &PlacementObjectStoreHint{Enabled: true, Available: false, Source: "configured", ObservedAt: at, Reason: "worker_direct_read_unsupported"}, "unavailable", "worker_direct_read_unsupported"},
-			{"missing_rate", &PlacementObjectStoreHint{Enabled: true, Available: true, CoverageKnown: true, CoveredDigests: []string{digest}, Source: "configured", ObservedAt: at}, "unknown", "rate_unknown"},
+			{"coverage_unknown", &placement.ObjectStoreHint{Enabled: true, Available: true, CoverageKnown: false, Source: "configured", ObservedAt: at, ReadRateBytesPerSec: 500 * placementTestMiB}, "unknown", "coverage_unknown"},
+			{"stale_hint", &placement.ObjectStoreHint{Enabled: true, Available: true, CoverageKnown: true, CoveredDigests: []string{digest}, Source: "measured", ObservedAt: at.Add(-5 * time.Minute), ReadRateBytesPerSec: 500 * placementTestMiB}, "stale", "hint_stale"},
+			{"unavailable", &placement.ObjectStoreHint{Enabled: true, Available: false, Source: "configured", ObservedAt: at, Reason: "worker_direct_read_unsupported"}, "unavailable", "worker_direct_read_unsupported"},
+			{"missing_rate", &placement.ObjectStoreHint{Enabled: true, Available: true, CoverageKnown: true, CoveredDigests: []string{digest}, Source: "configured", ObservedAt: at}, "unknown", "rate_unknown"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -384,7 +385,7 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 				h := host
 				h.CacheEnabled = false
 				h.CacheDigests = nil
-				dec := EvaluatePlacement([]PlacementHost{h}, r, at, localityTestPolicy(advisory))
+				dec := placement.Evaluate([]placement.Host{h}, r, at, localityTestPolicy(advisory))
 				if dec.Chosen == nil {
 					t.Fatalf("advisory %s decision = %+v", tc.name, dec)
 				}
@@ -396,7 +397,7 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 					t.Fatalf("object-store %s plan = %+v path=%+v", tc.name, p, shared)
 				}
 				if tc.status != "unavailable" {
-					sdec := EvaluatePlacement([]PlacementHost{h}, r, at, localityTestPolicy(strict))
+					sdec := placement.Evaluate([]placement.Host{h}, r, at, localityTestPolicy(strict))
 					wantCode := "locality_unknown"
 					if tc.status == "stale" {
 						wantCode = "locality_stale"
@@ -411,13 +412,13 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 		// A covered, fresh hint slower than the control-plane baseline is
 		// rejected fail-closed rather than regressing modeled time.
 		r := req
-		r.ObjectStore = &PlacementObjectStoreHint{
+		r.ObjectStore = &placement.ObjectStoreHint{
 			Enabled: true, Available: true, CoverageKnown: true, CoveredDigests: []string{digest},
 			Source: "configured", ObservedAt: at, ReadRateBytesPerSec: 50 * placementTestMiB,
 		}
 		h := host
 		h.CacheEnabled = false
-		dec := EvaluatePlacement([]PlacementHost{h}, r, at, localityTestPolicy(advisory))
+		dec := placement.Evaluate([]placement.Host{h}, r, at, localityTestPolicy(advisory))
 		p := localityTestPlan(t, dec.Chosen)
 		if shared := localityPathByName(t, p, "shared_object_store"); shared.Status != "unavailable" ||
 			shared.Reason != "slower_than_baseline" || p.ModeledControlPlaneBytes != inputSize {
@@ -426,11 +427,11 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 	})
 
 	t.Run("hard constraints still precede strict locality refusal", func(t *testing.T) {
-		drained := placementTestHost(at, PlacementHost{
+		drained := placementTestHost(at, placement.Host{
 			Name: "drained", Labels: []string{"batch"}, LinkBytesPerSec: 100 * placementTestMiB,
 			Health: "healthy", Drained: true,
 		})
-		dec := EvaluatePlacement([]PlacementHost{drained}, req, at, localityTestPolicy(strict))
+		dec := placement.Evaluate([]placement.Host{drained}, req, at, localityTestPolicy(strict))
 		if dec.Mode != "unplaceable" || len(dec.RejectedCandidates) != 1 ||
 			dec.RejectedCandidates[0].FailedConstraint != "admin_drained" {
 			t.Fatalf("drained strict decision = %+v", dec)
@@ -438,8 +439,8 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 		// Explicit pin cannot bypass a strict locality refusal.
 		pinReq := req
 		pinReq.HostPin = "missing-link"
-		missing := placementTestHost(at, PlacementHost{Name: "missing-link", Labels: []string{"batch"}, Health: "healthy"})
-		pdec := EvaluatePlacement([]PlacementHost{missing}, pinReq, at, localityTestPolicy(strict))
+		missing := placementTestHost(at, placement.Host{Name: "missing-link", Labels: []string{"batch"}, Health: "healthy"})
+		pdec := placement.Evaluate([]placement.Host{missing}, pinReq, at, localityTestPolicy(strict))
 		if pdec.Mode != "unplaceable" || len(pdec.RejectedCandidates) != 1 ||
 			pdec.RejectedCandidates[0].FailedConstraint != "locality_unknown" {
 			t.Fatalf("strict pin decision = %+v", pdec)
@@ -533,17 +534,17 @@ func TestPlacementLocalityPolicyV3ConfigValidationAndRuntimeHint(t *testing.T) {
 func TestExplainPlacementV3LocalityPlanAndRefusal(t *testing.T) {
 	at := placementTestClock()
 	digest := placementTestDigest("explain-v3-input")
-	host := placementTestHost(at, PlacementHost{
+	host := placementTestHost(at, placement.Host{
 		Name: "worker-a", Labels: []string{"batch"}, LinkBytesPerSec: 100 * placementTestMiB,
 		CacheEnabled: true, CacheDigests: []string{digest}, Health: "healthy",
 	})
-	req := PlacementRequest{
+	req := placement.Request{
 		JobID: "job-v3-explain", Pipeline: "pipe", RequiredLabels: []string{"batch"},
-		InputFiles: []PlacementInputFile{{Digest: digest, SizeBytes: 100 * placementTestMiB}},
+		InputFiles: []placement.InputFile{{Digest: digest, SizeBytes: 100 * placementTestMiB}},
 	}
 	cfg := localityTestConfig(false)
 	cfg.Scheduling.Locality.PreferredZone = "zone-a"
-	dec := EvaluatePlacement([]PlacementHost{host}, req, at, localityTestPolicy(cfg))
+	dec := placement.Evaluate([]placement.Host{host}, req, at, localityTestPolicy(cfg))
 	d := newExplainTestDaemon(t)
 	placementExplainSaveDecision(t, d, "job-v3-explain", dec)
 	// Registering a worker with an address after dispatch must not alter or
@@ -559,7 +560,7 @@ func TestExplainPlacementV3LocalityPlanAndRefusal(t *testing.T) {
 		t.Fatalf("explain changed stored v3 decision")
 	}
 	plan := localityTestPlan(t, got.PlacementDecision.Chosen)
-	if plan.Measurement != LocalityMeasurementModeled || plan.Observed ||
+	if plan.Measurement != placement.LocalityMeasurementModeled || plan.Observed ||
 		!strings.Contains(plan.Caveat, "not an observed") ||
 		plan.ModeledBytesSaved != 100*placementTestMiB ||
 		plan.ModeledBytesReductionBasisPoints != 10000 ||
@@ -580,7 +581,7 @@ func TestExplainPlacementV3LocalityPlanAndRefusal(t *testing.T) {
 	if strings.Contains(text, digest) || strings.Contains(text, "10.9.9.9") {
 		t.Fatalf("explain leaked digest or address: %s", text)
 	}
-	if reason := validatePlacementExplainDecision(got.PlacementDecision); reason != "" {
+	if reason := placement.ValidateDecision(got.PlacementDecision); reason != "" {
 		t.Fatalf("v3 explain validation rejected decision: %s", reason)
 	}
 
@@ -588,7 +589,7 @@ func TestExplainPlacementV3LocalityPlanAndRefusal(t *testing.T) {
 	strictCfg := localityTestConfig(true)
 	strictCfg.Scheduling.Locality.HostZones = nil
 	strictCfg.Scheduling.Locality.PreferredZone = "zone-a"
-	strictDec := EvaluatePlacement([]PlacementHost{placementTestHost(at, PlacementHost{
+	strictDec := placement.Evaluate([]placement.Host{placementTestHost(at, placement.Host{
 		Name: "worker-a", Labels: []string{"batch"}, Health: "healthy",
 	})}, req, at, localityTestPolicy(strictCfg))
 	placementExplainSaveDecision(t, d, "job-v3-refused", strictDec)

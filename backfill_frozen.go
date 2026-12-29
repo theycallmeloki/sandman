@@ -22,6 +22,7 @@ import (
 	"sandman/client"
 	"sandman/internal/backfill"
 	"sandman/internal/execution"
+	"sandman/internal/runner"
 )
 
 // InspectCommit implements backfill.CommitResolver for daemon-side planning.
@@ -75,7 +76,7 @@ func (d *daemon) freezeBackfillPipeline(name, destinationBranch string) (client.
 	// Resolve the immutable digest when the execution backend can. A nil
 	// digest remains the explicit unknown state; never fabricate one.
 	if d.runner != nil {
-		if resolver, ok := d.runner.(ImageDigester); ok {
+		if resolver, ok := d.runner.(runner.ImageDigester); ok {
 			image := jobExecutionImage(rec.Pipeline.Transform)
 			if digest, derr := resolver.ImageDigest(image); derr == nil && strings.TrimSpace(digest) != "" {
 				v := strings.TrimSpace(digest)

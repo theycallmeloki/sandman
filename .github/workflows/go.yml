@@ -449,7 +449,7 @@ jobs:
           cache: true
 
       # Every target is static, so darwin builds from this runner; the
-      # point is that the darwin code paths (hoststats_darwin.go, the
+      # point is that the darwin code paths (internal/hoststats/stats_darwin.go, the
       # release asset names) compile on every PR, not only at tag time.
       - name: Cross-build the darwin targets
         run: |

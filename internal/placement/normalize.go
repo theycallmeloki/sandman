@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Deterministic request normalization for placement scoring.
 //
@@ -17,13 +17,13 @@ type placementInput struct {
 }
 
 type placementNormalizedRequest struct {
-	req            PlacementRequest
+	req            Request
 	requiredLabels []string
 	requireLabels  []string
 	avoidList      []string
 	avoidSet       map[string]struct{}
-	hardTerms      []PlacementAffinityTerm
-	softTerms      []PlacementAffinityTerm
+	hardTerms      []AffinityTerm
+	softTerms      []AffinityTerm
 	inputs         []placementInput
 	inputBytes     int64
 	referenceHosts map[string]string
@@ -72,10 +72,10 @@ func placementCanonicalKind(kind string) string {
 	}
 }
 
-func placementNormalizeTerms(in []PlacementAffinityTerm) []PlacementAffinityTerm {
+func placementNormalizeTerms(in []AffinityTerm) []AffinityTerm {
 	type key struct{ kind, target string }
 	seen := map[key]struct{}{}
-	var out []PlacementAffinityTerm
+	var out []AffinityTerm
 	for _, t := range in {
 		t.Kind = placementCanonicalKind(t.Kind)
 		t.Target = strings.TrimSpace(t.Target)
@@ -98,7 +98,7 @@ func placementNormalizeTerms(in []PlacementAffinityTerm) []PlacementAffinityTerm
 	return out
 }
 
-func placementBuildInputs(files []PlacementInputFile) ([]placementInput, int64) {
+func placementBuildInputs(files []InputFile) ([]placementInput, int64) {
 	seen := map[string]int64{}
 	for i, f := range files {
 		if f.SizeBytes < 0 {
@@ -130,7 +130,7 @@ func placementBuildInputs(files []PlacementInputFile) ([]placementInput, int64) 
 	return out, total
 }
 
-func placementNormalizeRequest(req PlacementRequest) placementNormalizedRequest {
+func placementNormalizeRequest(req Request) placementNormalizedRequest {
 	requireLabels := placementNormalizeLabels(req.RequireLabels)
 	combined := append(append([]string{}, req.RequiredLabels...), requireLabels...)
 	requiredLabels := placementNormalizeLabels(combined)

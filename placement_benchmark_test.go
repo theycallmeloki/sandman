@@ -3,7 +3,7 @@ package main
 // Deterministic placement scoring microbenchmarks.
 //
 // Each workload uses a fixed, synthetic host/request snapshot and exercises
-// the full EvaluatePlacement path: host sorting, per-host analysis and
+// the full placement.Evaluate path: host sorting, per-host analysis and
 // freshness, hard constraints, factor builders, v2 prediction/v3 locality
 // modeling, cross-candidate normalization, tie-break ranking, and explain
 // projection. Benchmarks verify fixture invariants once before timing. No
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/placement"
 )
 
 const (
@@ -26,34 +27,34 @@ const (
 
 type placementBenchWorkload struct {
 	at    time.Time
-	hosts []PlacementHost
-	req   PlacementRequest
-	v1    PlacementPolicy
-	v2    PlacementPolicy
-	v3    PlacementPolicy
+	hosts []placement.Host
+	req   placement.Request
+	v1    placement.Policy
+	v2    placement.Policy
+	v3    placement.Policy
 }
 
 var (
-	placementBenchmarkDecisionSink PlacementDecision
-	placementBenchmarkHostsSink    []PlacementHost
+	placementBenchmarkDecisionSink placement.Decision
+	placementBenchmarkHostsSink    []placement.Host
 )
 
 func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 	tb.Helper()
 	at := placementTestClock()
 	digests := make([]string, placementBenchInputs)
-	files := make([]PlacementInputFile, placementBenchInputs)
+	files := make([]placement.InputFile, placementBenchInputs)
 	for i := range digests {
 		digests[i] = placementTestDigest(fmt.Sprintf("benchmark-input-%d", i))
-		files[i] = PlacementInputFile{
+		files[i] = placement.InputFile{
 			Digest:    digests[i],
 			SizeBytes: int64(32<<20) + int64(i)*int64(8<<20),
 		}
 	}
 
-	hosts := make([]PlacementHost, 0, placementBenchHosts)
+	hosts := make([]placement.Host, 0, placementBenchHosts)
 	zones := make(map[string]string, placementBenchHosts)
-	var history []PlacementDurationSample
+	var history []placement.DurationSample
 	for i := range placementBenchHosts {
 		name := fmt.Sprintf("worker-%02d", i)
 		zone := "zone-a"
@@ -72,7 +73,7 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 		if i%7 == 0 {
 			health = "degraded"
 		}
-		hosts = append(hosts, placementTestHost(at, PlacementHost{
+		hosts = append(hosts, placementTestHost(at, placement.Host{
 			Name: name, Labels: []string{"batch", "gpu"},
 			CPUCapacityMillis:   int64(8000 + (i%4)*2000),
 			MemoryCapacityBytes: 32 * placementTestGiB,
@@ -89,7 +90,7 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 			Gpus:            []GpuInfo{{Index: 0}, {Index: 1, Busy: i%4 == 0}},
 		}))
 		for j := range 3 {
-			history = append(history, PlacementDurationSample{
+			history = append(history, placement.DurationSample{
 				Host:           name,
 				DurationMicros: int64(20+i*2+j) * int64(time.Second/time.Microsecond),
 				At:             at.Add(-time.Duration(j+1) * time.Minute),
@@ -97,11 +98,11 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 		}
 	}
 
-	capHistory := make([]PlacementHistorySample, 0, placementBenchSamples)
+	capHistory := make([]placement.HistorySample, 0, placementBenchSamples)
 	for s := range placementBenchSamples {
-		rows := make([]PlacementHostSample, 0, len(hosts))
+		rows := make([]placement.HostSample, 0, len(hosts))
 		for i := range hosts {
-			rows = append(rows, PlacementHostSample{
+			rows = append(rows, placement.HostSample{
 				Name:     hosts[i].Name,
 				CPUKnown: true, CPURatioBP: 3000 + (i%4)*500 + s*100,
 				MemoryKnown: true, MemoryRatioBP: 4000 + (i%3)*300,
@@ -110,12 +111,12 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 				SlotsKnown: true, SlotsRatioBP: 2500,
 			})
 		}
-		capHistory = append(capHistory, PlacementHistorySample{
+		capHistory = append(capHistory, placement.HistorySample{
 			At: at.Add(-time.Duration(placementBenchSamples-1-s) * time.Minute), Hosts: rows,
 		})
 	}
 
-	req := PlacementRequest{
+	req := placement.Request{
 		JobID: "job-bench", Pipeline: "pipe",
 		RequiredLabels: []string{"batch"}, GPURequest: 1,
 		CPURequestMillis:      2000,
@@ -125,7 +126,7 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 		InputFiles:            files,
 		History:               history,
 		CapacityHistory:       capHistory,
-		ObjectStore: &PlacementObjectStoreHint{
+		ObjectStore: &placement.ObjectStoreHint{
 			Enabled: true, Available: true, CoverageKnown: true,
 			CoveredDigests: append([]string(nil), digests...),
 			Source:         "configured", ObservedAt: at,
@@ -133,8 +134,8 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 		},
 	}
 
-	v1 := PlacementPolicyForTTL(30 * time.Second)
-	v2 := PlacementPolicyForCapacity(30*time.Second, client.CapacityConfig{
+	v1 := placement.PolicyForTTL(30 * time.Second)
+	v2 := placement.PolicyForCapacity(30*time.Second, client.CapacityConfig{
 		Forecast: client.CapacityForecastConfig{Window: "1h", Horizon: "1h", MinSamples: 3},
 		History:  client.CapacityHistoryConfig{SampleInterval: "1m"},
 		Scheduling: client.CapacitySchedulingConfig{
@@ -142,7 +143,7 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 			PredictionMode: client.CapacityPredictionAdvisory,
 		},
 	})
-	v3 := PlacementPolicyForCapacity(30*time.Second, client.CapacityConfig{
+	v3 := placement.PolicyForCapacity(30*time.Second, client.CapacityConfig{
 		Scheduling: client.CapacitySchedulingConfig{
 			PolicyVersion:  client.CapacitySchedulingV3,
 			PredictionMode: client.CapacityPredictionAdvisory,
@@ -155,9 +156,9 @@ func newPlacementBenchWorkload(tb testing.TB) placementBenchWorkload {
 	return placementBenchWorkload{at: at, hosts: hosts, req: req, v1: v1, v2: v2, v3: v3}
 }
 
-func benchmarkPlacementEvaluate(b *testing.B, w placementBenchWorkload, policy PlacementPolicy, wantVersion string, wantPrediction, wantLocality bool) {
+func benchmarkPlacementEvaluate(b *testing.B, w placementBenchWorkload, policy placement.Policy, wantVersion string, wantPrediction, wantLocality bool) {
 	b.Helper()
-	dec := EvaluatePlacement(w.hosts, w.req, w.at, policy)
+	dec := placement.Evaluate(w.hosts, w.req, w.at, policy)
 	if dec.Mode != "worker" || dec.Chosen == nil || len(dec.Candidates) != placementBenchHosts ||
 		len(dec.RejectedCandidates) != 0 || len(dec.Candidates) != len(w.hosts) {
 		b.Fatalf("placement benchmark fixture: mode=%q chosen=%+v candidates=%d rejected=%d hosts=%d",
@@ -175,24 +176,24 @@ func benchmarkPlacementEvaluate(b *testing.B, w placementBenchWorkload, policy P
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		placementBenchmarkDecisionSink = EvaluatePlacement(w.hosts, w.req, w.at, policy)
+		placementBenchmarkDecisionSink = placement.Evaluate(w.hosts, w.req, w.at, policy)
 	}
 	b.StopTimer()
 }
 
 func BenchmarkPlacementEvaluateV1(b *testing.B) {
 	w := newPlacementBenchWorkload(b)
-	benchmarkPlacementEvaluate(b, w, w.v1, PlacementPolicyVersionV1, false, false)
+	benchmarkPlacementEvaluate(b, w, w.v1, placement.PolicyVersionV1, false, false)
 }
 
 func BenchmarkPlacementEvaluateV2(b *testing.B) {
 	w := newPlacementBenchWorkload(b)
-	benchmarkPlacementEvaluate(b, w, w.v2, PlacementPolicyVersionV2, true, false)
+	benchmarkPlacementEvaluate(b, w, w.v2, placement.PolicyVersionV2, true, false)
 }
 
 func BenchmarkPlacementEvaluateV3(b *testing.B) {
 	w := newPlacementBenchWorkload(b)
-	benchmarkPlacementEvaluate(b, w, w.v3, PlacementPolicyVersionV3, false, true)
+	benchmarkPlacementEvaluate(b, w, w.v3, placement.PolicyVersionV3, false, true)
 }
 
 // BenchmarkPlacementRegistrySnapshot measures the locked host snapshot copy

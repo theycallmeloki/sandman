@@ -561,7 +561,7 @@ is gated, so unrelated CI runs do not depend on noisy microsecond timings).
 Each benchmark uses deterministic fixtures (16 hosts, 2 GPUs per host, 8 input
 files, 3 duration history samples per host, 6 contiguous v2 capacity-history
 samples, and v3 configured zones plus a covered object-store hint) and
-exercises the full `EvaluatePlacement` path: host sorting, analysis/freshness,
+exercises the full `placement.Evaluate` path: host sorting, analysis/freshness,
 hard constraints, factor builders, v2 prediction and v3 locality modeling,
 cross-candidate normalization, tie-break ranking, and explain projection.
 `BenchmarkPlacementRegistrySnapshot` measures the locked registry snapshot copy

@@ -46,6 +46,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/runner"
 	"sandman/internal/store"
 )
 
@@ -1005,7 +1006,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 	// environment problem, not a user-code failure: the pipeline enters
 	// the crashed state. Historical executions never mutate the live
 	// pipeline's health/state.
-	if isProvisioningError(lastReason) {
+	if runner.IsProvisioningError(lastReason) {
 		d.markPipelineCrashedForExec(jx, "datum "+dt.ID+": "+strings.TrimSpace(lastReason))
 	}
 	return false
@@ -1152,7 +1153,7 @@ func (d *daemon) runDatumAttempt(jx *jobExec, dt datum, index, attempt int, star
 		if dur, err := time.ParseDuration(tr.DatumTimeout); err == nil {
 			timeoutTimer = time.AfterFunc(dur, func() {
 				timedOut.Store(true)
-				d.runner.Kill(cname)
+				_ = d.runner.Kill(cname)
 			})
 		}
 	}

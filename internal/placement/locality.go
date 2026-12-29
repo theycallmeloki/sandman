@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Opt-in placement-policy-v3 locality-aware scheduling and transfer cost
 // model. The model is pure and deterministic: it consumes frozen host
@@ -31,12 +31,12 @@ const (
 	placementLocalityHostZoneMax  = 256
 )
 
-// PlacementLocalityHint is a deterministic locality input for
+// LocalityHint is a deterministic locality input for
 // placement-policy-v3. Kind is host_zone (Host maps to Zone) or
 // preferred_zone (Zone is preferred; Host ignored). Source is measured
 // (ObservedAt required and fresh within MetricsTTL) or configured (always
 // current). Unknown sources/invalid zones are ignored fail-closed.
-type PlacementLocalityHint struct {
+type LocalityHint struct {
 	Kind       string
 	Host       string
 	Zone       string
@@ -44,12 +44,12 @@ type PlacementLocalityHint struct {
 	ObservedAt time.Time
 }
 
-// PlacementObjectStoreHint describes whether a direct shared-object-store
+// ObjectStoreHint describes whether a direct shared-object-store
 // read path is modeled as available for this placement. It is fail-closed:
 // disabled, unavailable, unverified coverage, stale/unknown freshness, or
 // missing rate all leave the path unavailable. CoveredDigests are consumed
 // only in memory and never copied into persisted explain output.
-type PlacementObjectStoreHint struct {
+type ObjectStoreHint struct {
 	Enabled             bool
 	Available           bool
 	CoverageKnown       bool
@@ -114,7 +114,7 @@ func placementLocalitySourceFreshness(source string, observed, at time.Time, ttl
 		if ttl <= 0 {
 			ttl = placementDefaultMetricsTTL
 		}
-		if placementAge(at, observed) > ttl {
+		if sampleAge(at, observed) > ttl {
 			return "stale", "hint_stale"
 		}
 		return "fresh", ""
@@ -128,10 +128,10 @@ func placementLocalityHintValidZone(zone string) bool {
 	return zone != "" && len(zone) <= placementLocalityZoneMaxChars && !strings.ContainsAny(zone, "\r\n\t")
 }
 
-func placementLocalityHints(policy PlacementPolicy, req PlacementRequest) []PlacementLocalityHint {
-	var hints []PlacementLocalityHint
+func placementLocalityHints(policy Policy, req Request) []LocalityHint {
+	var hints []LocalityHint
 	if policy.LocalityPreferredZone != "" {
-		hints = append(hints, PlacementLocalityHint{
+		hints = append(hints, LocalityHint{
 			Kind: "preferred_zone", Zone: policy.LocalityPreferredZone, Source: "configured",
 		})
 	}
@@ -142,7 +142,7 @@ func placementLocalityHints(policy PlacementPolicy, req PlacementRequest) []Plac
 		}
 		sort.Strings(hosts)
 		for _, host := range hosts {
-			hints = append(hints, PlacementLocalityHint{
+			hints = append(hints, LocalityHint{
 				Kind: "host_zone", Host: host, Zone: policy.LocalityHostZones[host], Source: "configured",
 			})
 		}
@@ -167,7 +167,7 @@ func placementLocalityHints(policy PlacementPolicy, req PlacementRequest) []Plac
 	return hints
 }
 
-func placementChooseLocalityHint(hints []PlacementLocalityHint, kind, host string, at time.Time, policy PlacementPolicy) (chosen placementLocalityCandidate, has, stale, invalid bool) {
+func placementChooseLocalityHint(hints []LocalityHint, kind, host string, at time.Time, policy Policy) (chosen placementLocalityCandidate, has, stale, invalid bool) {
 	host = strings.TrimSpace(host)
 	for _, h := range hints {
 		if h.Kind != kind {
@@ -206,7 +206,7 @@ func placementChooseLocalityHint(hints []PlacementLocalityHint, kind, host strin
 	return chosen, has, stale, invalid
 }
 
-func placementResolveLocality(a *placementHostAnalysis, n *placementNormalizedRequest, policy PlacementPolicy, at time.Time) placementLocalityResolution {
+func placementResolveLocality(a *placementHostAnalysis, n *placementNormalizedRequest, policy Policy, at time.Time) placementLocalityResolution {
 	hints := placementLocalityHints(policy, n.req)
 	res := placementLocalityResolution{}
 	if cand, ok, stale, invalid := placementChooseLocalityHint(hints, "host_zone", a.host.Name, at, policy); ok {
@@ -250,7 +250,7 @@ func placementResolveLocality(a *placementHostAnalysis, n *placementNormalizedRe
 	return res
 }
 
-func placementResolveObjectStore(h *PlacementObjectStoreHint, at time.Time, policy PlacementPolicy) placementObjectStoreResolution {
+func placementResolveObjectStore(h *ObjectStoreHint, at time.Time, policy Policy) placementObjectStoreResolution {
 	if h == nil {
 		return placementObjectStoreResolution{status: "disabled", reason: "not_configured"}
 	}
@@ -294,7 +294,7 @@ func placementResolveObjectStore(h *PlacementObjectStoreHint, at time.Time, poli
 // locality.mode=strict. Hard constraints and administrative overrides still
 // run first; these failures only consider cost-model inputs and never relax
 // any hard constraint.
-func placementLocalityStrictFailures(a *placementHostAnalysis, n *placementNormalizedRequest, policy PlacementPolicy, at time.Time) []placementFailure {
+func placementLocalityStrictFailures(a *placementHostAnalysis, n *placementNormalizedRequest, policy Policy, at time.Time) []placementFailure {
 	var fs []placementFailure
 	if a.host.LinkBytesPerSec <= 0 {
 		fs = append(fs, placementFailure{
@@ -431,11 +431,11 @@ func placementCmpRat(a, b *big.Rat) int {
 func buildPlacementLocalityPlan(
 	a *placementHostAnalysis,
 	n *placementNormalizedRequest,
-	policy PlacementPolicy,
-	cache PlacementCacheFactor,
-	baseline PlacementTransferFactor,
+	policy Policy,
+	cache CacheFactor,
+	baseline TransferFactor,
 	at time.Time,
-) (PlacementLocalityPlan, *big.Rat, bool, string) {
+) (LocalityPlan, *big.Rat, bool, string) {
 	_rate := baseline.RateBytesPerSec
 	rateSource := baseline.RateSource
 	if _rate <= 0 {
@@ -518,10 +518,10 @@ func buildPlacementLocalityPlan(
 		savedTime.SetInt64(0)
 	}
 
-	paths := make([]PlacementTransferPath, 0, 3)
+	paths := make([]TransferPath, 0, 3)
 
 	// 1. Verified worker-local cache path.
-	cachePath := PlacementTransferPath{
+	cachePath := TransferPath{
 		Name: "worker_cache", RateSource: "local", EstimateSource: LocalityMeasurementModeled,
 	}
 	switch {
@@ -544,7 +544,7 @@ func buildPlacementLocalityPlan(
 	// 2. Optional shared object-store direct-read path (modeled; requires an
 	// explicit fresh available+covered hint with a rate no slower than the
 	// authoritative control-plane baseline).
-	objPath := PlacementTransferPath{
+	objPath := TransferPath{
 		Name: "shared_object_store", EstimateSource: LocalityMeasurementModeled,
 		RateBytesPerSec: obj.rate, RateSource: obj.rateSource,
 	}
@@ -579,7 +579,7 @@ func buildPlacementLocalityPlan(
 	if stale {
 		controlReason = "host_rate_stale_default_used"
 	}
-	controlPath := PlacementTransferPath{
+	controlPath := TransferPath{
 		Name: "control_plane_stream", Status: "fallback", Reason: "not_needed",
 		Bytes: controlBytes, TransferBytes: controlBytes,
 		RateBytesPerSec: baseRate, RateSource: rateSource,
@@ -592,12 +592,12 @@ func buildPlacementLocalityPlan(
 	}
 	paths = append(paths, controlPath)
 
-	plan := PlacementLocalityPlan{
+	plan := LocalityPlan{
 		PolicyVersion: LocalityCostModelPolicyV1,
 		Measurement:   LocalityMeasurementModeled,
 		Observed:      false,
 		Caveat:        LocalityCaveat,
-		Inputs: PlacementLocalityInputs{
+		Inputs: LocalityInputs{
 			WorkerHint:              workerHint,
 			CacheHint:               cacheHint,
 			ObjectStoreHint:         obj.status,
@@ -643,28 +643,4 @@ func placementReductionBP(saved, baseline int64) int {
 		return 0
 	}
 	return placementRoundHalfUp(saved, 10000, baseline)
-}
-
-// placementObjectStoreHintFromDaemon reports the configured mirror state as
-// a deterministic object-store hint. The shipped runtime never advertises a
-// worker direct-read path, so an enabled mirror remains unavailable here and
-// fail-closed; only an explicit future capability/hint can model that path.
-func (d *daemon) placementObjectStoreHint(now time.Time) *PlacementObjectStoreHint {
-	if d == nil || d.state == "" {
-		return &PlacementObjectStoreHint{Enabled: false, Source: "configured", Reason: "not_configured"}
-	}
-	st, err := d.objectStoreStatus()
-	if err != nil {
-		return &PlacementObjectStoreHint{
-			Enabled: true, Available: false, CoverageKnown: false,
-			Source: "unknown", ObservedAt: now, Reason: "status_unknown",
-		}
-	}
-	if !st.Enabled {
-		return &PlacementObjectStoreHint{Enabled: false, Source: "configured", Reason: "disabled"}
-	}
-	return &PlacementObjectStoreHint{
-		Enabled: true, Available: false, CoverageKnown: false,
-		Source: "configured", ObservedAt: now, Reason: "worker_direct_read_unsupported",
-	}
 }

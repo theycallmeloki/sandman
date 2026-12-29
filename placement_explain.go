@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/placement"
 )
 
 // registerExplainPlacementRoutes wires the job placement explain endpoint.
@@ -92,12 +93,12 @@ func (d *daemon) explainPlacement(jobID string) (client.ExplainJobPlacement, err
 		return client.ExplainJobPlacement{}, newPlacementExplainErr(http.StatusConflict, client.PlacementExplainCodeNoDecision, rec.ID,
 			"job %q has no placement decision yet", rec.ID)
 	}
-	if reason := validatePlacementExplainDecision(rec.PlacementDecision); reason != "" {
+	if reason := placement.ValidateDecision(rec.PlacementDecision); reason != "" {
 		return client.ExplainJobPlacement{}, newPlacementExplainErr(http.StatusInternalServerError, client.PlacementExplainCodeUnknown, rec.ID,
 			"job %q has an unknown placement decision: %s", rec.ID, reason)
 	}
 	return client.ExplainJobPlacement{
-		SchemaVersion:     PlacementSchemaVersionV1,
+		SchemaVersion:     placement.SchemaVersionV1,
 		JobID:             rec.ID,
 		Pipeline:          rec.Pipeline,
 		JobState:          rec.State,
@@ -105,44 +106,4 @@ func (d *daemon) explainPlacement(jobID string) (client.ExplainJobPlacement, err
 		WorkerKind:        rec.WorkerKind,
 		PlacementDecision: rec.PlacementDecision,
 	}, nil
-}
-
-// validatePlacementExplainDecision rejects a stored document that this
-// daemon cannot interpret as a placement-policy-v1 decision. Existing
-// decisions remain readable; only malformed/unknown documents error.
-func validatePlacementExplainDecision(dec *PlacementDecision) string {
-	if dec == nil {
-		return "decision is nil"
-	}
-	if dec.SchemaVersion != PlacementSchemaVersionV1 {
-		return fmt.Sprintf("unsupported schemaVersion %d", dec.SchemaVersion)
-	}
-	if strings.TrimSpace(dec.ScoringPolicyVersion) == "" {
-		return "missing scoringPolicyVersion"
-	}
-	switch dec.ScoringPolicyVersion {
-	case PlacementPolicyVersionV1, PlacementPolicyVersionV2, PlacementPolicyVersionV3:
-	default:
-		return fmt.Sprintf("unknown scoringPolicyVersion %q", dec.ScoringPolicyVersion)
-	}
-	switch dec.Mode {
-	case "local_default":
-		if dec.Chosen != nil {
-			return "local_default carries a chosen host"
-		}
-	case "worker":
-		if dec.Chosen == nil {
-			return "worker mode has no chosen host"
-		}
-		if strings.TrimSpace(dec.Chosen.Name) == "" {
-			return "worker chosen host has no name"
-		}
-	case "unplaceable":
-		if dec.Chosen != nil {
-			return "unplaceable carries a chosen host"
-		}
-	default:
-		return fmt.Sprintf("unknown mode %q", dec.Mode)
-	}
-	return ""
 }

@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Resource-evaluation factors for deterministic placement.
 //
@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func placementUnknownMetrics(a *placementHostAnalysis, req PlacementRequest) []string {
+func placementUnknownMetrics(a *placementHostAnalysis, req Request) []string {
 	var unknown []string
 	if a.host.CPUCapacityMillis <= 0 || !a.metricsFresh {
 		unknown = append(unknown, "cpu")
@@ -51,15 +51,15 @@ func uniquePlacementStrings(in []string) []string {
 	return out
 }
 
-func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, policy PlacementPolicy) (PlacementLoadFactor, placementFraction) {
+func buildPlacementLoadFactor(a *placementHostAnalysis, req Request, policy Policy) (LoadFactor, placementFraction) {
 	h := a.host
 	loadWeight := policy.Weights.Load
 	if loadWeight <= 0 {
 		loadWeight = placementWeightLoad
 	}
-	f := PlacementLoadFactor{
-		Dimensions:  map[string]PlacementLoadDimension{},
-		InFlight:    maxInt(h.InFlight, 0),
+	f := LoadFactor{
+		Dimensions:  map[string]LoadDimension{},
+		InFlight:    max(h.InFlight, 0),
 		MaxInFlight: h.MaxInFlight,
 		Weight:      loadWeight,
 	}
@@ -71,7 +71,7 @@ func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, po
 	var unknown []string
 	add := func(name string, used, request, capacity int64, known bool) {
 		if !known || capacity <= 0 {
-			f.Dimensions[name] = PlacementLoadDimension{Known: false}
+			f.Dimensions[name] = LoadDimension{Known: false}
 			unknown = append(unknown, name)
 			return
 		}
@@ -82,7 +82,7 @@ func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, po
 			request = 0
 		}
 		frac := placementFraction{num: used + request, den: capacity}
-		f.Dimensions[name] = PlacementLoadDimension{
+		f.Dimensions[name] = LoadDimension{
 			Known:            true,
 			Ratio:            frac.String(),
 			RatioBasisPoints: frac.basisPoints(),
@@ -93,16 +93,16 @@ func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, po
 		ratios = append(ratios, ratioEntry{name: name, frac: frac})
 	}
 
-	cpuReq := maxInt64(req.CPURequestMillis, 0)
-	cpuRes := maxInt64(h.ReservedCPUMillis, 0)
+	cpuReq := max(req.CPURequestMillis, 0)
+	cpuRes := max(h.ReservedCPUMillis, 0)
 	add("cpu", cpuRes, cpuReq, h.CPUCapacityMillis, h.CPUCapacityMillis > 0 && a.metricsFresh)
 
-	memReq := maxInt64(req.MemoryRequestBytes, 0)
-	memRes := maxInt64(h.ReservedMemoryBytes, 0)
+	memReq := max(req.MemoryRequestBytes, 0)
+	memRes := max(h.ReservedMemoryBytes, 0)
 	add("memory", memRes, memReq, h.MemoryCapacityBytes, h.MemoryCapacityBytes > 0 && a.metricsFresh)
 
-	diskReq := maxInt64(req.DiskRequestBytes, 0)
-	diskRes := maxInt64(h.ReservedDiskBytes, 0)
+	diskReq := max(req.DiskRequestBytes, 0)
+	diskRes := max(h.ReservedDiskBytes, 0)
 	add("disk", diskRes, diskReq, h.DiskCapacityBytes, h.DiskCapacityBytes > 0 && a.metricsFresh)
 
 	totalGPU := int64(len(h.Gpus))
@@ -122,11 +122,11 @@ func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, po
 		add("gpu", 0, int64(wantGPU), 0, false)
 	}
 
-	add("slots", int64(maxInt(h.InFlight, 0)), 1, int64(maxInt(h.MaxInFlight, 0)), h.MaxInFlight > 0 && a.metricsFresh)
+	add("slots", int64(max(h.InFlight, 0)), 1, int64(max(h.MaxInFlight, 0)), h.MaxInFlight > 0 && a.metricsFresh)
 
 	if len(ratios) == 0 {
 		f.Fallback = true
-		inFlight := maxInt(h.InFlight, 0)
+		inFlight := max(h.InFlight, 0)
 		u := placementFraction{num: int64(inFlight), den: int64(inFlight + 1)}
 		f.Utilization = u.String()
 		f.UtilizationBasisPoints = u.basisPoints()
@@ -156,8 +156,8 @@ func buildPlacementLoadFactor(a *placementHostAnalysis, req PlacementRequest, po
 	return f, u
 }
 
-func buildPlacementCacheFactor(a *placementHostAnalysis, inputs []placementInput, inputBytes int64, policy PlacementPolicy) PlacementCacheFactor {
-	f := PlacementCacheFactor{InputBytes: inputBytes, Weight: placementWeightCache, CacheStatus: "no_inputs"}
+func buildPlacementCacheFactor(a *placementHostAnalysis, inputs []placementInput, inputBytes int64, policy Policy) CacheFactor {
+	f := CacheFactor{InputBytes: inputBytes, Weight: placementWeightCache, CacheStatus: "no_inputs"}
 	if inputBytes <= 0 {
 		f.CacheStatus = "no_inputs"
 		return f
@@ -213,12 +213,12 @@ func placementRateSourceRank(s string) int {
 	}
 }
 
-func buildPlacementTransferFactor(a *placementHostAnalysis, n *placementNormalizedRequest, cachedBytes int64, policy PlacementPolicy) (PlacementTransferFactor, placementFraction) {
+func buildPlacementTransferFactor(a *placementHostAnalysis, n *placementNormalizedRequest, cachedBytes int64, policy Policy) (TransferFactor, placementFraction) {
 	uncached := n.inputBytes - cachedBytes
 	if uncached < 0 {
 		uncached = 0
 	}
-	f := PlacementTransferFactor{UncachedBytes: uncached, Weight: placementWeightTransfer}
+	f := TransferFactor{UncachedBytes: uncached, Weight: placementWeightTransfer}
 	hostRate := policy.DefaultLinkBytesPerSec
 	hostSource := "default"
 	stale := false
@@ -280,7 +280,7 @@ func placementMedianMicros(samples []int64) int64 {
 	return (cp[mid-1] + cp[mid] + 1) / 2
 }
 
-func placementHistoryFor(host string, samples []PlacementDurationSample, at time.Time, policy PlacementPolicy) (int64, string, int) {
+func placementHistoryFor(host string, samples []DurationSample, at time.Time, policy Policy) (int64, string, int) {
 	window := policy.HistoryWindow
 	if window <= 0 {
 		window = placementHistoryWindow
@@ -341,10 +341,10 @@ func placementHistoryFor(host string, samples []PlacementDurationSample, at time
 	return def, "default", 0
 }
 
-func buildPlacementQueueFactor(a *placementHostAnalysis, req PlacementRequest, durationMicros int64, durationSource string, policy PlacementPolicy) (PlacementQueueFactor, int64) {
-	inFlight := maxInt(a.host.InFlight, 0)
-	waiting := maxInt(a.host.WaitingOnHost, 0)
-	maxIn := maxInt(a.host.MaxInFlight, 0)
+func buildPlacementQueueFactor(a *placementHostAnalysis, req Request, durationMicros int64, durationSource string, policy Policy) (QueueFactor, int64) {
+	inFlight := max(a.host.InFlight, 0)
+	waiting := max(a.host.WaitingOnHost, 0)
+	maxIn := max(a.host.MaxInFlight, 0)
 	known := maxIn > 0 && a.metricsFresh
 	pending := waiting
 	if known {
@@ -354,7 +354,7 @@ func buildPlacementQueueFactor(a *placementHostAnalysis, req PlacementRequest, d
 		}
 	}
 	delayMicros := int64(pending) * durationMicros
-	f := PlacementQueueFactor{
+	f := QueueFactor{
 		InFlight:                 inFlight,
 		WaitingOnHost:            waiting,
 		MaxInFlight:              maxIn,
@@ -369,8 +369,8 @@ func buildPlacementQueueFactor(a *placementHostAnalysis, req PlacementRequest, d
 	return f, delayMicros
 }
 
-func buildPlacementHealthFactor(a *placementHostAnalysis) PlacementHealthFactor {
-	f := PlacementHealthFactor{
+func buildPlacementHealthFactor(a *placementHostAnalysis) HealthFactor {
+	f := HealthFactor{
 		State:  a.healthState,
 		Stale:  a.healthStale,
 		Rank:   a.healthRank,
@@ -387,15 +387,15 @@ func buildPlacementHealthFactor(a *placementHostAnalysis) PlacementHealthFactor 
 	return f
 }
 
-func buildPlacementAffinityFactor(h PlacementHost, terms []PlacementAffinityTerm, refs map[string]string) (PlacementAffinityFactor, placementFraction, int, int) {
-	f := PlacementAffinityFactor{Total: len(terms), Weight: placementWeightAffinity}
+func buildPlacementAffinityFactor(h Host, terms []AffinityTerm, refs map[string]string) (AffinityFactor, placementFraction, int, int) {
+	f := AffinityFactor{Total: len(terms), Weight: placementWeightAffinity}
 	satisfied := 0
 	for _, term := range terms {
 		ok := placementTermSatisfied(h, term, refs)
 		if ok {
 			satisfied++
 		}
-		f.Terms = append(f.Terms, PlacementAffinityTermResult{Kind: term.Kind, Target: term.Target, Satisfied: ok})
+		f.Terms = append(f.Terms, AffinityTermResult{Kind: term.Kind, Target: term.Target, Satisfied: ok})
 	}
 	f.Satisfied = satisfied
 	if f.Total == 0 {

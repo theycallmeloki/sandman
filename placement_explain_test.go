@@ -5,14 +5,17 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"sandman/client"
+	"sandman/internal/placement"
 )
 
-func placementExplainSaveDecision(t *testing.T, d *daemon, id string, dec PlacementDecision) {
+func placementExplainSaveDecision(t *testing.T, d *daemon, id string, dec placement.Decision) {
 	t.Helper()
 	explainTestSaveJob(t, d, &jobRec{
 		ID:                id,
@@ -25,23 +28,23 @@ func placementExplainSaveDecision(t *testing.T, d *daemon, id string, dec Placem
 	})
 }
 
-func placementExplainDecisionExamples(t *testing.T) (PlacementDecision, PlacementDecision) {
+func placementExplainDecisionExamples(t *testing.T) (placement.Decision, placement.Decision) {
 	t.Helper()
 	at, hosts, req := placementExample1(t)
-	policy := PlacementPolicyForTTL(30 * time.Second)
-	dec := EvaluatePlacement(hosts, req, at, policy)
+	policy := placement.PolicyForTTL(30 * time.Second)
+	dec := placement.Evaluate(hosts, req, at, policy)
 
 	// Example 2: alpha stale, beta eligible, gamma pinned.
 	pinReq := req
 	pinReq.JobID = "job-pin"
 	pinReq.HostPin = "gamma"
-	staleHosts := append([]PlacementHost(nil), hosts...)
+	staleHosts := append([]placement.Host(nil), hosts...)
 	for i := range staleHosts {
 		if staleHosts[i].Name == "alpha" {
 			staleHosts[i].Seen = at.Add(-31 * time.Second)
 		}
 	}
-	pinned := EvaluatePlacement(staleHosts, pinReq, at, policy)
+	pinned := placement.Evaluate(staleHosts, pinReq, at, policy)
 	return dec, pinned
 }
 
@@ -59,7 +62,7 @@ func TestExplainPlacementUsesStoredDispatchDecision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("explainPlacement: %v", err)
 	}
-	if got.SchemaVersion != PlacementSchemaVersionV1 || got.JobID != "job-alpha" || got.Pipeline != "pipe" {
+	if got.SchemaVersion != placement.SchemaVersionV1 || got.JobID != "job-alpha" || got.Pipeline != "pipe" {
 		t.Fatalf("result identity = %+v", got)
 	}
 	if got.PlacementDecision == nil || got.PlacementDecision.Mode != "worker" ||
@@ -100,7 +103,7 @@ func TestExplainPlacementUsesStoredDispatchDecision(t *testing.T) {
 		pd.RejectedCandidates[0].FailedConstraint != "stale_heartbeat" {
 		t.Fatalf("rejected candidates = %+v", pd.RejectedCandidates)
 	}
-	var beta *PlacementCandidate
+	var beta *placement.Candidate
 	for i := range pd.Candidates {
 		if pd.Candidates[i].Name == "beta" {
 			beta = &pd.Candidates[i]
@@ -119,22 +122,22 @@ func TestExplainPlacementUsesStoredDispatchDecision(t *testing.T) {
 
 func TestExplainPlacementEquivalentCachedUncachedAndTieBreak(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
+	policy := placement.PolicyForTTL(30 * time.Second)
 	digest := placementTestDigest("equivalent-input")
-	req := PlacementRequest{
+	req := placement.Request{
 		JobID:          "job-cache",
 		Pipeline:       "pipe",
 		RequiredLabels: []string{"zone"},
-		InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: placementTestMiB}},
+		InputFiles:     []placement.InputFile{{Digest: digest, SizeBytes: placementTestMiB}},
 	}
-	cached := placementTestHost(at, PlacementHost{
+	cached := placementTestHost(at, placement.Host{
 		Name: "cached", Labels: []string{"zone"}, CacheEnabled: true,
 		CacheDigests: []string{digest}, Health: "healthy",
 	})
-	plain := placementTestHost(at, PlacementHost{
+	plain := placementTestHost(at, placement.Host{
 		Name: "plain", Labels: []string{"zone"}, CacheEnabled: false, Health: "healthy",
 	})
-	cacheDec := EvaluatePlacement([]PlacementHost{plain, cached}, req, at, policy)
+	cacheDec := placement.Evaluate([]placement.Host{plain, cached}, req, at, policy)
 
 	d := newExplainTestDaemon(t)
 	placementExplainSaveDecision(t, d, "job-cache", cacheDec)
@@ -145,7 +148,7 @@ func TestExplainPlacementEquivalentCachedUncachedAndTieBreak(t *testing.T) {
 	if got.PlacementDecision.Chosen == nil || got.PlacementDecision.Chosen.Name != "cached" {
 		t.Fatalf("cached chosen = %+v", got.PlacementDecision.Chosen)
 	}
-	var cachedC, plainC *PlacementCandidate
+	var cachedC, plainC *placement.Candidate
 	for i := range got.PlacementDecision.Candidates {
 		switch got.PlacementDecision.Candidates[i].Name {
 		case "cached":
@@ -166,11 +169,11 @@ func TestExplainPlacementEquivalentCachedUncachedAndTieBreak(t *testing.T) {
 	}
 
 	// Deterministic host-name tie-break is persisted and surfaced.
-	tieReq := PlacementRequest{JobID: "job-tie", Pipeline: "pipe", RequiredLabels: []string{"zone"}}
-	mk := func(name string) PlacementHost {
-		return placementTestHost(at, PlacementHost{Name: name, Labels: []string{"zone"}, Health: "healthy"})
+	tieReq := placement.Request{JobID: "job-tie", Pipeline: "pipe", RequiredLabels: []string{"zone"}}
+	mk := func(name string) placement.Host {
+		return placementTestHost(at, placement.Host{Name: name, Labels: []string{"zone"}, Health: "healthy"})
 	}
-	tieDec := EvaluatePlacement([]PlacementHost{mk("worker-b"), mk("worker-a")}, tieReq, at, policy)
+	tieDec := placement.Evaluate([]placement.Host{mk("worker-b"), mk("worker-a")}, tieReq, at, policy)
 	placementExplainSaveDecision(t, d, "job-tie", tieDec)
 	tieGot, err := d.explainPlacement("job-tie")
 	if err != nil {
@@ -187,11 +190,11 @@ func TestExplainPlacementEquivalentCachedUncachedAndTieBreak(t *testing.T) {
 
 func TestExplainPlacementModesAndStaleMetrics(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
+	policy := placement.PolicyForTTL(30 * time.Second)
 	d := newExplainTestDaemon(t)
 
 	// local_default
-	localDec := EvaluatePlacement(nil, PlacementRequest{JobID: "job-local", Pipeline: "pipe"}, at, policy)
+	localDec := placement.Evaluate(nil, placement.Request{JobID: "job-local", Pipeline: "pipe"}, at, policy)
 	placementExplainSaveDecision(t, d, "job-local", localDec)
 	localGot, err := d.explainPlacement("job-local")
 	if err != nil {
@@ -203,8 +206,8 @@ func TestExplainPlacementModesAndStaleMetrics(t *testing.T) {
 	}
 
 	// unplaceable with no fabricated scores for rejected hosts
-	host := placementTestHost(at, PlacementHost{Name: "stale", Labels: []string{"zone"}, Seen: at.Add(-90 * time.Second)})
-	unplaceDec := EvaluatePlacement([]PlacementHost{host}, PlacementRequest{JobID: "job-none", Pipeline: "pipe", RequiredLabels: []string{"zone"}}, at, policy)
+	host := placementTestHost(at, placement.Host{Name: "stale", Labels: []string{"zone"}, Seen: at.Add(-90 * time.Second)})
+	unplaceDec := placement.Evaluate([]placement.Host{host}, placement.Request{JobID: "job-none", Pipeline: "pipe", RequiredLabels: []string{"zone"}}, at, policy)
 	placementExplainSaveDecision(t, d, "job-none", unplaceDec)
 	noneGot, err := d.explainPlacement("job-none")
 	if err != nil {
@@ -226,16 +229,16 @@ func TestExplainPlacementModesAndStaleMetrics(t *testing.T) {
 
 	// stale/missing metrics: freshness exposes stale/unknown and never claims
 	// measured values for the fallbacks.
-	staleLink := placementTestHost(at, PlacementHost{
+	staleLink := placementTestHost(at, placement.Host{
 		Name: "stale-metrics", Labels: []string{"zone"},
 		LinkBytesPerSec: 500 * placementTestMiB, MetricsReportedAt: at.Add(-120 * time.Second),
 		CPUCapacityMillis: 8000, Health: "healthy", HealthReportedAt: at.Add(-120 * time.Second),
 	})
-	req := PlacementRequest{
+	req := placement.Request{
 		JobID: "job-stale", Pipeline: "pipe", RequiredLabels: []string{"zone"},
-		InputFiles: []PlacementInputFile{{Digest: placementTestDigest("stale"), SizeBytes: placementTestMiB}},
+		InputFiles: []placement.InputFile{{Digest: placementTestDigest("stale"), SizeBytes: placementTestMiB}},
 	}
-	staleDec := EvaluatePlacement([]PlacementHost{staleLink}, req, at, policy)
+	staleDec := placement.Evaluate([]placement.Host{staleLink}, req, at, policy)
 	placementExplainSaveDecision(t, d, "job-stale", staleDec)
 	staleGot, err := d.explainPlacement("job-stale")
 	if err != nil {
@@ -248,7 +251,7 @@ func TestExplainPlacementModesAndStaleMetrics(t *testing.T) {
 	if ch.Factors.Transfer.RateSource != "default" || ch.Factors.Transfer.EstimateSource != "default" || !ch.Factors.Transfer.Stale {
 		t.Fatalf("stale transfer = %+v", ch.Factors.Transfer)
 	}
-	if ch.Factors.Load.UnknownMetrics == nil || !containsTestString(ch.Factors.Load.UnknownMetrics, "cpu") {
+	if ch.Factors.Load.UnknownMetrics == nil || !slices.Contains(ch.Factors.Load.UnknownMetrics, "cpu") {
 		t.Fatalf("stale capacity unknown metrics = %+v", ch.Factors.Load)
 	}
 	if ch.Factors.Health.State != "unknown" || !ch.Factors.Health.Stale {
@@ -374,7 +377,7 @@ func TestExplainPlacementErrorsDirect(t *testing.T) {
 	d := newExplainTestDaemon(t)
 	explainTestSaveJob(t, d, &jobRec{ID: "legacy", Pipeline: "p", State: stateRunning, Worker: "w", WorkerKind: "worker"})
 	explainTestSaveJob(t, d, &jobRec{ID: "queued", Pipeline: "p", State: stateQueued})
-	explainTestSaveJob(t, d, &jobRec{ID: "bad", Pipeline: "p", State: stateRunning, PlacementDecision: &PlacementDecision{SchemaVersion: 99, Mode: "worker"}})
+	explainTestSaveJob(t, d, &jobRec{ID: "bad", Pipeline: "p", State: stateRunning, PlacementDecision: &placement.Decision{SchemaVersion: 99, Mode: "worker"}})
 
 	check := func(id string, status int, code string) {
 		t.Helper()
@@ -469,3 +472,241 @@ func TestDaemonJobPlacerPersistsPlacementDecision(t *testing.T) {
 		t.Fatalf("explain unplaceable persisted decision: %v", err)
 	}
 }
+
+func placementV2Policy(at time.Time, strict bool) placement.Policy {
+	cfg := client.CapacityConfig{
+		SchemaVersion: 1,
+		History: client.CapacityHistoryConfig{
+			Enabled: true, SampleInterval: "1m", MaxAge: "168h",
+			MaxBytes: 64 << 20, SegmentBytes: 1 << 20, MaxScopes: 256, MaxHosts: 256,
+		},
+		Forecast: client.CapacityForecastConfig{Window: "1h", Horizon: "1h", MinSamples: 3},
+		Scheduling: client.CapacitySchedulingConfig{
+			PolicyVersion: client.CapacitySchedulingV2, PredictionMode: client.CapacityPredictionAdvisory,
+		},
+	}
+	if strict {
+		cfg.Scheduling.PredictionMode = client.CapacityPredictionStrict
+	}
+	_ = at
+	return placement.PolicyForCapacity(30*time.Second, cfg)
+}
+
+func placementV2Host(at time.Time, name string) placement.Host {
+	return placementTestHost(at, placement.Host{
+		Name: name, Labels: []string{"batch"},
+		CPUCapacityMillis: 4000, MemoryCapacityBytes: 4000, DiskCapacityBytes: 4000,
+		MaxInFlight: 4, InFlight: 0,
+		ReservedCPUMillis: 1400, ReservedMemoryBytes: 1400, ReservedDiskBytes: 1400,
+		LinkBytesPerSec: 100 << 20,
+		Health:          "healthy", HealthReportedAt: at.Add(-2 * time.Second),
+		MetricsReportedAt: at.Add(-5 * time.Second),
+	})
+}
+
+func placementV2Request(at time.Time) placement.Request {
+	history := []placement.DurationSample{}
+	for _, h := range []string{"host-a", "host-b"} {
+		for i := 0; i < 3; i++ {
+			history = append(history, placement.DurationSample{
+				Host: h, DurationMicros: 3600 * 1_000_000, At: at.Add(-time.Duration(i+1) * time.Minute),
+			})
+		}
+	}
+	return placement.Request{
+		JobID: "job-v2", Pipeline: "pipe", RequiredLabels: []string{"batch"},
+		CPURequestMillis: 1000, MemoryRequestBytes: 1000, DiskRequestBytes: 1000,
+		History: history,
+	}
+}
+
+func placementV2History(at time.Time, cpuByHost map[string][3]int) []placement.HistorySample {
+	var out []placement.HistorySample
+	for i := 0; i < 3; i++ {
+		s := placement.HistorySample{At: at.Add(-time.Duration(2-i) * time.Minute), Hosts: []placement.HostSample{}}
+		names := []string{}
+		for name := range cpuByHost {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			vals := cpuByHost[name]
+			s.Hosts = append(s.Hosts, placement.HostSample{
+				Name: name, CPUKnown: true, CPURatioBP: vals[i],
+				MemoryKnown: true, MemoryRatioBP: 6000,
+				DiskKnown: true, DiskRatioBP: 6000,
+				SlotsKnown: true, SlotsRatioBP: 2500,
+			})
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestPlacementHistoryConversionFromCapacitySample(t *testing.T) {
+	now := forecastTestNow()
+	sample := client.CapacitySample{
+		SchemaVersion: 1, CollectedAt: now.UTC().Format(time.RFC3339Nano),
+		Measurement: client.CapacityMeasurementMeasured,
+		Hosts: []client.CapacitySampleHost{{
+			Name: "host-a", Live: true, CPUCapacityMillis: 4000, ReservedCPUMillis: 1000,
+			MemoryCapacityBytes: 4000, ReservedMemoryBytes: 2000,
+			DiskCapacityBytes: 4000, ReservedDiskBytes: 0,
+			Gpus: 4, GpuBusy: 1, MaxInFlight: 8, InFlight: 2,
+		}, {
+			Name: "host-stale", Live: false, CPUCapacityMillis: 4000, ReservedCPUMillis: 1000,
+		}},
+	}
+	samples := placementHistoryFromCapacitySamples([]client.CapacitySample{sample})
+	if len(samples) != 1 || len(samples[0].Hosts) != 2 {
+		t.Fatalf("converted samples = %+v", samples)
+	}
+	h := samples[0].Hosts[0]
+	if h.Name != "host-a" || !h.CPUKnown || h.CPURatioBP != 2500 || h.MemoryRatioBP != 5000 ||
+		h.DiskRatioBP != 0 || h.GPURatioBP != 2500 || h.SlotsRatioBP != 2500 {
+		t.Fatalf("converted host-a = %+v", h)
+	}
+	stale := samples[0].Hosts[1]
+	if stale.CPUKnown || stale.MemoryKnown || stale.DiskKnown || stale.GPUKnown || stale.SlotsKnown {
+		t.Fatalf("stale host converted known ratios: %+v", stale)
+	}
+}
+
+func TestPlacementExplainAcceptsStoredV2Decision(t *testing.T) {
+	at := placementTestClock()
+	hosts := []placement.Host{placementV2Host(at, "host-a"), placementV2Host(at, "host-b")}
+	req := placementV2Request(at)
+	req.CapacityHistory = placementV2History(at, map[string][3]int{
+		"host-a": {2000, 4000, 6000}, "host-b": {6000, 6000, 6000},
+	})
+	dec := placement.Evaluate(hosts, req, at, placementV2Policy(at, false))
+	d := newExplainTestDaemon(t)
+	placementExplainSaveDecision(t, d, "job-v2", dec)
+	got, err := d.explainPlacement("job-v2")
+	if err != nil {
+		t.Fatalf("explain v2: %v", err)
+	}
+	before, _ := json.Marshal(dec)
+	after, _ := json.Marshal(got.PlacementDecision)
+	if string(before) != string(after) {
+		t.Fatalf("explain changed stored v2 decision")
+	}
+	if got.PlacementDecision.ScoringPolicyVersion != placement.PolicyVersionV2 ||
+		got.PlacementDecision.Chosen.Factors.PredictedHeadroom == nil {
+		t.Fatalf("served v2 decision = %+v", got.PlacementDecision)
+	}
+	unknown := dec
+	unknown.ScoringPolicyVersion = "placement-policy-v9"
+	if reason := placement.ValidateDecision(&unknown); reason == "" {
+		t.Fatal("unknown scoring policy version accepted")
+	}
+}
+func TestPlacementExplainStoredVersionsAndMalformedFailClosed(t *testing.T) {
+	at, hosts, req := placementExample1(t)
+	policies := []struct {
+		name   string
+		policy placement.Policy
+	}{
+		{"v1", placement.PolicyForTTL(30 * time.Second)},
+		{"v2", placementV2Policy(at, false)},
+		{"v3", localityTestPolicy(localityTestConfig(false))},
+	}
+	d := newExplainTestDaemon(t)
+	var base placement.Decision
+	for _, p := range policies {
+		dec := placement.Evaluate(hosts, req, at, p.policy)
+		if reason := placement.ValidateDecision(&dec); reason != "" {
+			t.Fatalf("%s decision rejected: %s", p.name, reason)
+		}
+		if base.SchemaVersion == 0 {
+			base = dec
+		}
+		jobID := "job-explain-" + p.name
+		placementExplainSaveDecision(t, d, jobID, dec)
+		got, err := d.explainPlacement(jobID)
+		if err != nil {
+			t.Fatalf("explain %s: %v", p.name, err)
+		}
+		before, _ := json.Marshal(dec)
+		after, _ := json.Marshal(got.PlacementDecision)
+		if string(before) != string(after) {
+			t.Fatalf("explain %s changed stored decision", p.name)
+		}
+	}
+	for _, valid := range []placement.Decision{
+		placement.Evaluate(nil, placement.Request{JobID: "job-local", Pipeline: "pipe"}, at, placement.PolicyForTTL(30*time.Second)),
+		placement.Evaluate([]placement.Host{{Name: "worker-x", Labels: []string{"other"}}}, placement.Request{JobID: "job-none", Pipeline: "pipe", RequiredLabels: []string{"batch"}}, at, placement.PolicyForTTL(30*time.Second)),
+	} {
+		if reason := placement.ValidateDecision(&valid); reason != "" {
+			t.Fatalf("valid %s decision rejected: %s", valid.Mode, reason)
+		}
+	}
+	if reason := placement.ValidateDecision(nil); reason != "decision is nil" {
+		t.Fatalf("nil decision validation = %q", reason)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*placement.Decision)
+		want   string
+	}{
+		{"zero schema version", func(d *placement.Decision) { d.SchemaVersion = 0 }, "unsupported schemaVersion 0"},
+		{"future schema version", func(d *placement.Decision) { d.SchemaVersion = 2 }, "unsupported schemaVersion 2"},
+		{"blank policy version", func(d *placement.Decision) { d.ScoringPolicyVersion = "  " }, "missing scoringPolicyVersion"},
+		{"unknown policy version", func(d *placement.Decision) { d.ScoringPolicyVersion = "placement-policy-v9" }, `unknown scoringPolicyVersion "placement-policy-v9"`},
+		{"unknown mode", func(d *placement.Decision) { d.Mode = "mystery" }, `unknown mode "mystery"`},
+		{"local default with chosen host", func(d *placement.Decision) { d.Mode = "local_default" }, "local_default carries a chosen host"},
+		{"worker mode without chosen host", func(d *placement.Decision) { d.Chosen = nil }, "worker mode has no chosen host"},
+		{"worker chosen host without name", func(d *placement.Decision) {
+			cp := *d.Chosen
+			cp.Name = " "
+			d.Chosen = &cp
+		}, "worker chosen host has no name"},
+		{"unplaceable with chosen host", func(d *placement.Decision) { d.Mode = "unplaceable" }, "unplaceable carries a chosen host"},
+	}
+	for i, tc := range cases {
+		bad := base
+		tc.mutate(&bad)
+		jobID := "job-malformed-" + string(rune('a'+i))
+		placementExplainSaveDecision(t, d, jobID, bad)
+		_, err := d.explainPlacement(jobID)
+		var pe *placementExplainErr
+		if !errors.As(err, &pe) || pe.status != http.StatusInternalServerError ||
+			pe.code != client.PlacementExplainCodeUnknown || pe.jobID != jobID ||
+			!strings.Contains(pe.message, "has an unknown placement decision: "+tc.want) {
+			t.Fatalf("%s error = %+v, want 500 placement_unknown containing %q", tc.name, err, tc.want)
+		}
+	}
+
+	// The HTTP handler preserves the structured unknown-decision error body
+	// and is deterministic across repeated reads.
+	mux := http.NewServeMux()
+	d.registerExplainPlacementRoutes(mux)
+	get := func() (int, placementExplainErrorBody, string) {
+		req := httptest.NewRequest("GET", "/api/v1/explain/placement/job-malformed-b", nil)
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		var body placementExplainErrorBody
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode error body %q: %v", rr.Body.String(), err)
+		}
+		return rr.Code, body, rr.Body.String()
+	}
+	code, body, raw1 := get()
+	if code != http.StatusInternalServerError || body.Code != client.PlacementExplainCodeUnknown ||
+		body.JobID != "job-malformed-b" ||
+		!strings.Contains(body.Error, "has an unknown placement decision: unsupported schemaVersion 2") {
+		t.Fatalf("HTTP malformed decision = status %d body %+v", code, body)
+	}
+	_, _, raw2 := get()
+	if raw1 != raw2 {
+		t.Fatalf("malformed explain response is nondeterministic:\n%s\n%s", raw1, raw2)
+	}
+}
+
+const (
+	placementDecidedByScore    = "score"
+	placementDecidedByOverride = "explicit_host_override"
+	placementDecidedByHostName = "tie_break_host_name"
+	placementDecidedByLocality = "tie_break_locality"
+)

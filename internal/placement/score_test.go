@@ -1,9 +1,9 @@
-package main
+package placement
 
 import (
 	"encoding/json"
 	"reflect"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -25,7 +25,7 @@ func placementTestDigest(s string) string {
 
 // placementTestHost fills the freshness timestamps that a real worker report
 // carries so a test only has to state the metrics it is exercising.
-func placementTestHost(at time.Time, h PlacementHost) PlacementHost {
+func placementTestHost(at time.Time, h Host) Host {
 	if h.Seen.IsZero() {
 		h.Seen = at.Add(-2 * time.Second)
 	}
@@ -41,14 +41,14 @@ func placementTestHost(at time.Time, h PlacementHost) PlacementHost {
 	return h
 }
 
-func placementExample1(t *testing.T) (time.Time, []PlacementHost, PlacementRequest) {
+func placementExample1(t *testing.T) (time.Time, []Host, Request) {
 	t.Helper()
 	at := placementTestClock()
 	dA := placementTestDigest("alpha-file")
 	dB := placementTestDigest("beta-file")
 	fileA := 600 * placementTestMiB
 	fileB := 400 * placementTestMiB
-	req := PlacementRequest{
+	req := Request{
 		JobID:                 "job-1",
 		Pipeline:              "pipe",
 		RequiredLabels:        []string{"batch"},
@@ -56,11 +56,11 @@ func placementExample1(t *testing.T) (time.Time, []PlacementHost, PlacementReque
 		MemoryRequestBytes:    2 * placementTestGiB,
 		DiskRequestBytes:      10 * placementTestGiB,
 		SourceReadBytesPerSec: 200 * placementTestMiB,
-		InputFiles: []PlacementInputFile{
+		InputFiles: []InputFile{
 			{Digest: dA, SizeBytes: fileA},
 			{Digest: dB, SizeBytes: fileB},
 		},
-		History: []PlacementDurationSample{
+		History: []DurationSample{
 			{Host: "alpha", DurationMicros: 30_000_000, At: at.Add(-time.Hour)},
 			{Host: "alpha", DurationMicros: 30_000_000, At: at.Add(-2 * time.Hour)},
 			{Host: "alpha", DurationMicros: 30_000_000, At: at.Add(-3 * time.Hour)},
@@ -72,7 +72,7 @@ func placementExample1(t *testing.T) (time.Time, []PlacementHost, PlacementReque
 			{Host: "gamma", DurationMicros: 60_000_000, At: at.Add(-3 * time.Hour)},
 		},
 	}
-	alpha := placementTestHost(at, PlacementHost{
+	alpha := placementTestHost(at, Host{
 		Name: "alpha", Labels: []string{"batch"},
 		CPUCapacityMillis: 8000, MemoryCapacityBytes: 16 * placementTestGiB, DiskCapacityBytes: 100 * placementTestGiB,
 		MaxInFlight: 4, InFlight: 1,
@@ -81,7 +81,7 @@ func placementExample1(t *testing.T) (time.Time, []PlacementHost, PlacementReque
 		LinkBytesPerSec: 200 * placementTestMiB, Health: "healthy", HealthReportedAt: at.Add(-2 * time.Second),
 		MetricsReportedAt: at.Add(-5 * time.Second),
 	})
-	beta := placementTestHost(at, PlacementHost{
+	beta := placementTestHost(at, Host{
 		Name: "beta", Labels: []string{"batch"},
 		CPUCapacityMillis: 4000, MemoryCapacityBytes: 8 * placementTestGiB, DiskCapacityBytes: 50 * placementTestGiB,
 		MaxInFlight: 4, InFlight: 0,
@@ -90,7 +90,7 @@ func placementExample1(t *testing.T) (time.Time, []PlacementHost, PlacementReque
 		LinkBytesPerSec: 100 * placementTestMiB, Health: "healthy", HealthReportedAt: at.Add(-2 * time.Second),
 		MetricsReportedAt: at.Add(-5 * time.Second),
 	})
-	gamma := placementTestHost(at, PlacementHost{
+	gamma := placementTestHost(at, Host{
 		Name: "gamma", Labels: []string{"batch"},
 		CPUCapacityMillis: 8000, MemoryCapacityBytes: 16 * placementTestGiB, DiskCapacityBytes: 100 * placementTestGiB,
 		MaxInFlight: 4, InFlight: 0,
@@ -98,10 +98,10 @@ func placementExample1(t *testing.T) (time.Time, []PlacementHost, PlacementReque
 		Health: "healthy", HealthReportedAt: at.Add(-2 * time.Second),
 		MetricsReportedAt: at.Add(-5 * time.Second),
 	})
-	return at, []PlacementHost{gamma, alpha, beta}, req
+	return at, []Host{gamma, alpha, beta}, req
 }
 
-func placementCandidateByName(t *testing.T, dec PlacementDecision, name string) PlacementCandidate {
+func placementCandidateByName(t *testing.T, dec Decision, name string) Candidate {
 	t.Helper()
 	for _, c := range dec.Candidates {
 		if c.Name == name {
@@ -109,12 +109,12 @@ func placementCandidateByName(t *testing.T, dec PlacementDecision, name string) 
 		}
 	}
 	t.Fatalf("candidate %q not found in %+v", name, dec.Candidates)
-	return PlacementCandidate{}
+	return Candidate{}
 }
 
 func TestPlacementScoreExample1HeterogeneousFleet(t *testing.T) {
 	at, hosts, req := placementExample1(t)
-	dec := EvaluatePlacement(hosts, req, at, PlacementPolicyForTTL(30*time.Second))
+	dec := Evaluate(hosts, req, at, PolicyForTTL(30*time.Second))
 
 	if dec.Mode != "worker" || dec.Chosen == nil || dec.Chosen.Name != "alpha" {
 		t.Fatalf("chosen = %+v mode=%q, want alpha", dec.Chosen, dec.Mode)
@@ -125,7 +125,7 @@ func TestPlacementScoreExample1HeterogeneousFleet(t *testing.T) {
 	if dec.Chosen.TotalScore == nil || *dec.Chosen.TotalScore != 850 {
 		t.Fatalf("alpha total = %v, want 850", dec.Chosen.TotalScore)
 	}
-	if dec.ScoringPolicyVersion != PlacementPolicyVersionV1 || dec.SchemaVersion != 1 || dec.EvaluatedAt != at.Format(time.RFC3339Nano) {
+	if dec.ScoringPolicyVersion != PolicyVersionV1 || dec.SchemaVersion != 1 || dec.EvaluatedAt != at.Format(time.RFC3339Nano) {
 		t.Fatalf("decision header = %+v", dec)
 	}
 	if len(dec.RejectedCandidates) != 0 {
@@ -182,20 +182,20 @@ func TestPlacementScoreExample1HeterogeneousFleet(t *testing.T) {
 func TestPlacementScoreCachedHostWinsWhenEquivalent(t *testing.T) {
 	at := placementTestClock()
 	digest := placementTestDigest("cached-input")
-	req := PlacementRequest{
+	req := Request{
 		RequiredLabels: []string{"zone"},
-		InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 1 * placementTestMiB}},
+		InputFiles:     []InputFile{{Digest: digest, SizeBytes: 1 * placementTestMiB}},
 	}
-	cached := placementTestHost(at, PlacementHost{
+	cached := placementTestHost(at, Host{
 		Name: "cached", Labels: []string{"zone"},
 		CacheEnabled: true, CacheDigests: []string{digest}, CacheReportedAt: at.Add(-time.Second),
 		Health: "healthy", HealthReportedAt: at.Add(-time.Second),
 	})
-	plain := placementTestHost(at, PlacementHost{
+	plain := placementTestHost(at, Host{
 		Name: "plain", Labels: []string{"zone"},
 		CacheEnabled: false, Health: "healthy", HealthReportedAt: at.Add(-time.Second),
 	})
-	dec := EvaluatePlacement([]PlacementHost{plain, cached}, req, at, PlacementPolicyForTTL(30*time.Second))
+	dec := Evaluate([]Host{plain, cached}, req, at, PolicyForTTL(30*time.Second))
 	if dec.Mode != "worker" || dec.Chosen == nil || dec.Chosen.Name != "cached" {
 		t.Fatalf("chosen = %+v, want cached", dec.Chosen)
 	}
@@ -211,241 +211,16 @@ func TestPlacementScoreCachedHostWinsWhenEquivalent(t *testing.T) {
 	}
 }
 
-func TestPlacementScoreHardConstraintsAndOverridesWin(t *testing.T) {
-	at := placementTestClock()
-	digest := placementTestDigest("input")
-	policy := PlacementPolicyForTTL(30 * time.Second)
-	baseReq := PlacementRequest{
-		RequiredLabels: []string{"zone"},
-		InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 1 * placementTestMiB}},
-	}
-	hosts := []PlacementHost{
-		placementTestHost(at, PlacementHost{
-			Name:         "cached-unlabeled",
-			CacheEnabled: true, CacheDigests: []string{digest},
-			Health: "healthy",
-		}),
-		placementTestHost(at, PlacementHost{
-			Name: "labeled-plain", Labels: []string{"zone"},
-			CacheEnabled: false, Health: "healthy",
-		}),
-	}
-
-	t.Run("label mismatch never relaxed by cache", func(t *testing.T) {
-		dec := EvaluatePlacement(hosts, baseReq, at, policy)
-		if dec.Chosen == nil || dec.Chosen.Name != "labeled-plain" {
-			t.Fatalf("chosen = %+v, want labeled-plain", dec.Chosen)
-		}
-		if len(dec.RejectedCandidates) != 1 || dec.RejectedCandidates[0].Name != "cached-unlabeled" ||
-			dec.RejectedCandidates[0].FailedConstraint != "label_mismatch" {
-			t.Fatalf("rejected = %+v", dec.RejectedCandidates)
-		}
-	})
-
-	t.Run("pinned ineligible label is unplaceable with no fallback", func(t *testing.T) {
-		req := baseReq
-		req.HostPin = "cached-unlabeled"
-		dec := EvaluatePlacement(hosts, req, at, policy)
-		if dec.Mode != "unplaceable" || dec.Chosen != nil {
-			t.Fatalf("decision = %+v, want unplaceable", dec)
-		}
-		if !strings.HasPrefix(dec.WaitingReason, `explicit host override "cached-unlabeled" rejected: label_mismatch`) {
-			t.Fatalf("waitingReason = %q", dec.WaitingReason)
-		}
-		for _, c := range dec.Candidates {
-			if c.Selected {
-				t.Fatalf("candidate selected despite rejected pin: %+v", c)
-			}
-			if c.Name == "labeled-plain" && c.OverriddenBy == "" {
-				t.Fatalf("eligible fallback not marked overridden: %+v", c)
-			}
-		}
-	})
-
-	t.Run("host pin selects lower-scored eligible host", func(t *testing.T) {
-		cachedEligible := placementTestHost(at, PlacementHost{
-			Name: "cached-eligible", Labels: []string{"zone"},
-			CacheEnabled: true, CacheDigests: []string{digest}, Health: "healthy",
-		})
-		plainEligible := placementTestHost(at, PlacementHost{
-			Name: "plain-eligible", Labels: []string{"zone"},
-			CacheEnabled: false, Health: "healthy",
-		})
-		req := baseReq
-		req.HostPin = "plain-eligible"
-		dec := EvaluatePlacement([]PlacementHost{cachedEligible, plainEligible}, req, at, policy)
-		if dec.Chosen == nil || dec.Chosen.Name != "plain-eligible" || dec.Chosen.DecidedBy != placementDecidedByOverride {
-			t.Fatalf("chosen = %+v, want explicit override plain-eligible", dec.Chosen)
-		}
-		cached := placementCandidateByName(t, dec, "cached-eligible")
-		if !cached.Eligible || cached.Selected || cached.OverriddenBy != "explicit_host_override:host=plain-eligible" {
-			t.Fatalf("overridden candidate = %+v", cached)
-		}
-		if *cached.TotalScore <= *dec.Chosen.TotalScore {
-			t.Fatalf("fixture must pin a lower-scored host: cached=%d pinned=%d", *cached.TotalScore, *dec.Chosen.TotalScore)
-		}
-		found := false
-		for _, o := range dec.Overrides {
-			if o.Type == "host" && o.Value == "plain-eligible" && o.Applied && o.Source == "job" {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("missing applied host override: %+v", dec.Overrides)
-		}
-	})
-
-	t.Run("stale pin rejected without fallback or reservation", func(t *testing.T) {
-		stale := placementTestHost(at, PlacementHost{
-			Name: "stale", Labels: []string{"zone"},
-			Seen:         at.Add(-40 * time.Second),
-			Health:       "healthy",
-			CacheEnabled: true, CacheDigests: []string{digest},
-		})
-		req := baseReq
-		req.HostPin = "stale"
-		dec := EvaluatePlacement([]PlacementHost{stale, hosts[1]}, req, at, policy)
-		if dec.Mode != "unplaceable" || dec.Chosen != nil {
-			t.Fatalf("decision = %+v, want unplaceable", dec)
-		}
-		want := `explicit host override "stale" rejected: stale_heartbeat (heartbeat age 40s > ttl 30s)`
-		if dec.WaitingReason != want {
-			t.Fatalf("waitingReason = %q, want %q", dec.WaitingReason, want)
-		}
-		var staleRejected bool
-		for _, r := range dec.RejectedCandidates {
-			if r.Name == "stale" && r.FailedConstraint == "stale_heartbeat" {
-				staleRejected = true
-			}
-		}
-		if !staleRejected {
-			t.Fatalf("stale not rejected: %+v", dec.RejectedCandidates)
-		}
-
-		// Registry integration: rejected pin reserves nothing.
-		r := newHostRegistry(30 * time.Second)
-		r.now = func() time.Time { return at }
-		r.register("stale", "10.0.0.1:1", []string{"zone"}, mkGpus(0))
-		r.mu.Lock()
-		r.hosts["stale"].Seen = at.Add(-40 * time.Second).Format(time.RFC3339Nano)
-		r.mu.Unlock()
-		r.register("live", "10.0.0.2:1", []string{"zone"}, mkGpus(0))
-		h, gpus, lease, rdec, ok := r.pickAndReserveScored(req)
-		if ok || lease != nil || h.Name != "" || len(gpus) != 0 || rdec.Mode != "unplaceable" {
-			t.Fatalf("registry pin result = host=%q gpus=%v lease=%v ok=%v dec=%+v", h.Name, gpus, lease, ok, rdec)
-		}
-		for _, listed := range r.list() {
-			for _, gpu := range listed.Gpus {
-				if gpu.Busy {
-					t.Fatalf("rejected pin reserved GPU: %+v", listed)
-				}
-			}
-		}
-	})
-
-	t.Run("admin drain precedes and rejects pin", func(t *testing.T) {
-		drained := placementTestHost(at, PlacementHost{
-			Name: "drained", Labels: []string{"zone"}, Drained: true, Health: "healthy",
-		})
-		live := hosts[1]
-		req := baseReq
-		req.HostPin = "drained"
-		dec := EvaluatePlacement([]PlacementHost{live, drained}, req, at, policy)
-		if dec.Mode != "unplaceable" || dec.Chosen != nil {
-			t.Fatalf("decision = %+v, want unplaceable", dec)
-		}
-		if !strings.Contains(dec.WaitingReason, "admin_drained") {
-			t.Fatalf("waitingReason = %q, want admin reason", dec.WaitingReason)
-		}
-		var adminOverride bool
-		for _, o := range dec.Overrides {
-			if o.Source == "admin" && o.Type == "drain" && o.Value == "drained" && o.Applied {
-				adminOverride = true
-			}
-		}
-		if !adminOverride {
-			t.Fatalf("missing admin drain override: %+v", dec.Overrides)
-		}
-		if c := placementCandidateByName(t, dec, "drained"); c.Eligible {
-			t.Fatalf("drained candidate remained eligible: %+v", c)
-		}
-	})
-
-	t.Run("avoidHosts and additive labels only shrink candidate set", func(t *testing.T) {
-		req := baseReq
-		req.HostPin = "labeled-plain"
-		req.AvoidHosts = []string{"labeled-plain"}
-		dec := EvaluatePlacement(hosts, req, at, policy)
-		if dec.Mode != "unplaceable" || dec.Chosen != nil || !strings.Contains(dec.WaitingReason, "avoid_host") {
-			t.Fatalf("pin+avoid decision = %+v", dec)
-		}
-
-		req = baseReq
-		req.RequireLabels = []string{"extra"}
-		dec = EvaluatePlacement(hosts, req, at, policy)
-		if dec.Mode != "unplaceable" {
-			t.Fatalf("additive label decision = %+v, want unplaceable", dec)
-		}
-		for _, r := range dec.RejectedCandidates {
-			if r.FailedConstraint != "label_mismatch" {
-				t.Fatalf("additive label rejection = %+v", r)
-			}
-		}
-	})
-
-	t.Run("GPU capacity is hard and allocates concrete devices", func(t *testing.T) {
-		at := placementTestClock()
-		r := newHostRegistry(30 * time.Second)
-		r.now = func() time.Time { return at }
-		r.register("cached-short", "10.0.0.1:1", []string{"gpu"}, mkGpus(0))
-		r.register("enough", "10.0.0.2:1", []string{"gpu"}, mkGpus(0, 1))
-		r.reportCache(hostCacheReport{Name: "cached-short", Enabled: true, Digests: []string{digest}})
-		req := PlacementRequest{
-			RequiredLabels: []string{"gpu"},
-			GPURequest:     2,
-			InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 1 * placementTestMiB}},
-		}
-		h, gpus, lease, dec, ok := r.pickAndReserveScored(req)
-		if !ok || h.Name != "enough" || !reflect.DeepEqual(gpus, []int{0, 1}) || lease == nil {
-			t.Fatalf("GPU placement = host=%q gpus=%v lease=%v ok=%v dec=%+v", h.Name, gpus, lease, ok, dec)
-		}
-		var shortRejected bool
-		for _, rej := range dec.RejectedCandidates {
-			if rej.Name == "cached-short" && rej.FailedConstraint == "insufficient_gpus" {
-				shortRejected = true
-			}
-		}
-		if !shortRejected {
-			t.Fatalf("cached-short not rejected: %+v", dec.RejectedCandidates)
-		}
-		listed := r.list()
-		for _, lh := range listed {
-			if lh.Name == "enough" {
-				if !lh.Gpus[0].Busy || !lh.Gpus[1].Busy {
-					t.Fatalf("reserved GPUs not busy: %+v", lh.Gpus)
-				}
-			}
-		}
-		r.releasePlacementLease(lease)
-		r.releasePlacementLease(lease) // idempotent
-		for _, lh := range r.list() {
-			if lh.Name == "enough" && (lh.Gpus[0].Busy || lh.Gpus[1].Busy) {
-				t.Fatalf("released GPUs still busy: %+v", lh.Gpus)
-			}
-		}
-	})
-}
-
 func TestPlacementScoreDeterministicTies(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
-	req := PlacementRequest{RequiredLabels: []string{"zone"}}
-	mkHost := func(name string) PlacementHost {
-		return placementTestHost(at, PlacementHost{
+	policy := PolicyForTTL(30 * time.Second)
+	req := Request{RequiredLabels: []string{"zone"}}
+	mkHost := func(name string) Host {
+		return placementTestHost(at, Host{
 			Name: name, Labels: []string{"zone"}, Health: "healthy",
 		})
 	}
-	dec1 := EvaluatePlacement([]PlacementHost{mkHost("worker-b"), mkHost("worker-a")}, req, at, policy)
+	dec1 := Evaluate([]Host{mkHost("worker-b"), mkHost("worker-a")}, req, at, policy)
 	if dec1.Chosen == nil || dec1.Chosen.Name != "worker-a" || dec1.Chosen.DecidedBy != placementDecidedByHostName {
 		t.Fatalf("tie chosen = %+v, want worker-a by host name", dec1.Chosen)
 	}
@@ -453,7 +228,7 @@ func TestPlacementScoreDeterministicTies(t *testing.T) {
 		dec1.TieBreak.Winner != "worker-a" || dec1.TieBreak.RunnerUp != "worker-b" {
 		t.Fatalf("tieBreak = %+v", dec1.TieBreak)
 	}
-	dec2 := EvaluatePlacement([]PlacementHost{mkHost("worker-a"), mkHost("worker-b")}, req, at, policy)
+	dec2 := Evaluate([]Host{mkHost("worker-a"), mkHost("worker-b")}, req, at, policy)
 	j1, _ := json.Marshal(dec1)
 	j2, _ := json.Marshal(dec2)
 	if string(j1) != string(j2) {
@@ -462,28 +237,28 @@ func TestPlacementScoreDeterministicTies(t *testing.T) {
 
 	// Distinct exact history durations whose rounded points tie: the exact
 	// median breaks the tie (ADR example 3).
-	history := func(host string, micros int64) []PlacementDurationSample {
-		var out []PlacementDurationSample
+	history := func(host string, micros int64) []DurationSample {
+		var out []DurationSample
 		for i := 1; i <= 3; i++ {
-			out = append(out, PlacementDurationSample{Host: host, DurationMicros: micros, At: at.Add(-time.Duration(i) * time.Hour)})
+			out = append(out, DurationSample{Host: host, DurationMicros: micros, At: at.Add(-time.Duration(i) * time.Hour)})
 		}
 		return out
 	}
-	reqHist := PlacementRequest{
+	reqHist := Request{
 		RequiredLabels: []string{"zone"},
-		History: append(append(append(append([]PlacementDurationSample{},
+		History: append(append(append(append([]DurationSample{},
 			history("worker-a", 10_000_000)...),
 			history("worker-b", 10_400_000)...),
 			history("helper-fast", 1_000_000)...),
 			history("slow", 1_000_000_000)...),
 	}
-	helper := placementTestHost(at, PlacementHost{
+	helper := placementTestHost(at, Host{
 		Name: "helper-fast", Labels: []string{"zone"}, Health: "degraded", HealthReportedAt: at.Add(-time.Second),
 	})
-	slow := placementTestHost(at, PlacementHost{
+	slow := placementTestHost(at, Host{
 		Name: "slow", Labels: []string{"zone"}, Health: "healthy",
 	})
-	dec := EvaluatePlacement([]PlacementHost{mkHost("worker-b"), slow, helper, mkHost("worker-a")}, reqHist, at, policy)
+	dec := Evaluate([]Host{mkHost("worker-b"), slow, helper, mkHost("worker-a")}, reqHist, at, policy)
 	if dec.Chosen == nil || dec.Chosen.Name != "worker-a" || dec.Chosen.DecidedBy != placementDecidedByHistory {
 		t.Fatalf("history tie chosen = %+v, want worker-a by history duration", dec.Chosen)
 	}
@@ -497,20 +272,20 @@ func TestPlacementScoreDeterministicTies(t *testing.T) {
 
 func TestPlacementScoreMissingAndStaleMetricsDegradeSafely(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
+	policy := PolicyForTTL(30 * time.Second)
 
 	t.Run("unconstrained job remains local_default", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{Name: "zone-host", Labels: []string{"zone"}, Health: "healthy"})
-		dec := EvaluatePlacement([]PlacementHost{host}, PlacementRequest{Pipeline: "local"}, at, policy)
+		host := placementTestHost(at, Host{Name: "zone-host", Labels: []string{"zone"}, Health: "healthy"})
+		dec := Evaluate([]Host{host}, Request{Pipeline: "local"}, at, policy)
 		if dec.Mode != "local_default" || dec.Chosen != nil {
 			t.Fatalf("unconstrained decision = %+v, want local_default with no worker chosen", dec)
 		}
 	})
 
 	t.Run("legacy single worker without score metadata", func(t *testing.T) {
-		host := PlacementHost{Name: "solo", Labels: []string{"zone"}, Seen: at.Add(-time.Second)}
-		req := PlacementRequest{RequiredLabels: []string{"zone"}}
-		dec := EvaluatePlacement([]PlacementHost{host}, req, at, policy)
+		host := Host{Name: "solo", Labels: []string{"zone"}, Seen: at.Add(-time.Second)}
+		req := Request{RequiredLabels: []string{"zone"}}
+		dec := Evaluate([]Host{host}, req, at, policy)
 		if dec.Mode != "worker" || dec.Chosen == nil || dec.Chosen.Name != "solo" {
 			t.Fatalf("decision = %+v", dec)
 		}
@@ -543,20 +318,20 @@ func TestPlacementScoreMissingAndStaleMetricsDegradeSafely(t *testing.T) {
 
 	t.Run("stale cache is zero cache points", func(t *testing.T) {
 		digest := placementTestDigest("stale")
-		stale := placementTestHost(at, PlacementHost{
+		stale := placementTestHost(at, Host{
 			Name: "stale-cache", Labels: []string{"zone"},
 			CacheEnabled: true, CacheDigests: []string{digest}, CacheReportedAt: at.Add(-61 * time.Second),
 			Health: "healthy",
 		})
-		fresh := placementTestHost(at, PlacementHost{
+		fresh := placementTestHost(at, Host{
 			Name: "fresh", Labels: []string{"zone"}, CacheEnabled: true, CacheDigests: []string{digest},
 			Health: "healthy",
 		})
-		req := PlacementRequest{
+		req := Request{
 			RequiredLabels: []string{"zone"},
-			InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 1 * placementTestMiB}},
+			InputFiles:     []InputFile{{Digest: digest, SizeBytes: 1 * placementTestMiB}},
 		}
-		dec := EvaluatePlacement([]PlacementHost{stale, fresh}, req, at, policy)
+		dec := Evaluate([]Host{stale, fresh}, req, at, policy)
 		if dec.Chosen == nil || dec.Chosen.Name != "fresh" {
 			t.Fatalf("chosen = %+v, want fresh", dec.Chosen)
 		}
@@ -570,16 +345,16 @@ func TestPlacementScoreMissingAndStaleMetricsDegradeSafely(t *testing.T) {
 	})
 
 	t.Run("stale link falls back to default and is labeled", func(t *testing.T) {
-		host := placementTestHost(at, PlacementHost{
+		host := placementTestHost(at, Host{
 			Name: "stale-link", Labels: []string{"zone"},
 			LinkBytesPerSec: 500 * placementTestMiB, MetricsReportedAt: at.Add(-120 * time.Second),
 			CPUCapacityMillis: 8000, Health: "healthy",
 		})
-		req := PlacementRequest{
+		req := Request{
 			RequiredLabels: []string{"zone"},
-			InputFiles:     []PlacementInputFile{{Digest: placementTestDigest("x"), SizeBytes: 1 * placementTestMiB}},
+			InputFiles:     []InputFile{{Digest: placementTestDigest("x"), SizeBytes: 1 * placementTestMiB}},
 		}
-		dec := EvaluatePlacement([]PlacementHost{host}, req, at, policy)
+		dec := Evaluate([]Host{host}, req, at, policy)
 		if dec.Chosen == nil {
 			t.Fatalf("stale-link host should remain eligible: %+v", dec)
 		}
@@ -587,28 +362,28 @@ func TestPlacementScoreMissingAndStaleMetricsDegradeSafely(t *testing.T) {
 		if tr.HostRateBytesPerSec != 100*placementTestMiB || tr.RateSource != "default" || tr.EstimateSource != "default" || !tr.Stale {
 			t.Fatalf("stale link transfer = %+v", tr)
 		}
-		if dec.Chosen.Factors.Load.UnknownMetrics == nil || !containsTestString(dec.Chosen.Factors.Load.UnknownMetrics, "cpu") {
+		if dec.Chosen.Factors.Load.UnknownMetrics == nil || !slices.Contains(dec.Chosen.Factors.Load.UnknownMetrics, "cpu") {
 			t.Fatalf("stale capacity must be unknown: %+v", dec.Chosen.Factors.Load)
 		}
 	})
 
 	t.Run("capacity strict mode rejects unknown and stale", func(t *testing.T) {
-		req := PlacementRequest{RequiredLabels: []string{"zone"}, CPURequestMillis: 1000}
-		unknown := placementTestHost(at, PlacementHost{Name: "unknown", Labels: []string{"zone"}, Health: "healthy"})
-		dec := EvaluatePlacement([]PlacementHost{unknown}, req, at, policy)
+		req := Request{RequiredLabels: []string{"zone"}, CPURequestMillis: 1000}
+		unknown := placementTestHost(at, Host{Name: "unknown", Labels: []string{"zone"}, Health: "healthy"})
+		dec := Evaluate([]Host{unknown}, req, at, policy)
 		if dec.Mode != "worker" {
 			t.Fatalf("default compatibility should keep unknown capacity eligible: %+v", dec)
 		}
 		req.RequireCapacity = true
-		dec = EvaluatePlacement([]PlacementHost{unknown}, req, at, policy)
+		dec = Evaluate([]Host{unknown}, req, at, policy)
 		if dec.Mode != "unplaceable" || len(dec.RejectedCandidates) != 1 || dec.RejectedCandidates[0].FailedConstraint != "capacity_unknown" {
 			t.Fatalf("strict unknown decision = %+v", dec)
 		}
-		stale := placementTestHost(at, PlacementHost{
+		stale := placementTestHost(at, Host{
 			Name: "stale-cap", Labels: []string{"zone"}, Health: "healthy",
 			CPUCapacityMillis: 8000, MetricsReportedAt: at.Add(-120 * time.Second),
 		})
-		dec = EvaluatePlacement([]PlacementHost{stale}, req, at, policy)
+		dec = Evaluate([]Host{stale}, req, at, policy)
 		if dec.Mode != "unplaceable" || len(dec.RejectedCandidates) != 1 || dec.RejectedCandidates[0].FailedConstraint != "capacity_stale" {
 			t.Fatalf("strict stale decision = %+v", dec)
 		}
@@ -617,22 +392,22 @@ func TestPlacementScoreMissingAndStaleMetricsDegradeSafely(t *testing.T) {
 	t.Run("health states score and reject correctly", func(t *testing.T) {
 		cases := []struct {
 			name       string
-			host       PlacementHost
+			host       Host
 			wantState  string
 			wantPoints int
 			wantRank   int
 			wantStale  bool
 			rejected   string
 		}{
-			{"healthy", placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}, Health: "healthy"}), "healthy", 50, 2, false, ""},
-			{"degraded", placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}, Health: "degraded"}), "degraded", 25, 1, false, ""},
-			{"unknown", placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}}), "unknown", 13, 0, false, ""},
-			{"stale", placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}, Health: "healthy", HealthReportedAt: at.Add(-120 * time.Second)}), "unknown", 13, 0, true, ""},
-			{"unhealthy", placementTestHost(at, PlacementHost{Name: "h", Labels: []string{"zone"}, Health: "unhealthy"}), "", 0, 0, false, "unhealthy"},
+			{"healthy", placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}, Health: "healthy"}), "healthy", 50, 2, false, ""},
+			{"degraded", placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}, Health: "degraded"}), "degraded", 25, 1, false, ""},
+			{"unknown", placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}}), "unknown", 13, 0, false, ""},
+			{"stale", placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}, Health: "healthy", HealthReportedAt: at.Add(-120 * time.Second)}), "unknown", 13, 0, true, ""},
+			{"unhealthy", placementTestHost(at, Host{Name: "h", Labels: []string{"zone"}, Health: "unhealthy"}), "", 0, 0, false, "unhealthy"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				dec := EvaluatePlacement([]PlacementHost{tc.host}, PlacementRequest{RequiredLabels: []string{"zone"}}, at, policy)
+				dec := Evaluate([]Host{tc.host}, Request{RequiredLabels: []string{"zone"}}, at, policy)
 				if tc.rejected != "" {
 					if dec.Mode != "unplaceable" || len(dec.RejectedCandidates) != 1 || dec.RejectedCandidates[0].FailedConstraint != tc.rejected {
 						t.Fatalf("decision = %+v", dec)
@@ -653,15 +428,15 @@ func TestPlacementScoreMissingAndStaleMetricsDegradeSafely(t *testing.T) {
 
 func TestPlacementScoreQueueHistoryAffinity(t *testing.T) {
 	at := placementTestClock()
-	policy := PlacementPolicyForTTL(30 * time.Second)
+	policy := PolicyForTTL(30 * time.Second)
 
 	t.Run("queue delay formula and history source ladder", func(t *testing.T) {
 		// Slot overcommit is clamped in the load factor and reflected in queue delay.
-		saturated := placementTestHost(at, PlacementHost{
+		saturated := placementTestHost(at, Host{
 			Name: "saturated", Labels: []string{"zone"}, Health: "healthy",
 			MaxInFlight: 2, InFlight: 2,
 		})
-		satDec := EvaluatePlacement([]PlacementHost{saturated}, PlacementRequest{RequiredLabels: []string{"zone"}}, at, policy)
+		satDec := Evaluate([]Host{saturated}, Request{RequiredLabels: []string{"zone"}}, at, policy)
 		if satDec.Chosen == nil {
 			t.Fatalf("saturated host should remain eligible for pending queue: %+v", satDec)
 		}
@@ -669,17 +444,17 @@ func TestPlacementScoreQueueHistoryAffinity(t *testing.T) {
 			satDec.Chosen.Factors.Queue.PendingAhead != 1 || satDec.Chosen.Factors.Queue.QueueDelaySeconds != 60 {
 			t.Fatalf("saturated load/queue = %+v / %+v", satDec.Chosen.Factors.Load, satDec.Chosen.Factors.Queue)
 		}
-		hostBusy := placementTestHost(at, PlacementHost{
+		hostBusy := placementTestHost(at, Host{
 			Name: "busy", Labels: []string{"zone"}, Health: "healthy",
 			MaxInFlight: 2, InFlight: 2, WaitingOnHost: 1,
 		})
-		hostIdle := placementTestHost(at, PlacementHost{
+		hostIdle := placementTestHost(at, Host{
 			Name: "idle", Labels: []string{"zone"}, Health: "healthy",
 			MaxInFlight: 2, InFlight: 0,
 		})
-		req := PlacementRequest{
+		req := Request{
 			RequiredLabels: []string{"zone"},
-			History: []PlacementDurationSample{
+			History: []DurationSample{
 				{Host: "busy", DurationMicros: 30_000_000, At: at.Add(-time.Hour)},
 				{Host: "busy", DurationMicros: 30_000_000, At: at.Add(-2 * time.Hour)},
 				{Host: "busy", DurationMicros: 30_000_000, At: at.Add(-3 * time.Hour)},
@@ -688,7 +463,7 @@ func TestPlacementScoreQueueHistoryAffinity(t *testing.T) {
 				{Host: "idle", DurationMicros: 10_000_000, At: at.Add(-3 * time.Hour)},
 			},
 		}
-		dec := EvaluatePlacement([]PlacementHost{hostBusy, hostIdle}, req, at, policy)
+		dec := Evaluate([]Host{hostBusy, hostIdle}, req, at, policy)
 		if dec.Chosen == nil || dec.Chosen.Name != "idle" {
 			t.Fatalf("chosen = %+v, want idle", dec.Chosen)
 		}
@@ -701,36 +476,36 @@ func TestPlacementScoreQueueHistoryAffinity(t *testing.T) {
 		}
 
 		// Host fallback -> pipeline fallback -> default; old samples ignored.
-		only := PlacementHost{Name: "h", Labels: []string{"zone"}, Seen: at.Add(-time.Second)}
-		pipelineSamples := []PlacementDurationSample{
+		only := Host{Name: "h", Labels: []string{"zone"}, Seen: at.Add(-time.Second)}
+		pipelineSamples := []DurationSample{
 			{Host: "", DurationMicros: 10_000_000, At: at.Add(-time.Hour)},
 			{Host: "", DurationMicros: 20_000_000, At: at.Add(-2 * time.Hour)},
 			{Host: "", DurationMicros: 60_000_000, At: at.Add(-3 * time.Hour)},
 			{Host: "", DurationMicros: 999_000_000, At: at.Add(-31 * 24 * time.Hour)},
 		}
-		req2 := PlacementRequest{RequiredLabels: []string{"zone"}, History: pipelineSamples}
-		dec2 := EvaluatePlacement([]PlacementHost{only}, req2, at, policy)
+		req2 := Request{RequiredLabels: []string{"zone"}, History: pipelineSamples}
+		dec2 := Evaluate([]Host{only}, req2, at, policy)
 		if dec2.Chosen == nil || dec2.Chosen.Factors.History.Source != "pipeline" || dec2.Chosen.Factors.History.Samples != 3 || dec2.Chosen.Factors.History.MedianSeconds != 20 {
 			t.Fatalf("pipeline history fallback = %+v", dec2.Chosen)
 		}
-		dec3 := EvaluatePlacement([]PlacementHost{only}, PlacementRequest{RequiredLabels: []string{"zone"}}, at, policy)
+		dec3 := Evaluate([]Host{only}, Request{RequiredLabels: []string{"zone"}}, at, policy)
 		if dec3.Chosen == nil || dec3.Chosen.Factors.History.Source != "default" || dec3.Chosen.Factors.History.MedianSeconds != 60 {
 			t.Fatalf("default history fallback = %+v", dec3.Chosen)
 		}
 	})
 
 	t.Run("soft affinity ratios and hard affinity filter", func(t *testing.T) {
-		a := placementTestHost(at, PlacementHost{Name: "a", Labels: []string{"zone"}, Health: "healthy"})
-		b := placementTestHost(at, PlacementHost{Name: "b", Labels: []string{"zone"}, Health: "healthy"})
-		req := PlacementRequest{
+		a := placementTestHost(at, Host{Name: "a", Labels: []string{"zone"}, Health: "healthy"})
+		b := placementTestHost(at, Host{Name: "b", Labels: []string{"zone"}, Health: "healthy"})
+		req := Request{
 			RequiredLabels: []string{"zone"},
-			SoftAffinity: []PlacementAffinityTerm{
+			SoftAffinity: []AffinityTerm{
 				{Kind: "prefer_host", Target: "a"},
 				{Kind: "prefer_label", Target: "zone"},
 				{Kind: "avoid_label", Target: "gpu"},
 			},
 		}
-		dec := EvaluatePlacement([]PlacementHost{b, a}, req, at, policy)
+		dec := Evaluate([]Host{b, a}, req, at, policy)
 		if dec.Chosen == nil || dec.Chosen.Name != "a" {
 			t.Fatalf("soft affinity chosen = %+v, want a", dec.Chosen)
 		}
@@ -743,8 +518,8 @@ func TestPlacementScoreQueueHistoryAffinity(t *testing.T) {
 			t.Fatalf("soft affinity b = %+v", bf)
 		}
 
-		req.RequiredAffinity = []PlacementAffinityTerm{{Kind: "prefer_host", Target: "b"}}
-		dec = EvaluatePlacement([]PlacementHost{b, a}, req, at, policy)
+		req.RequiredAffinity = []AffinityTerm{{Kind: "prefer_host", Target: "b"}}
+		dec = Evaluate([]Host{b, a}, req, at, policy)
 		if dec.Chosen == nil || dec.Chosen.Name != "b" {
 			t.Fatalf("hard affinity chosen = %+v, want b", dec.Chosen)
 		}
@@ -758,46 +533,4 @@ func TestPlacementScoreQueueHistoryAffinity(t *testing.T) {
 			t.Fatalf("hard affinity did not filter a: %+v", dec.RejectedCandidates)
 		}
 	})
-}
-
-func TestPlacementScoreRegistryCacheAndLease(t *testing.T) {
-	at := placementTestClock()
-	digest := placementTestDigest("registry-cache")
-	r := newHostRegistry(30 * time.Second)
-	r.now = func() time.Time { return at }
-	r.register("host-a", "10.0.0.1:1", []string{"zone"}, nil)
-	r.register("host-b", "10.0.0.2:1", []string{"zone"}, nil)
-	r.reportCache(hostCacheReport{Name: "host-b", Enabled: true, Digests: []string{digest}})
-	req := PlacementRequest{
-		JobID:          "job-reg",
-		Pipeline:       "pipe",
-		RequiredLabels: []string{"zone"},
-		InputFiles:     []PlacementInputFile{{Digest: digest, SizeBytes: 1 * placementTestMiB}},
-	}
-	h, _, lease, dec, ok := r.pickAndReserveScored(req)
-	if !ok || h.Name != "host-b" || lease == nil || dec.Chosen == nil || dec.Chosen.Name != "host-b" {
-		t.Fatalf("registry placement = host=%q lease=%v ok=%v dec=%+v", h.Name, lease, ok, dec)
-	}
-	if *dec.Chosen.TotalScore <= *placementCandidateByName(t, dec, "host-a").TotalScore {
-		t.Fatalf("cached host did not outscore plain host: %+v", dec.Candidates)
-	}
-	// Live lease contributes in-flight load to the next snapshot.
-	dec2, _ := r.placementDecision(req)
-	if dec2.Chosen == nil || dec2.Chosen.Factors.Load.InFlight != 1 {
-		t.Fatalf("lease not reflected as in-flight: %+v", dec2.Chosen)
-	}
-	r.releasePlacementLease(lease)
-	dec3, _ := r.placementDecision(req)
-	if dec3.Chosen == nil || dec3.Chosen.Factors.Load.InFlight != 0 {
-		t.Fatalf("release did not clear in-flight: %+v", dec3.Chosen)
-	}
-}
-
-func containsTestString(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
 }

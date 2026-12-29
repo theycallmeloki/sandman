@@ -2215,10 +2215,10 @@
         ],
         "L2": [
           {
-            "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' .",
+            "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' ./internal/placement",
             "kind": "test",
             "name": "TestPlacementScoreExample1HeterogeneousFleet",
-            "path": "placement_score_test.go"
+            "path": "internal/placement/score_test.go"
           },
           {
             "command": "go test -count=1 -run '^TestWorkerDrainAPIStatusAndActions$' .",
@@ -3845,7 +3845,7 @@
       }
     ],
     "registry": "docs/qualification-registry.json",
-    "registryDigestSha256": "977aa1e1bb57b2c2e7207a7d3f1cad4c6c85575cdcf83304a9154cf981e2acad",
+    "registryDigestSha256": "c7c414a9dd99138998c6a3a31ac5d51f61cd5c59f5a7f85d38e2870fe02b4265",
     "registryKind": "sandman-qualification-registry",
     "registrySchemaVersion": 1
   },

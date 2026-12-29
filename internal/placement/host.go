@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Host analysis and freshness evaluation for deterministic placement.
 //
@@ -13,7 +13,7 @@ import (
 )
 
 type placementHostAnalysis struct {
-	host              PlacementHost
+	host              Host
 	heartbeatAge      time.Duration
 	heartbeatAgeKnown bool
 	heartbeatFresh    bool
@@ -43,7 +43,7 @@ type placementHostAnalysis struct {
 	freeGPUIndices []int
 }
 
-func placementAge(at, t time.Time) time.Duration {
+func sampleAge(at, t time.Time) time.Duration {
 	if t.IsZero() {
 		return 0
 	}
@@ -54,10 +54,10 @@ func placementAge(at, t time.Time) time.Duration {
 	return d
 }
 
-func analyzePlacementHost(h PlacementHost, at time.Time, policy PlacementPolicy) placementHostAnalysis {
+func analyzePlacementHost(h Host, at time.Time, policy Policy) placementHostAnalysis {
 	a := placementHostAnalysis{host: h}
 	if !h.Seen.IsZero() {
-		a.heartbeatAge = placementAge(at, h.Seen)
+		a.heartbeatAge = sampleAge(at, h.Seen)
 		a.heartbeatAgeKnown = true
 		if policy.HeartbeatTTL <= 0 {
 			a.heartbeatFresh = true
@@ -76,7 +76,7 @@ func analyzePlacementHost(h PlacementHost, at time.Time, policy PlacementPolicy)
 		metricsAt = h.Seen
 	}
 	if !metricsAt.IsZero() {
-		a.metricsAge = placementAge(at, metricsAt)
+		a.metricsAge = sampleAge(at, metricsAt)
 		a.metricsAgeKnown = true
 		ttl := policy.MetricsTTL
 		if ttl <= 0 {
@@ -97,7 +97,7 @@ func analyzePlacementHost(h PlacementHost, at time.Time, policy PlacementPolicy)
 	a.healthRaw = strings.ToLower(strings.TrimSpace(h.Health))
 	if !healthAt.IsZero() {
 		a.healthAt = healthAt
-		a.healthAge = placementAge(at, healthAt)
+		a.healthAge = sampleAge(at, healthAt)
 		a.healthAgeKnown = true
 	}
 	healthFresh := false
@@ -141,7 +141,7 @@ func analyzePlacementHost(h PlacementHost, at time.Time, policy PlacementPolicy)
 	}
 	if !cacheAt.IsZero() {
 		a.cacheAt = cacheAt
-		a.cacheAge = placementAge(at, cacheAt)
+		a.cacheAge = sampleAge(at, cacheAt)
 		a.cacheAgeKnown = true
 		ttl := policy.CacheTTL
 		if ttl <= 0 {
@@ -170,8 +170,8 @@ func analyzePlacementHost(h PlacementHost, at time.Time, policy PlacementPolicy)
 	return a
 }
 
-func placementFreshness(a *placementHostAnalysis) PlacementFreshness {
-	f := PlacementFreshness{}
+func placementFreshness(a *placementHostAnalysis) Freshness {
+	f := Freshness{}
 	if a.heartbeatAgeKnown {
 		v := a.heartbeatAge.Seconds()
 		f.HeartbeatAgeSeconds = &v

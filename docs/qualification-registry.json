@@ -570,7 +570,7 @@
           {"kind": "adr", "path": "docs/adr/0006-worker-placement-scoring.md"}
         ],
         "L2": [
-          {"kind": "test", "path": "placement_score_test.go", "name": "TestPlacementScoreExample1HeterogeneousFleet", "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' ."},
+          {"kind": "test", "path": "internal/placement/score_test.go", "name": "TestPlacementScoreExample1HeterogeneousFleet", "command": "go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' ./internal/placement"},
           {"kind": "test", "path": "api_worker_drain_test.go", "name": "TestWorkerDrainAPIStatusAndActions", "command": "go test -count=1 -run '^TestWorkerDrainAPIStatusAndActions$' ."},
           {"kind": "test", "path": "internal/cli/host_drain_test.go", "name": "TestHostDrainCLIStatusJSONAndHuman", "command": "go test -count=1 -run '^TestHostDrainCLIStatusJSONAndHuman$' ./internal/cli"},
           {"kind": "test", "path": "capabilities_test.go", "name": "TestCapabilitiesEndpointAdvertisesProtocolAndFeatures", "command": "go test -count=1 -run '^TestCapabilitiesEndpointAdvertisesProtocolAndFeatures$' ."}

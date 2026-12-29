@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/placement"
 	"sandman/internal/stateinventory"
 )
 
@@ -1316,8 +1317,8 @@ func (d *daemon) startCapacityMonitor() {
 // placementPolicyContext builds the placement policy and frozen per-host
 // history slice for the current capacity config. v1 or unreadable config
 // returns the unchanged v1 policy with no predictive history.
-func (d *daemon) placementPolicyContext(now time.Time) (PlacementPolicy, []PlacementHistorySample) {
-	ttl := placementDefaultHeartbeatTTL
+func (d *daemon) placementPolicyContext(now time.Time) (placement.Policy, []placement.HistorySample) {
+	ttl := placement.DefaultHeartbeatTTL
 	if d != nil && d.hosts != nil && d.hosts.ttl > 0 {
 		ttl = d.hosts.ttl
 	}
@@ -1329,8 +1330,8 @@ func (d *daemon) placementPolicyContext(now time.Time) (PlacementPolicy, []Place
 			m.mu.Unlock()
 		}
 	}
-	policy := PlacementPolicyForCapacity(ttl, cfg)
-	if policy.Version != PlacementPolicyVersionV2 {
+	policy := placement.PolicyForCapacity(ttl, cfg)
+	if policy.Version != placement.PolicyVersionV2 {
 		return policy, nil
 	}
 	hist, err := d.capacityHistoryInput(now)
@@ -1351,16 +1352,16 @@ func placementRatioBasisPoints(used, capacity int64) int {
 	return int(bp)
 }
 
-func placementHistoryFromCapacitySamples(samples []client.CapacitySample) []PlacementHistorySample {
-	out := make([]PlacementHistorySample, 0, len(samples))
+func placementHistoryFromCapacitySamples(samples []client.CapacitySample) []placement.HistorySample {
+	out := make([]placement.HistorySample, 0, len(samples))
 	for _, s := range samples {
 		at := parseCapacityTime(s.CollectedAt)
 		if at.IsZero() {
 			continue
 		}
-		ps := PlacementHistorySample{At: at, Hosts: []PlacementHostSample{}}
+		ps := placement.HistorySample{At: at, Hosts: []placement.HostSample{}}
 		for _, h := range s.Hosts {
-			hs := PlacementHostSample{Name: h.Name}
+			hs := placement.HostSample{Name: h.Name}
 			if h.Live {
 				if h.CPUCapacityMillis > 0 {
 					hs.CPUKnown = true

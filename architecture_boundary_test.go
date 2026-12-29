@@ -28,6 +28,8 @@ var architectureBoundaryPackages = []string{
 	"internal/publication",
 	"internal/project",
 	"internal/watch",
+	"internal/hoststats",
+	"internal/placement",
 }
 
 // packageImportAllowlist pins the exact sandman/* imports each extracted
@@ -82,12 +84,13 @@ var packageForbiddenImports = map[string]map[string]bool{
 
 // serviceRuntimeImportAllowlist pins the root service-pipeline adapter's
 // module imports. Service process/proxy runtime stays at the root and
-// consumes execution planning and store state through their narrow APIs; it
+// consumes execution planning, runners and store state through their narrow APIs; it
 // must not reach into connectors, scheduler, revision, or other runtime
 // subsystems directly.
 var serviceRuntimeImportAllowlist = map[string]bool{
 	"sandman/client":             true,
 	"sandman/internal/execution": true,
+	"sandman/internal/runner":    true,
 	"sandman/internal/store":     true,
 }
 
@@ -461,7 +464,7 @@ func TestArchitectureBoundaryRejectsServiceCoupling(t *testing.T) {
 		{
 			name: "service runtime imports allowed seams",
 			rel:  "service.go",
-			src:  "package main\nimport (\n\t\"sandman/client\"\n\t\"sandman/internal/execution\"\n\t\"sandman/internal/store\"\n)\n",
+			src:  "package main\nimport (\n\t\"sandman/client\"\n\t\"sandman/internal/execution\"\n\t\"sandman/internal/runner\"\n\t\"sandman/internal/store\"\n)\n",
 			want: "",
 		},
 	}
@@ -641,7 +644,7 @@ func serviceRuntimeViolations(rel string, src []byte) []string {
 			continue
 		}
 		if strings.HasPrefix(importPath, "sandman/") && !serviceRuntimeImportAllowlist[importPath] {
-			violations = append(violations, "forbidden import "+strconv.Quote(importPath)+": service pipeline runtime may import only sandman/client, sandman/internal/execution, and sandman/internal/store")
+			violations = append(violations, "forbidden import "+strconv.Quote(importPath)+": service pipeline runtime may import only sandman/client, sandman/internal/execution, sandman/internal/runner, and sandman/internal/store")
 		}
 	}
 	return violations

@@ -1,29 +1,19 @@
-package main
+// Package hoststats samples host CPU and memory for daemon and worker reports.
+package hoststats
 
 import (
 	"strconv"
 	"strings"
 )
 
-// Host resource sampling. The daemon and the worker report the host's cpu
-// count, memory totals, and cpu utilization on STATS (stats.go); the
-// dashboard renders the same figures.
-//
-// Memory sampling is per-OS (hoststats_linux.go reads /proc/meminfo,
-// hoststats_darwin.go reads hw.memsize + vm_stat) behind readCpu/readMem.
-// This file holds the part that does not touch the OS: the sample type,
-// the delta arithmetic, and one parser per platform's text format, so the
-// parsing and the math stay testable on every platform that can build the
-// program.
-
-// cpuSample is one host-wide cpu reading: cumulative idle and total ticks.
-type cpuSample struct {
+// CPUSample is one host-wide cpu reading: cumulative idle and total ticks.
+type CPUSample struct {
 	idle, total uint64
 }
 
-// cpuBusyDelta computes host-wide cpu utilization (percent * 1000) between
+// BusyDelta computes host-wide cpu utilization (percent * 1000) between
 // two samples: 0 when the window is empty or not moving.
-func cpuBusyDelta(prev, cur cpuSample) uint64 {
+func BusyDelta(prev, cur CPUSample) uint64 {
 	if cur.total <= prev.total || cur.idle < prev.idle {
 		return 0
 	}
@@ -39,10 +29,10 @@ func cpuBusyDelta(prev, cur cpuSample) uint64 {
 // parseProcStat parses the aggregate "cpu" line of Linux /proc/stat
 // (user nice system idle iowait irq softirq steal ...) into cumulative
 // ticks. iowait counts as idle: a host waiting on disk is not busy.
-func parseProcStat(b []byte) cpuSample {
+func parseProcStat(b []byte) CPUSample {
 	f := strings.Fields(strings.SplitN(string(b), "\n", 2)[0])
 	if len(f) < 8 {
-		return cpuSample{}
+		return CPUSample{}
 	}
 	var total uint64
 	for _, s := range f[1:] {
@@ -52,7 +42,7 @@ func parseProcStat(b []byte) cpuSample {
 	}
 	idle, _ := strconv.ParseUint(f[4], 10, 64) // idle
 	ioWait, _ := strconv.ParseUint(f[5], 10, 64)
-	return cpuSample{idle: idle + ioWait, total: total}
+	return CPUSample{idle: idle + ioWait, total: total}
 }
 
 // parseMeminfo parses MemTotal/MemAvailable from Linux /proc/meminfo

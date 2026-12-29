@@ -995,7 +995,7 @@ func (d *daemon) workerDrainQueue(now time.Time, hosts []client.WorkerDrainHostS
 			Pipeline:        rec.Pipeline,
 			State:           kind,
 			Started:         rec.Started,
-			QueueAgeSeconds: float64(maxInt64(ageSecondsAt(now, rec.Started), 0)),
+			QueueAgeSeconds: float64(max(ageSecondsAt(now, rec.Started), 0)),
 			PlacementLabel:  label,
 			GPURequest:      gpuReq,
 			WaitingOn:       waitingOn,

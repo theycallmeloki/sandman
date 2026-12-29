@@ -27,7 +27,9 @@ import (
 	"github.com/grandcat/zeroconf"
 	"sandman/client"
 	"sandman/internal/cli"
+	"sandman/internal/hoststats"
 	"sandman/internal/migrations"
+	"sandman/internal/runner"
 	"sandman/internal/store"
 )
 
@@ -92,7 +94,7 @@ type daemon struct {
 
 	// runner is the execution backend: the container backend by default;
 	// -runner process selects the local-process backend.
-	runner Runner
+	runner runner.Runner
 	// jobRetention is how long terminal job in/out scratch is kept; the
 	// hourly sweep removes older trees. Zero disables automatic pruning.
 	// jobViewRetention separately bounds the inode-heavy view/datum/tmp
@@ -217,11 +219,6 @@ func (d *daemon) getMCP() *mcpServer {
 	return d.mcp
 }
 
-// Host resource sampling (cpuSample, cpuBusyDelta, and the platform
-// readers readCpu/readMem) lives in hoststats*.go: /proc/stat and
-// /proc/meminfo on Linux, hw.memsize + vm_stat on macOS (which has no
-// cheap cpu counter — see hoststats_darwin.go).
-
 // guard runs a daemon-owned goroutine body with panic recovery: an
 // unrecovered panic in any of them would kill the process and every
 // in-flight job. The panic is logged with its stack and the goroutine
@@ -260,7 +257,7 @@ func cmdDaemon(args []string) {
 	port := fs.Int("port", DefaultPort, "TCP listen port")
 	name := fs.String("name", sanitizeName(hostname()), "advertised instance name")
 	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
-	runner := fs.String("runner", "container", "execution backend: container (default) or process")
+	backend := fs.String("runner", "container", "execution backend: container (default) or process")
 	jobRetention := fs.Duration("job-retention", defaultJobRetention, "delete terminal job in/out scratch older than this; 0 disables")
 	jobViewRetention := fs.Duration("job-view-retention", defaultJobViewRetention, "delete terminal job view/datum/tmp scratch older than this; 0 disables")
 	authMode := fs.String("auth-mode", "", "auth mode: disabled, legacy-basic, or rbac (default $SANDMAN_AUTH_MODE; inferred from Basic Auth credentials when empty)")
@@ -305,7 +302,7 @@ func cmdDaemon(args []string) {
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup
 	store.HardenSecretStore(*state)
-	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: containerRunner{}, jobRetention: *jobRetention, jobViewRetention: *jobViewRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
+	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: runner.Container{}, jobRetention: *jobRetention, jobViewRetention: *jobViewRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
 	// initialize the daemon-owned runtime state before any goroutine can
 	// touch it; directly constructed daemons (tests, helpers) use the same
 	// accessor lazily.
@@ -326,8 +323,8 @@ func cmdDaemon(args []string) {
 		log.Printf("sandmand: worker token required for host registration and worker exec")
 	}
 	d.store.SetOnFinish(func() { d.stateChanged.signal() })
-	if *runner == "process" {
-		d.runner = &processRunner{}
+	if *backend == "process" {
+		d.runner = &runner.Process{}
 	}
 	if err := d.reg.loadStatic(); err != nil {
 		log.Printf("peers file: %v", err)
@@ -376,13 +373,13 @@ func cmdDaemon(args []string) {
 	go guard(func() {
 		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()
-		var last cpuSample
+		var last hoststats.CPUSample
 		haveLast := false
 		for range t.C {
 			// host-wide cpu utilization, delta since the previous tick
-			cur := readCpu()
+			cur := hoststats.ReadCPU()
 			if haveLast {
-				d.cpuBusy.Store(cpuBusyDelta(last, cur))
+				d.cpuBusy.Store(hoststats.BusyDelta(last, cur))
 			}
 			last, haveLast = cur, true
 
@@ -616,7 +613,7 @@ func writeStatsReply(w *bufio.Writer, cpuBusy uint64) {
 		MemUsed  uint64  `json:"memUsed"`
 		CPUBusy  float64 `json:"cpuBusy"`
 	}
-	memTotal, memUsed := readMem()
+	memTotal, memUsed := hoststats.ReadMemory()
 	host, _ := json.Marshal(hostStats{
 		Cpus:     runtime.NumCPU(),
 		MemTotal: memTotal,

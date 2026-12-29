@@ -972,7 +972,7 @@ Opt-in placement-policy-v2 predictive headroom from capacity history and placeme
 **Test coverage and evidence:**
 
 - Qualification feature references: none
-- `placement-v2-test` (test): [placement_v2_test.go](../../placement_v2_test.go); identifier `TestPlacementPolicyV2PredictiveHeadroomAndLabels`; command `go test -count=1 -run '^TestPlacementPolicyV2PredictiveHeadroomAndLabels$' .`
+- `placement-v2-test` (test): [internal/placement/v2_test.go](../../internal/placement/v2_test.go); identifier `TestPlacementPolicyV2PredictiveHeadroomAndLabels`; command `go test -count=1 -run '^TestPlacementPolicyV2PredictiveHeadroomAndLabels$' ./internal/placement`
 - `locality-v3-test` (test): [locality_cost_test.go](../../locality_cost_test.go); identifier `TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal`; command `go test -count=1 -run '^TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal$' .`
 - `locality-explain-test` (test): [locality_cost_test.go](../../locality_cost_test.go); identifier `TestExplainPlacementV3LocalityPlanAndRefusal`; command `go test -count=1 -run '^TestExplainPlacementV3LocalityPlanAndRefusal$' .`
 - `locality-placement-doc` (doc): [docs/operations/worker-placement.md](../operations/worker-placement.md)
@@ -1015,7 +1015,7 @@ Deterministic data-aware worker placement and explain, hardware/capability adver
 **Test coverage and evidence:**
 
 - Qualification feature references: `worker-fleet-placement-draining`
-- `placement-score-test` (test): [placement_score_test.go](../../placement_score_test.go); identifier `TestPlacementScoreExample1HeterogeneousFleet`; command `go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' .`
+- `placement-score-test` (test): [internal/placement/score_test.go](../../internal/placement/score_test.go); identifier `TestPlacementScoreExample1HeterogeneousFleet`; command `go test -count=1 -run '^TestPlacementScoreExample1HeterogeneousFleet$' ./internal/placement`
 - `drain-api-test` (test): [api_worker_drain_test.go](../../api_worker_drain_test.go); identifier `TestWorkerDrainAPIStatusAndActions`; command `go test -count=1 -run '^TestWorkerDrainAPIStatusAndActions$' .`
 - `drain-restart-test` (test): [worker_drain_lifecycle_test.go](../../worker_drain_lifecycle_test.go); identifier `TestWorkerDrainPersistsAcrossRestart`; command `go test -count=1 -run '^TestWorkerDrainPersistsAcrossRestart$' .`
 - `placement-doc` (doc): [docs/operations/worker-placement.md](../operations/worker-placement.md)

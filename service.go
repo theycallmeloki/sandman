@@ -25,6 +25,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/runner"
 	"sandman/internal/store"
 )
 
@@ -247,7 +248,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	// (Must append before the spec captures the slice.)
 	mounts = append(mounts, "-p", fmt.Sprintf("127.0.0.1:%d:%d", pl.Pipeline.Service.InternalPort, pl.Pipeline.Service.InternalPort))
 	pathMap := map[string]string{"/sandman/out": outDir, "/sandman/in": serveDir}
-	spec := JobSpec{
+	spec := runner.JobSpec{
 		Image:    pl.Pipeline.Transform.Image,
 		NodeName: d.name,
 		Name:     cname,
@@ -259,7 +260,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		PathMap:  pathMap,
 		Workdir:  pl.Pipeline.Transform.Workdir,
 		User:     pl.Pipeline.Transform.User,
-		// The service's RunResult is the only place its digest is
+		// The service's runner.RunResult is the only place its digest is
 		// observable: the process runs until exit, so there is no later
 		// batch-style resolution point.
 		ResolveImageDigest: true,
@@ -285,7 +286,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 
 	// start the process: locally through the execution backend, or on
 	// the placed host through the worker's service endpoints
-	resultCh := make(chan RunResult, 1)
+	resultCh := make(chan runner.RunResult, 1)
 	var stop func()
 	if remote == "" {
 		go func() {
@@ -293,7 +294,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			// ran, so the service's job record can name it at settlement.
 			resultCh <- d.runner.Run(spec)
 		}()
-		stop = func() { d.runner.Kill(cname) }
+		stop = func() { _ = d.runner.Kill(cname) }
 	} else {
 		digest, err := d.remoteServiceStart(remote, spec, internalPort, side)
 		if err != nil {
@@ -320,7 +321,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 			// the remote service's lifetime is the job's own: it stays
 			// up until stopped, so wait for the cancel to release us
 			<-rj.cancelCh
-			resultCh <- RunResult{}
+			resultCh <- runner.RunResult{}
 		}()
 		stop = func() { d.remoteServiceStop(remote, cname) }
 	}
@@ -629,7 +630,7 @@ func remoteServicePost(host, path string, body any) (string, error) {
 
 // remoteServiceStart asks the placed host to run the service process and
 // serve the input's current head.
-func (d *daemon) remoteServiceStart(host string, spec JobSpec, internalPort int, side client.Input) (string, error) {
+func (d *daemon) remoteServiceStart(host string, spec runner.JobSpec, internalPort int, side client.Input) (string, error) {
 	var files []execution.ShipFile
 	if h, err := d.store.HeadCommitRec(side.Repo, inputBranch(side)); err == nil && h.Finished {
 		if files, err = d.serviceViewFiles(side, h.ID); err != nil {

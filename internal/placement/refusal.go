@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Deterministic placement explain projections and refusal reasons.
 //
@@ -13,34 +13,34 @@ import (
 	"strconv"
 )
 
-func placementCandidateConstraints(a *placementHostAnalysis, n *placementNormalizedRequest) []PlacementConstraintResult {
-	var out []PlacementConstraintResult
-	out = append(out, PlacementConstraintResult{Name: "heartbeat", Status: "pass"})
+func placementCandidateConstraints(a *placementHostAnalysis, n *placementNormalizedRequest) []ConstraintResult {
+	var out []ConstraintResult
+	out = append(out, ConstraintResult{Name: "heartbeat", Status: "pass"})
 	if a.healthState == "unknown" {
-		out = append(out, PlacementConstraintResult{Name: "health", Status: "unknown", Observed: "unknown", Requested: "healthy or degraded"})
+		out = append(out, ConstraintResult{Name: "health", Status: "unknown", Observed: "unknown", Requested: "healthy or degraded"})
 	} else {
-		out = append(out, PlacementConstraintResult{Name: "health", Status: "pass", Observed: a.healthState})
+		out = append(out, ConstraintResult{Name: "health", Status: "pass", Observed: a.healthState})
 	}
 	for _, l := range n.requiredLabels {
-		out = append(out, PlacementConstraintResult{Name: "label:" + l, Status: "pass"})
+		out = append(out, ConstraintResult{Name: "label:" + l, Status: "pass"})
 	}
 	wantGPU := n.req.GPURequest
 	if wantGPU < 0 {
 		wantGPU = 0
 	}
-	out = append(out, PlacementConstraintResult{Name: "gpu", Status: "pass", Observed: strconv.Itoa(a.freeGPUs), Requested: strconv.Itoa(wantGPU)})
+	out = append(out, ConstraintResult{Name: "gpu", Status: "pass", Observed: strconv.Itoa(a.freeGPUs), Requested: strconv.Itoa(wantGPU)})
 	capacity := []struct {
 		name    string
 		cap     int64
 		res     int64
 		request int64
 	}{
-		{"cpu", a.host.CPUCapacityMillis, a.host.ReservedCPUMillis, maxInt64(n.req.CPURequestMillis, 0)},
-		{"memory", a.host.MemoryCapacityBytes, a.host.ReservedMemoryBytes, maxInt64(n.req.MemoryRequestBytes, 0)},
-		{"disk", a.host.DiskCapacityBytes, a.host.ReservedDiskBytes, maxInt64(n.req.DiskRequestBytes, 0)},
+		{"cpu", a.host.CPUCapacityMillis, a.host.ReservedCPUMillis, max(n.req.CPURequestMillis, 0)},
+		{"memory", a.host.MemoryCapacityBytes, a.host.ReservedMemoryBytes, max(n.req.MemoryRequestBytes, 0)},
+		{"disk", a.host.DiskCapacityBytes, a.host.ReservedDiskBytes, max(n.req.DiskRequestBytes, 0)},
 	}
 	for _, d := range capacity {
-		c := PlacementConstraintResult{Name: d.name, Requested: strconv.FormatInt(d.request, 10)}
+		c := ConstraintResult{Name: d.name, Requested: strconv.FormatInt(d.request, 10)}
 		if d.cap > 0 && a.metricsFresh {
 			c.Status = "pass"
 			c.Observed = strconv.FormatInt(d.cap-d.res, 10)
@@ -51,12 +51,12 @@ func placementCandidateConstraints(a *placementHostAnalysis, n *placementNormali
 		out = append(out, c)
 	}
 	for _, term := range n.hardTerms {
-		out = append(out, PlacementConstraintResult{Name: "required_affinity", Status: "pass", Requested: term.Kind + ":" + term.Target})
+		out = append(out, ConstraintResult{Name: "required_affinity", Status: "pass", Requested: term.Kind + ":" + term.Target})
 	}
 	return out
 }
 
-func placementCandidateFromEval(e *placementEval) PlacementCandidate {
+func placementCandidateFromEval(e *placementEval) Candidate {
 	total := e.totalScore
 	factors := e.factors
 	unknownMetrics := append([]string(nil), e.factors.Load.UnknownMetrics...)
@@ -65,7 +65,7 @@ func placementCandidateFromEval(e *placementEval) PlacementCandidate {
 	}
 	unknownMetrics = uniquePlacementStrings(unknownMetrics)
 	sort.Strings(unknownMetrics)
-	c := PlacementCandidate{
+	c := Candidate{
 		Name:             e.analysis.host.Name,
 		Eligible:         true,
 		Selected:         e.selected,
@@ -85,7 +85,7 @@ func placementCandidateFromEval(e *placementEval) PlacementCandidate {
 	return c
 }
 
-func placementWaitingReason(req PlacementRequest, requiredLabels []string) string {
+func placementWaitingReason(req Request, requiredLabels []string) string {
 	label := ""
 	if len(requiredLabels) > 0 {
 		label = requiredLabels[0]

@@ -17,6 +17,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/runner"
 	"sandman/internal/store"
 )
 
@@ -61,7 +62,7 @@ func waitForJobState(t *testing.T, dir, id, state string) jobRec {
 // can compute queue wait and execution duration separately.
 func TestJobExecutionStartIsNotQueueEntry(t *testing.T) {
 	dir := t.TempDir()
-	d := &daemon{state: dir, name: "test", runner: &processRunner{}, running: map[string]*runningJob{}}
+	d := &daemon{state: dir, name: "test", runner: &runner.Process{}, running: map[string]*runningJob{}}
 	d.store = store.New(filepath.Join(dir, "store"))
 	pl := pipelineRec{Pipeline: client.Pipeline{
 		Name:      "timing-pipeline",
@@ -231,7 +232,7 @@ func TestImageDigestPropagation(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("REPO_DIGESTS", `["`+repoDigest+`"]`)
 
-	res := containerRunner{}.Run(JobSpec{Image: "registry.example/fabric:af649a8", Name: "digest-test", OutDir: t.TempDir(), Cmd: []string{"true"}, ResolveImageDigest: true})
+	res := runner.Container{}.Run(runner.JobSpec{Image: "registry.example/fabric:af649a8", Name: "digest-test", OutDir: t.TempDir(), Cmd: []string{"true"}, ResolveImageDigest: true})
 	if res.Code != 0 {
 		t.Fatalf("fake docker run failed: code %d tail %q", res.Code, res.Tail)
 	}
@@ -265,7 +266,7 @@ func TestImageDigestPropagation(t *testing.T) {
 	}
 
 	// A digest pinned in the reference needs no runtime lookup at all.
-	pinned, err := (containerRunner{}).ImageDigest(repoDigest)
+	pinned, err := (runner.Container{}).ImageDigest(repoDigest)
 	if err != nil || pinned != digest {
 		t.Fatalf("pinned reference digest = %q (%v), want %q", pinned, err, digest)
 	}
@@ -302,41 +303,13 @@ func TestImageDigestPropagation(t *testing.T) {
 	}
 }
 
-// stubDigestRunner is a Runner with the optional ImageDigester capability:
+// stubDigestRunner is a runner.Runner with the optional runner.ImageDigester capability:
 // it lets a test observe the control-plane digest lookup without docker.
 type stubDigestRunner struct{ digest string }
 
-func (stubDigestRunner) Run(JobSpec) RunResult                { return RunResult{} }
+func (stubDigestRunner) Run(runner.JobSpec) runner.RunResult  { return runner.RunResult{} }
 func (stubDigestRunner) Kill(string) error                    { return nil }
 func (r stubDigestRunner) ImageDigest(string) (string, error) { return r.digest, nil }
-
-// TestImageDigestSelection pins the RepoDigests selection rule: the entry
-// naming the same repository wins over an unrelated digest, malformed
-// entries are dropped, and a tag-only image still resolves through docker.
-func TestImageDigestSelection(t *testing.T) {
-	const want = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	const other = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	got := chooseRepoDigest("registry.example:5000/app:tag", []string{
-		"registry.example/other@" + other,
-		"not-a-digest",
-		"registry.example:5000/app@" + want,
-	})
-	if got != want {
-		t.Fatalf("repo-matched digest = %q, want %q", got, want)
-	}
-	if got := chooseRepoDigest("app", []string{"app@" + want}); got != want {
-		t.Fatalf("single repo digest = %q, want %q", got, want)
-	}
-	if got := chooseRepoDigest("app", []string{"app@sha256:xyz"}); got != "" {
-		t.Fatalf("malformed digest accepted: %q", got)
-	}
-	if imageRepository("registry.example:5000/app:tag") != "registry.example:5000/app" {
-		t.Fatalf("imageRepository mangled a host:port reference: %q", imageRepository("registry.example:5000/app:tag"))
-	}
-	if !validImageDigest(want) || validImageDigest("sha256:short") {
-		t.Fatal("digest validation does not enforce the contract shape")
-	}
-}
 
 // TestJobRecordBackwardCompatibility pins old-record and unknown-evidence
 // handling: a pre-observability record (no executionStarted/imageDigest)

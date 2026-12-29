@@ -21,6 +21,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/runner"
 )
 
 // markerBranch is the branch a spout's marker files land on.
@@ -173,7 +174,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		}
 	}
 	argv = append(argv, mounts...)
-	argv = append(argv, pl.Pipeline.Transform.Image, "sh", "-c", joinSh(pl.Pipeline.Transform.Cmd))
+	argv = append(argv, pl.Pipeline.Transform.Image, "sh", "-c", runner.ShellCommand(pl.Pipeline.Transform.Cmd))
 	if pl.Pipeline.Transform.Image == "" {
 		argv[len(argv)-4] = "alpine"
 	}
@@ -192,7 +193,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 	// The container started, so the image is local: record the immutable
 	// digest the runtime resolves for it. An unresolvable digest stays
 	// nil (explicit unknown) rather than a fabricated value.
-	if digest, derr := (containerRunner{}).ImageDigest(jobExecutionImage(pl.Pipeline.Transform)); derr == nil {
+	if digest, derr := (runner.Container{}).ImageDigest(jobExecutionImage(pl.Pipeline.Transform)); derr == nil {
 		rec.ImageDigest = &digest
 		if err := d.persistJob(rec, "image digest"); err != nil {
 			// Do not leave the container running under an unrecorded job.

@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Deterministic placement tie-breaking and explain value projection.
 //
@@ -32,7 +32,7 @@ func placementEffectiveTransferString(e *placementEval) string {
 	return e.transfer.String()
 }
 
-func placementCompareOrder(a, b *placementEval, req PlacementRequest) (better bool, step string) {
+func placementCompareOrder(a, b *placementEval, req Request) (better bool, step string) {
 	if a.totalScore != b.totalScore {
 		return a.totalScore > b.totalScore, placementDecidedByScore
 	}
@@ -84,8 +84,8 @@ func placementCompareOrder(a, b *placementEval, req PlacementRequest) (better bo
 	return false, placementDecidedByHostName
 }
 
-func placementTieBreakValues(e *placementEval) *PlacementTieBreakValues {
-	return &PlacementTieBreakValues{
+func placementTieBreakValues(e *placementEval) *TieBreakValues {
+	return &TieBreakValues{
 		CachePoints:                     e.cachePoints,
 		CachedBytes:                     e.cachedBytes,
 		TransferSeconds:                 placementEffectiveTransferString(e),

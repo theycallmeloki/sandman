@@ -26,6 +26,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"sandman/client"
 )
 
 // execHost is one registered execution host: a worker process that
@@ -127,12 +129,7 @@ func (h *execHost) hasCachedDigest(digest string) bool {
 // (as docker/CUDA enumerate it), the vendor-reported name, and its total
 // memory. Busy is computed by the registry at list time — the device is
 // currently allocated to a running job.
-type GpuInfo struct {
-	Index     int    `json:"index"`
-	Name      string `json:"name,omitempty"`
-	MemoryMiB int64  `json:"memoryMiB,omitempty"`
-	Busy      bool   `json:"busy,omitempty"`
-}
+type GpuInfo = client.GpuInfo
 
 // hostRegistry tracks the joined execution hosts by name.
 type hostRegistry struct {

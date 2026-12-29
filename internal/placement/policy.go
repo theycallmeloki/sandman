@@ -1,4 +1,4 @@
-package main
+package placement
 
 // Versioned placement policy constants, builders, and normalization.
 //
@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	PlacementPolicyVersionV1 = "placement-policy-v1"
-	PlacementPolicyVersionV2 = "placement-policy-v2"
-	PlacementPolicyVersionV3 = "placement-policy-v3"
-	PlacementSchemaVersionV1 = 1
+	PolicyVersionV1 = "placement-policy-v1"
+	PolicyVersionV2 = "placement-policy-v2"
+	PolicyVersionV3 = "placement-policy-v3"
+	SchemaVersionV1 = 1
 )
 
 const (
@@ -43,7 +43,7 @@ const (
 	placementDefaultDatumDurationMicros = int64(60 * time.Second / time.Microsecond)
 	placementDefaultLinkRateBytes       = int64(100 << 20) // 100 MiB/s
 	placementDefaultSourceReadBytes     = int64(100 << 20) // 100 MiB/s
-	placementDefaultHeartbeatTTL        = 30 * time.Second
+	DefaultHeartbeatTTL                 = 30 * time.Second
 	placementDefaultMetricsTTL          = 60 * time.Second
 	placementHistoryWindow              = 30 * 24 * time.Hour
 	placementHistoryMaxSamples          = 50
@@ -70,36 +70,36 @@ const (
 
 // Placement decision wire types are owned by the client package so the
 // persisted job snapshot and the explain API decode the same struct.
-type PlacementWeights = client.PlacementWeights
-type PlacementAffinityTerm = client.PlacementAffinityTerm
-type PlacementLoadDimension = client.PlacementLoadDimension
-type PlacementLoadFactor = client.PlacementLoadFactor
-type PlacementCacheFactor = client.PlacementCacheFactor
-type PlacementTransferFactor = client.PlacementTransferFactor
-type PlacementTransferPath = client.PlacementTransferPath
-type PlacementLocalityInputs = client.PlacementLocalityInputs
-type PlacementLocalityPlan = client.PlacementLocalityPlan
-type PlacementQueueFactor = client.PlacementQueueFactor
-type PlacementHistoryFactor = client.PlacementHistoryFactor
-type PlacementHealthFactor = client.PlacementHealthFactor
-type PlacementAffinityTermResult = client.PlacementAffinityTermResult
-type PlacementAffinityFactor = client.PlacementAffinityFactor
-type PlacementFactors = client.PlacementFactors
-type PlacementConstraintResult = client.PlacementConstraintResult
-type PlacementFreshness = client.PlacementFreshness
-type PlacementCandidate = client.PlacementCandidate
-type PlacementRejectedCandidate = client.PlacementRejectedCandidate
-type PlacementOverride = client.PlacementOverride
-type PlacementConstraints = client.PlacementConstraints
-type PlacementTieBreakValues = client.PlacementTieBreakValues
-type PlacementTieBreak = client.PlacementTieBreak
-type PlacementDecision = client.PlacementDecision
+type Weights = client.PlacementWeights
+type AffinityTerm = client.PlacementAffinityTerm
+type LoadDimension = client.PlacementLoadDimension
+type LoadFactor = client.PlacementLoadFactor
+type CacheFactor = client.PlacementCacheFactor
+type TransferFactor = client.PlacementTransferFactor
+type TransferPath = client.PlacementTransferPath
+type LocalityInputs = client.PlacementLocalityInputs
+type LocalityPlan = client.PlacementLocalityPlan
+type QueueFactor = client.PlacementQueueFactor
+type HistoryFactor = client.PlacementHistoryFactor
+type HealthFactor = client.PlacementHealthFactor
+type AffinityTermResult = client.PlacementAffinityTermResult
+type AffinityFactor = client.PlacementAffinityFactor
+type Factors = client.PlacementFactors
+type ConstraintResult = client.PlacementConstraintResult
+type Freshness = client.PlacementFreshness
+type Candidate = client.PlacementCandidate
+type RejectedCandidate = client.PlacementRejectedCandidate
+type Override = client.PlacementOverride
+type Constraints = client.PlacementConstraints
+type TieBreakValues = client.PlacementTieBreakValues
+type TieBreak = client.PlacementTieBreak
+type Decision = client.PlacementDecision
 
-// PlacementPolicy fixes every weight, threshold, and fallback used by the
+// Policy fixes every weight, threshold, and fallback used by the
 // scorer. Changing any value requires a new policy version.
-type PlacementPolicy struct {
+type Policy struct {
 	Version                      string
-	Weights                      PlacementWeights
+	Weights                      Weights
 	HeartbeatTTL                 time.Duration
 	MetricsTTL                   time.Duration
 	CacheTTL                     time.Duration
@@ -123,16 +123,16 @@ type PlacementPolicy struct {
 	LocalityHostZones     map[string]string
 }
 
-// PlacementPolicyForTTL builds placement-policy-v1 with freshness windows
+// PolicyForTTL builds placement-policy-v1 with freshness windows
 // derived from the host registry TTL (2x TTL for metrics/cache, 60s default).
-func PlacementPolicyForTTL(heartbeatTTL time.Duration) PlacementPolicy {
+func PolicyForTTL(heartbeatTTL time.Duration) Policy {
 	metricsTTL := 2 * heartbeatTTL
 	if heartbeatTTL <= 0 || metricsTTL <= 0 {
 		metricsTTL = placementDefaultMetricsTTL
 	}
-	return PlacementPolicy{
-		Version: PlacementPolicyVersionV1,
-		Weights: PlacementWeights{
+	return Policy{
+		Version: PolicyVersionV1,
+		Weights: Weights{
 			Load: placementWeightLoad, Cache: placementWeightCache,
 			Transfer: placementWeightTransfer, Queue: placementWeightQueue,
 			History: placementWeightHistory, Health: placementWeightHealth,
@@ -155,15 +155,15 @@ func PlacementPolicyForTTL(heartbeatTTL time.Duration) PlacementPolicy {
 	}
 }
 
-// PlacementHistorySample is one frozen per-host capacity history observation
+// HistorySample is one frozen per-host capacity history observation
 // passed to the pure placement evaluator. Hosts are matched by name; no
 // addresses, paths, or digests are included.
-type PlacementHistorySample struct {
+type HistorySample struct {
 	At    time.Time
-	Hosts []PlacementHostSample
+	Hosts []HostSample
 }
 
-type PlacementHostSample struct {
+type HostSample struct {
 	Name          string
 	CPUKnown      bool
 	CPURatioBP    int
@@ -177,15 +177,15 @@ type PlacementHostSample struct {
 	SlotsRatioBP  int
 }
 
-// PlacementPolicyForCapacity builds the placement policy selected by the
+// PolicyForCapacity builds the placement policy selected by the
 // capacity config. With v1 (or empty config) it returns the unchanged
 // placement-policy-v1 policy.
-func PlacementPolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityConfig) PlacementPolicy {
-	p := PlacementPolicyForTTL(heartbeatTTL)
+func PolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityConfig) Policy {
+	p := PolicyForTTL(heartbeatTTL)
 	switch cfg.Scheduling.PolicyVersion {
 	case client.CapacitySchedulingV2:
-		p.Version = PlacementPolicyVersionV2
-		p.Weights = PlacementWeights{
+		p.Version = PolicyVersionV2
+		p.Weights = Weights{
 			Load: placementWeightLoadV2, Cache: placementWeightCache,
 			Transfer: placementWeightTransfer, Queue: placementWeightQueue,
 			History: placementWeightHistory, Health: placementWeightHealth,
@@ -196,7 +196,7 @@ func PlacementPolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityC
 			p.PredictionMode = client.CapacityPredictionAdvisory
 		}
 	case client.CapacitySchedulingV3:
-		p.Version = PlacementPolicyVersionV3
+		p.Version = PolicyVersionV3
 		p.PredictionMode = client.CapacityPredictionAdvisory
 		if loc := cfg.Scheduling.Locality; loc != nil && loc.Enabled {
 			p.LocalityEnabled = true
@@ -213,7 +213,7 @@ func PlacementPolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityC
 			}
 		}
 	default:
-		p.Version = PlacementPolicyVersionV1
+		p.Version = PolicyVersionV1
 		p.PredictionMode = client.CapacityPredictionAdvisory
 	}
 	if d, err := time.ParseDuration(cfg.Forecast.Window); err == nil && d > 0 {
@@ -231,8 +231,8 @@ func PlacementPolicyForCapacity(heartbeatTTL time.Duration, cfg client.CapacityC
 	return p
 }
 
-func placementPolicyNormalize(p PlacementPolicy) PlacementPolicy {
-	defaults := PlacementPolicyForTTL(placementDefaultHeartbeatTTL)
+func normalizePolicy(p Policy) Policy {
+	defaults := PolicyForTTL(DefaultHeartbeatTTL)
 	if p.Version == "" {
 		p.Version = defaults.Version
 		if p.HeartbeatTTL == 0 {
@@ -240,8 +240,8 @@ func placementPolicyNormalize(p PlacementPolicy) PlacementPolicy {
 		}
 	}
 	if p.Weights.Load+p.Weights.Cache+p.Weights.Transfer+p.Weights.Queue+p.Weights.History+p.Weights.Health+p.Weights.Affinity+p.Weights.PredictedHeadroom == 0 {
-		if p.Version == PlacementPolicyVersionV2 {
-			p.Weights = PlacementWeights{
+		if p.Version == PolicyVersionV2 {
+			p.Weights = Weights{
 				Load: placementWeightLoadV2, Cache: placementWeightCache,
 				Transfer: placementWeightTransfer, Queue: placementWeightQueue,
 				History: placementWeightHistory, Health: placementWeightHealth,
