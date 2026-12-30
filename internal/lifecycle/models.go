@@ -757,7 +757,7 @@ func jobExecutionMachine() Machine {
 			},
 		},
 		Boundaries: []Boundary{
-			{Name: "job-identity", File: "job_record.go", Symbol: "func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec", Description: "Initial queued record and frozen input bindings/identity."},
+			{Name: "job-identity", File: "execution_plan.go", Symbol: "func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec", Description: "Initial queued record and frozen input bindings/identity."},
 			{Name: "job-start", File: "runjob_orchestration.go", Symbol: "func (o *jobOrchestrator) Run(pl pipelineRec, heads []client.Commit, id, propagated string, pre *jobRec, rj *runningJob)", Description: "Queued→running transition under the pipeline gate."},
 			{Name: "job-success", File: "internal/jobs/record.go", Symbol: "func (r *Recorder) Succeed(stage string) error", Description: "Terminal success recording; terminal record idempotent guard."},
 			{Name: "job-fail", File: "internal/jobs/record.go", Symbol: "func (r *Recorder) Fail(reason, stage string) error", Description: "Terminal failure recording."},
@@ -1123,7 +1123,7 @@ func historicalExecutionMachine() Machine {
 			{Name: "hist-output-policy", File: "historical_policy.go", Symbol: "func validateHistoricalPolicyForOutput(policy client.SideEffectPolicy, isolatedBranch, normalBranch string) error", Description: "Ensures the historical output branch is isolated and distinct from the normal output branch."},
 			{Name: "hist-settle", File: "internal/jobs/settlement.go", Symbol: "func (s *Settlement) CompleteSuccess(fin client.Commit, pubErr error)", Description: "Terminal settlement only runs enabled policy side effects; historical policy disables stats/egress/downstream."},
 			{Name: "hist-dedup", File: "historical_policy.go", Symbol: "func (d *daemon) saveDedupForJob(rec *jobRec, pipeline string, m map[string]datumState, stage string)", Description: "Historical dedup writes the isolated replay-dedup namespace instead of live dedup."},
-			{Name: "hist-replay-carry", File: "replay_carry.go", Symbol: "func replayIdentityForOriginal(orig *jobRec, versionRec pipelineRec, baseTransform *client.Transform, digest string) (client.ExecutionIdentity, error)", Description: "Pinned execution identity for replay and carried outputs."},
+			{Name: "hist-replay-carry", File: "internal/datum/replay.go", Symbol: "func ReplayIdentity(orig *record.Job, pipeline client.Pipeline, versionSpec string, baseTransform *client.Transform, digest string) (client.ExecutionIdentity, error)", Description: "Pinned execution identity for replay and carried outputs."},
 			{Name: "job-restart", File: "job_recovery.go", Symbol: "func (d *daemon) markStaleJobsFailed()", Description: "Restart failure settlement for non-terminal jobs, historical records do not mutate live pipeline state."},
 		},
 		Properties: []string{

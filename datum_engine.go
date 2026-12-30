@@ -36,249 +36,21 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
 	"sandman/internal/runner"
 	"sandman/internal/store"
 )
 
-// datum is one unit of work: one input-side contribution per declared
-// input side (a single-input job has one side), the files each side reads,
-// and a stable identity.
-type datum struct {
-	ID    string      // identity key (single input: the matched path; cross: the joined side keys)
-	Sides []datumSide // in declaration order
-	Hash  string      // content hash of all sides' files
-}
-
-// datumSide is one input side's contribution to a datum.
-type datumSide struct {
-	Name  string   // the input's environment variable name
-	ID    string   // the matched path within this side's view
-	Files []string // file paths in this side's view
-	// Merge, when set, overrides Files' content for the listed paths: the
-	// side's file at each path is the concatenation of the copies (a
-	// union's branches merging by path).
-	Merge map[string][]fileRef
-}
-
-// unionDatums builds a union input's datum set: each branch contributes
-// its files at their namespaced paths (a plain repo at its file paths, a
-// cross at memberName/file, a nested union under its name), and files at
-// the same path merge by concatenation in branch order — one datum per
-// distinct path. The merged content hash is computed from the copies, so
-// dedup tracks the union's merged state. Because each occurrence of a
-// file is tracked individually and merged (present or missing per branch),
-// a file removed from every branch is detected as a removal in the next
-// job rather than hidden by identical content hashes, so the job
-// re-processes and reflects the removal instead of reproducing the
-// parent's output tree.
-func (d *daemon) unionDatums(views map[string]map[string]store.ViewEntry, union *client.Input) []datum {
-	merged := map[string][]fileRef{}
-	var order []string
-	seen := map[string]bool{}
-	for _, branch := range union.Union {
-		for path, refs := range d.unionBranchPaths(views, branch) {
-			if !seen[path] {
-				seen[path] = true
-				order = append(order, path)
-			}
-			merged[path] = append(merged[path], refs...)
-		}
-	}
-	var out []datum
-	for _, path := range order {
-		refs := merged[path]
-		sum := sha256.New()
-		for _, r := range refs {
-			// the ref's content identity: its ordered parts (view-derived
-			// refs) or its stored blob hash — stable across jobs
-			if len(r.Parts) > 0 {
-				for _, part := range r.Parts {
-					sum.Write([]byte(part.SHA))
-					sum.Write([]byte{0})
-				}
-			} else {
-				sum.Write([]byte(r.Hash))
-				sum.Write([]byte{0})
-			}
-		}
-		out = append(out, datum{
-			ID: path,
-			Sides: []datumSide{{
-				Name:  union.Name,
-				ID:    path,
-				Files: []string{path},
-				Merge: map[string][]fileRef{path: refs},
-			}},
-			Hash: hex.EncodeToString(sum.Sum(nil)),
-		})
-	}
-	return out
-}
-
-// unionBranchPaths exposes one union branch's files at their namespaced
-// paths, one copy per contributing datum combination.
-func (d *daemon) unionBranchPaths(views map[string]map[string]store.ViewEntry, branch client.Input) map[string][]fileRef {
-	out := map[string][]fileRef{}
-	switch {
-	case len(branch.Cross) > 0:
-		// the cross's combinations: each combination contributes every
-		// member's file at memberName/file, once per combination
-		var memberFiles [][]string
-		for _, m := range branch.Cross {
-			var fs []string
-			for p := range views[m.Name] {
-				if globMatches(m.Glob, p) {
-					fs = append(fs, p)
-				}
-			}
-			sort.Strings(fs)
-			memberFiles = append(memberFiles, fs)
-		}
-		// cartesian product of the members' file lists
-		var combos [][]string
-		combos = [][]string{{}}
-		for _, fs := range memberFiles {
-			var next [][]string
-			for _, combo := range combos {
-				for _, f := range fs {
-					next = append(next, append(append([]string{}, combo...), f))
-				}
-			}
-			combos = next
-		}
-		for _, combo := range combos {
-			for j, f := range combo {
-				m := branch.Cross[j]
-				path := m.Name + "/" + f
-				e := views[m.Name][f]
-				out[path] = append(out[path], fileRef{Path: path, Size: e.Size(), Parts: e.Parts()})
-			}
-		}
-	case len(branch.Union) > 0:
-		// nested union: its merged files exposed under the branch's name
-		for _, dt := range d.unionDatums(views, &branch) {
-			for path, refs := range dt.Sides[0].Merge {
-				ns := branch.Name + "/" + path
-				out[ns] = append(out[ns], refs...)
-			}
-		}
-	default:
-		v, ok := views[unionBranchKey(branch)]
-		if !ok {
-			v = views[branch.Name]
-		}
-		for p := range v {
-			if globMatches(branch.Glob, p) {
-				e := v[p]
-				out[p] = append(out[p], fileRef{Path: p, Size: e.Size(), Parts: e.Parts()})
-			}
-		}
-	}
-	return out
-}
-
-// unionBranchKey names the view key of one union branch: the branch's
-// name (or repo) plus its branch, so two branches of one repo stay
-// distinct in the views.
-func unionBranchKey(b client.Input) string {
-	n := b.Name
-	if n == "" {
-		n = b.Repo
-	}
-	return n + "@" + client.InputBranch(b)
-}
-
-// datumState is the durable per-datum record (the dedup table).
-type datumState struct {
-	Hash        string    `json:"hash"`
-	Outcome     string    `json:"outcome"` // success | recovered | failed | skipped
-	InputFiles  []fileRef `json:"inputFiles,omitempty"`
-	Files       []fileRef `json:"files,omitempty"` // output files (path → content hash)
-	Tries       int       `json:"tries,omitempty"`
-	Started     string    `json:"started,omitempty"`
-	Finished    string    `json:"finished,omitempty"`
-	ProcessTime float64   `json:"processTime,omitempty"` // seconds
-	// CPUSeconds is measured user+system CPU time for the datum's final
-	// attempt when the execution backend reported it; nil is explicit
-	// unknown (for example container backends without CPU accounting).
-	CPUSeconds *float64 `json:"cpuSeconds,omitempty"`
-	Worker     int      `json:"worker,omitempty"`
-	Reason     string   `json:"reason,omitempty"`
-	// TransformHash identifies the transform that produced this record's
-	// output: a skipped datum's carried files are re-run-equivalent (and
-	// may concatenate with fresh output only under the same
-	// transform — under a changed transform the carried content is stale
-	// and a fresh datum's output for the same path supersedes it.
-	TransformHash string `json:"transformHash,omitempty"`
-	// Version-aware execution identity fields (cache equivalence and
-	// carried replay result validation). PipelineVersion/SpecCommit/
-	// ImageDigest/ExecConfigHash complete TransformHash; any mismatch means
-	// a carried result is not equivalent to the execution being considered.
-	PipelineVersion int    `json:"pipelineVersion,omitempty"`
-	SpecCommit      string `json:"specCommit,omitempty"`
-	ImageDigest     string `json:"imageDigest,omitempty"`
-	ExecConfigHash  string `json:"execConfigHash,omitempty"`
-	// OutputCommit is the immutable output commit of the job that owns this
-	// datum result. Each Files entry's Hash is the content-addressed blob
-	// reference in the store; Path is the output-relative path.
-	OutputCommit string `json:"outputCommit,omitempty"`
-	// CarriedFromJob/CarriedFromOutputCommit identify the original job and
-	// its immutable output commit when this result was carried into a
-	// failed-only replay instead of executed by this job.
-	CarriedFromJob          string `json:"carriedFromJob,omitempty"`
-	CarriedFromOutputCommit string `json:"carriedFromOutputCommit,omitempty"`
-	// ProducerJobID is the job that actually produced this datum result.
-	// The planner reads it from the cache table at execution time to record
-	// the prior job identity on the next datum's cache decision; legacy
-	// records without it keep the field absent.
-	ProducerJobID string `json:"producerJobId,omitempty"`
-	// CacheDecision is the durable cache/reuse decision observed when this
-	// datum was planned for execution (reason code, source, prior evidence
-	// and identity mismatch fields). It is written once with the datum
-	// result; legacy records without it fall back to reconstructed history
-	// marked as inferred provenance.
-	CacheDecision *datumCacheDecision `json:"cacheDecision,omitempty"`
-}
-
-// producerJobID returns the job identity that owns this durable datum
-// result when recorded, falling back to a carried replay source job.
-func (st datumState) producerJobID() string {
-	return firstNonEmpty(st.ProducerJobID, st.CarriedFromJob)
-}
-
-// datumCacheDecision records the execution-time incremental cache decision
-// for one datum. Reason and Source use the closed incremental vocabulary.
-type datumCacheDecision struct {
-	Reason               string   `json:"reason"`
-	Source               string   `json:"source"`
-	PreviousOutcome      string   `json:"previousOutcome,omitempty"`
-	PreviousOutputCommit string   `json:"previousOutputCommit,omitempty"`
-	PriorJobID           string   `json:"priorJobId,omitempty"`
-	MismatchFields       []string `json:"mismatchFields,omitempty"`
-}
-
-// fileRef points at stored content: a relative path and its sha256.
-type fileRef struct {
-	Path string `json:"path"`
-	Hash string `json:"hash"`
-	Size uint64 `json:"size,omitempty"`
-	// Parts carries a view path's ordered content contributions when the
-	// ref was built from a resolved view (union merges): the accumulated
-	// content is not a stored blob, so consumers concatenate the parts
-	// instead. Never persisted — refs written to records carry Hash of a
-	// stored blob.
-	Parts []store.ViewPart `json:"-"`
-}
+type datum = datumplan.Datum
+type datumSide = datumplan.Side
 
 // appendLogLine writes one timestamped line to a job's log (the same
 // format the log capture produces), used for engine-authored entries like
@@ -317,171 +89,6 @@ func (d *daemon) appendLogOutput(id, output string) {
 		fmt.Fprintf(os.Stderr, "sandman: job %s: log write: %v\n", id, err)
 	}
 	c.Close()
-}
-
-// globMatches reports whether a relative view path matches a glob.
-// Patterns are root-anchored ("/dirA/*" matches "dirA/file"); "**"
-// matches across directories, "*" within one.
-func globMatches(pattern, path string) bool {
-	pattern = strings.TrimPrefix(pattern, "/")
-	if path == "" {
-		// the root (whole-commit) datum: selected only by the whole-commit
-		// globs "/" (trimmed to "") and "**"; "/*" must not catch it
-		// (filepath.Match("*", "") would)
-		return pattern == "" || pattern == "**"
-	}
-	if pattern == "**" {
-		return true
-	}
-	ok, err := filepath.Match(pattern, path)
-	return err == nil && ok
-}
-
-// enumerateDatums resolves one side's datum set from its view: every path
-// the glob matches is a datum — a directory match is a datum of its whole
-// subtree, and files swallowed by a directory datum are not separate
-// datums. Datums are ordered by id (execution order is not contractual,
-// but the output merge must be deterministic).
-func enumerateDatums(view map[string]store.ViewEntry, glob string) []datumSide {
-	// candidate paths: every file path and every ancestor directory; the
-	// root "" is always a candidate, so glob "/" selects the whole commit
-	// as one datum
-	candSet := map[string]bool{"": true}
-	for p := range view {
-		dir := p
-		for {
-			candSet[dir] = true
-			i := strings.LastIndexByte(dir, '/')
-			if i < 0 {
-				break
-			}
-			dir = dir[:i]
-		}
-	}
-	cands := make([]string, 0, len(candSet))
-	for c := range candSet {
-		cands = append(cands, c)
-	}
-	sort.Strings(cands) // directories sort before their contents
-	var out []datumSide
-	shadowed := map[string]bool{} // files consumed by a directory datum
-	for _, c := range cands {
-		if shadowed[c] || !globMatches(glob, c) {
-			continue
-		}
-		var files []string
-		if _, isFile := view[c]; isFile {
-			files = []string{c}
-		} else {
-			prefix := c
-			if prefix != "" {
-				prefix += "/"
-			}
-			for p := range view {
-				if strings.HasPrefix(p, prefix) {
-					files = append(files, p)
-				}
-			}
-			sort.Strings(files)
-			for _, f := range files {
-				shadowed[f] = true
-			}
-		}
-		out = append(out, datumSide{ID: c, Files: files})
-	}
-	return out
-}
-
-// crossDatums builds a job's datum set from its sides' datum lists: the
-// exact cartesian product over the sides' glob matches — with n files per
-// side there are n×m datums, never a union or the maximum — one
-// contribution per side, each side's glob evaluated against the whole
-// repository view at the job's input revision so a change confined to one
-// directory is still reflected in the next job's datums. A side with no
-// finished head contributes no datums, so the product is empty while only
-// one branch has data; once every branch has revisions the sides combine
-// into one output commit in input-declaration order. A single side keeps
-// the plain matched paths as datum ids; a cross datum's id joins the side
-// keys so identity stays stable across jobs.
-func crossDatums(sideLists [][]datumSide) []datum {
-	if len(sideLists) == 1 {
-		out := make([]datum, 0, len(sideLists[0]))
-		for _, sd := range sideLists[0] {
-			out = append(out, datum{ID: sd.ID, Sides: []datumSide{sd}})
-		}
-		return out
-	}
-	var out []datum
-	var rec func(int, []datumSide)
-	rec = func(i int, acc []datumSide) {
-		if i == len(sideLists) {
-			id := ""
-			for _, sd := range acc {
-				if id != "" {
-					id += "+"
-				}
-				id += sd.Name + "=" + sd.ID
-			}
-			out = append(out, datum{ID: id, Sides: acc})
-			return
-		}
-		for _, sd := range sideLists[i] {
-			rec(i+1, append(append([]datumSide{}, acc...), sd))
-		}
-	}
-	rec(0, nil)
-	return out
-}
-
-// datumHash digests a datum's files across all sides: the sorted
-// "side:path:hash" triples, so the hash changes exactly when the datum's
-// content changes.
-func datumHash(s *store.Store, views map[string]map[string]store.ViewEntry, dt datum) string {
-	h := sha256.New()
-	for _, sd := range dt.Sides {
-		if sd.Merge != nil {
-			// a union side combined into a cross/join datum: the merged
-			// copies carry the content (the branches' views live under
-			// branch keys, not the union's name)
-			paths := make([]string, 0, len(sd.Merge))
-			for p := range sd.Merge {
-				paths = append(paths, p)
-			}
-			sort.Strings(paths)
-			for _, p := range paths {
-				for _, r := range sd.Merge[p] {
-					h.Write([]byte(sd.Name))
-					h.Write([]byte{0})
-					h.Write([]byte(p))
-					h.Write([]byte{0})
-					if len(r.Parts) > 0 {
-						// a view-derived ref: its ordered contributions are
-						// the content identity (stable across jobs)
-						for _, part := range r.Parts {
-							h.Write([]byte(part.SHA))
-							h.Write([]byte{0})
-						}
-					} else {
-						h.Write([]byte(r.Hash))
-						h.Write([]byte{0})
-					}
-				}
-			}
-			continue
-		}
-		for _, f := range sd.Files {
-			h.Write([]byte(sd.Name))
-			h.Write([]byte{0})
-			h.Write([]byte(f))
-			h.Write([]byte{0})
-			e := views[sd.Name][f]
-			if hsh, err := e.Hash(s); err == nil {
-				h.Write([]byte(hsh))
-			}
-			h.Write([]byte{0})
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 // ---- the dedup table ----
@@ -934,15 +541,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 		tries = 1
 	}
 	started := time.Now().UTC()
-	var inputFiles []fileRef
-	for _, sd := range dt.Sides {
-		for _, f := range sd.Files {
-			e := jx.views[sd.Name][f]
-			if h, err := e.Hash(jx.d.store); err == nil {
-				inputFiles = append(inputFiles, fileRef{Path: f, Hash: h, Size: e.Size()})
-			}
-		}
-	}
+	inputFiles := dt.InputFiles(jx.d.store, jx.views)
 	rec := datumState{
 		Hash:          dt.Hash,
 		InputFiles:    inputFiles,
@@ -950,7 +549,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 		Worker:        worker,
 		ProducerJobID: jx.id,
 	}
-	rec.setExecutionIdentity(jx.identity)
+	rec.SetExecutionIdentity(jx.identity)
 	jx.setDatum(dt.ID, rec) // live record: the datum is in progress
 	var lastReason string
 	attempt := 1
@@ -984,7 +583,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 			rec.Tries = attempt
 			rec.Files = files
 			rec.TransformHash = jx.transformHash
-			rec.setExecutionIdentity(jx.identity)
+			rec.SetExecutionIdentity(jx.identity)
 			rec.Finished = now()
 			rec.ProcessTime = time.Since(started).Seconds()
 			jx.setDatum(dt.ID, rec)
@@ -997,7 +596,7 @@ func (d *daemon) execDatum(jx *jobExec, dt datum, worker, index int) (requeue bo
 	rec.Outcome = stateFailed
 	rec.Tries = tries
 	rec.Reason = lastReason
-	rec.setExecutionIdentity(jx.identity)
+	rec.SetExecutionIdentity(jx.identity)
 	rec.Finished = now()
 	rec.ProcessTime = time.Since(started).Seconds()
 	rec.CPUSeconds = jx.datumCPUValue(dt.ID)
@@ -1172,7 +771,7 @@ func (d *daemon) runDatumAttempt(jx *jobExec, dt datum, index, attempt int, star
 			code := 0
 			for _, sd := range dt.Sides {
 				inDir := filepath.Join(dir, "in", sd.Name)
-				if c := copyDir(inDir, outDir); c != 0 {
+				if c := runner.CopyDir(inDir, outDir); c != 0 {
 					code = c
 				}
 			}
@@ -1441,283 +1040,6 @@ func (d *daemon) ensureView(jx *jobExec, side string) (string, error) {
 	return dir, nil
 }
 
-// ---- join and group inputs ----
-
-// globRegex converts a glob pattern with capture groups into an anchored
-// regexp: ? matches one character, * any run, (...) is a capture group,
-// and literal dots are escaped. The captured groups feed join-on and
-// group-by selectors.
-func globRegex(glob string) *regexp.Regexp {
-	p := strings.TrimPrefix(glob, "/")
-	var b strings.Builder
-	b.WriteString("^")
-	for i := 0; i < len(p); i++ {
-		switch p[i] {
-		case '(':
-			b.WriteString("(")
-		case ')':
-			b.WriteString(")")
-		case '*':
-			b.WriteString(".*")
-		case '?':
-			b.WriteString(".")
-		case '.':
-			b.WriteString(`\.`)
-		default:
-			b.WriteByte(p[i])
-		}
-	}
-	b.WriteString("$")
-	return regexp.MustCompile(b.String())
-}
-
-// captureKey extracts a path's join/group key: the glob's captured groups
-// selected by the selector ("$1", "$1$3", ...), concatenated in selector
-// order. ok is false when the path does not match the glob or the
-// selector names a missing group.
-func captureKey(glob, selector, path string) (string, bool) {
-	m := globRegex(glob).FindStringSubmatch(path)
-	if m == nil {
-		return "", false
-	}
-	var b strings.Builder
-	for _, tok := range strings.Split(selector, "$") {
-		if tok == "" {
-			continue
-		}
-		n, err := strconv.Atoi(tok)
-		if err != nil || n <= 0 || n >= len(m) {
-			return "", false
-		}
-		b.WriteString(m[n])
-	}
-	return b.String(), true
-}
-
-// joinDatums builds a join input's datum set: each member's files are
-// bucketed by the full captured join key (the value of JoinOn's capture
-// group, space/padding significant); a key present in every member yields
-// the cross product of the members' file lists for that key, and a key
-// missing from any member produces no datum (inner-join semantics) — each
-// resulting datum contains exactly one file per input. An outer member's
-// unmatched keys each form their own datum carrying only that member's
-// file; unmatched files of inner (non-outer) members are dropped entirely,
-// so the absent members' directories are never exposed in the datum's
-// environment.
-func joinDatums(views map[string]map[string]store.ViewEntry, members []client.Input) []datum {
-	buckets := make([]map[string][]datumSide, len(members))
-	keySet := map[string]bool{}
-	for i, m := range members {
-		buckets[i] = map[string][]datumSide{}
-		for p := range views[m.Name] {
-			if key, ok := captureKey(m.Glob, m.JoinOn, p); ok {
-				buckets[i][key] = append(buckets[i][key], datumSide{ID: p, Files: []string{p}, Name: m.Name})
-				keySet[key] = true
-			}
-		}
-	}
-	// inner keys: present in every member
-	inner := map[string]bool{}
-	for k := range keySet {
-		all := true
-		for _, b := range buckets {
-			if len(b[k]) == 0 {
-				all = false
-				break
-			}
-		}
-		if all {
-			inner[k] = true
-		}
-	}
-	var out []datum
-	for _, k := range sortedKeys(inner) {
-		out = append(out, joinProduct(k, buckets)...)
-	}
-	// outer members' unmatched keys each form their own datum
-	for i, m := range members {
-		if !m.Outer {
-			continue
-		}
-		for k, files := range buckets[i] {
-			if inner[k] {
-				continue
-			}
-			for _, sd := range files {
-				id := sd.Name + "=" + sd.ID
-				out = append(out, datum{ID: id, Sides: []datumSide{sd}})
-			}
-		}
-	}
-	return out
-}
-
-// joinProduct is the cross product of the members' files for one key, one
-// datum per combination.
-func joinProduct(key string, buckets []map[string][]datumSide) []datum {
-	var out []datum
-	var rec func(int, []datumSide)
-	rec = func(i int, acc []datumSide) {
-		if i == len(buckets) {
-			id := ""
-			for _, sd := range acc {
-				if id != "" {
-					id += "+"
-				}
-				id += sd.Name + "=" + sd.ID
-			}
-			out = append(out, datum{ID: id, Sides: acc})
-			return
-		}
-		for _, sd := range buckets[i][key] {
-			rec(i+1, append(append([]datumSide{}, acc...), sd))
-		}
-	}
-	rec(0, nil)
-	return out
-}
-
-// groupDatums builds a group input's datum set: files across all members
-// are collected by their group-by capture value — a key present in any
-// member forms a group containing every file with that key from every
-// member (union, never a cross product). A member with a join-on joins
-// first: its files pair with the other join members by their join keys,
-// and the whole pairs are then grouped. Group keys are the full captured
-// strings (leading spaces significant), and the map-based backing means
-// datum and intra-datum order is nondeterministic — consumers must sort
-// before comparing.
-func groupDatums(views map[string]map[string]store.ViewEntry, members []client.Input) []datum {
-	// group of join: pair first, then bucket the whole pairs
-	joined := false
-	for _, m := range members {
-		if m.JoinOn != "" {
-			joined = true
-			break
-		}
-	}
-	if joined {
-		units := joinUnits(views, members)
-		return groupUnits(units, members)
-	}
-	// plain group: bucket each member's files by its group key
-	groups := map[string][]datumSide{}
-	for _, m := range members {
-		for p := range views[m.Name] {
-			if key, ok := captureKey(m.Glob, m.GroupBy, p); ok {
-				groups[key] = append(groups[key], datumSide{ID: p, Files: []string{p}, Name: m.Name})
-			}
-		}
-	}
-	var out []datum
-	for _, k := range sortedSideKeys(groups) {
-		sides := groups[k]
-		id := ""
-		for _, sd := range sides {
-			if id != "" {
-				id += "+"
-			}
-			id += sd.Name + "=" + sd.ID
-		}
-		out = append(out, datum{ID: id, Sides: sides})
-	}
-	return out
-}
-
-// joinUnits pairs the join members by their join keys (inner semantics,
-// cross product within a key), returning one unit per pair — the unit is
-// the members' files of that pair.
-func joinUnits(views map[string]map[string]store.ViewEntry, members []client.Input) [][]datumSide {
-	buckets := make([]map[string][]datumSide, len(members))
-	keySet := map[string]bool{}
-	for i, m := range members {
-		buckets[i] = map[string][]datumSide{}
-		for p := range views[m.Name] {
-			if key, ok := captureKey(m.Glob, m.JoinOn, p); ok {
-				buckets[i][key] = append(buckets[i][key], datumSide{ID: p, Files: []string{p}, Name: m.Name})
-				keySet[key] = true
-			}
-		}
-	}
-	var units [][]datumSide
-	for k := range keySet {
-		all := true
-		for _, b := range buckets {
-			if len(b[k]) == 0 {
-				all = false
-				break
-			}
-		}
-		if all {
-			for _, d := range joinProduct(k, buckets) {
-				units = append(units, d.Sides)
-			}
-		}
-	}
-	return units
-}
-
-// groupUnits buckets joined units by their group-by values; a unit's key
-// is its members' (agreeing) captured group values.
-func groupUnits(units [][]datumSide, members []client.Input) []datum {
-	groups := map[string][]datumSide{}
-	order := []string{}
-	for _, unit := range units {
-		key := ""
-		ok := true
-		for i, sd := range unit {
-			k, matched := captureKey(members[i].Glob, members[i].GroupBy, sd.ID)
-			if !matched {
-				ok = false
-				break
-			}
-			if i == 0 {
-				key = k
-			} else if k != key {
-				ok = false // the pair's sides disagree: split
-				break
-			}
-		}
-		if !ok {
-			continue
-		}
-		if _, seen := groups[key]; !seen {
-			order = append(order, key)
-		}
-		groups[key] = append(groups[key], unit...)
-	}
-	var out []datum
-	for _, k := range order {
-		sides := groups[k]
-		id := ""
-		for _, sd := range sides {
-			if id != "" {
-				id += "+"
-			}
-			id += sd.Name + "=" + sd.ID
-		}
-		out = append(out, datum{ID: id, Sides: sides})
-	}
-	return out
-}
-
-func sortedKeys(m map[string]bool) []string {
-	var ks []string
-	for k := range m {
-		ks = append(ks, k)
-	}
-	sort.Strings(ks)
-	return ks
-}
-
-func sortedSideKeys(m map[string][]datumSide) []string {
-	var ks []string
-	for k := range m {
-		ks = append(ks, k)
-	}
-	sort.Strings(ks)
-	return ks
-}
-
 // storeOutput lists a staging directory's files with their content hashes
 // and writes each file's content into the object store, so the returned
 // references are readable by hash. Symlinks are followed when scanning: a
@@ -1805,20 +1127,6 @@ func (d *daemon) mergeOutputs(jx *jobExec, datums []datum, skipped map[string]bo
 	return nil
 }
 
-// transformHash identifies the transform a job runs under: the sha256 of
-// its JSON form. Datum records stamp it so the output merge can tell
-// re-run-equivalent carried content (same transform) from stale carried
-// content (a changed transform) — the record's Files are only trusted as
-// "what a re-run would produce" under the producing transform.
-func transformHash(tr *client.Transform) string {
-	b, err := json.Marshal(tr)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
 // mergeFile writes one datum file's blob into the job's output directory,
 // appending when the path already holds content from an earlier datum in
 // the same merge(datum-order concatenation).
@@ -1843,72 +1151,4 @@ func (d *daemon) mergeFile(jx *jobExec, f fileRef) error {
 		}
 	}
 	return nil
-}
-
-// mergeSides combines same-name side datums into one (a chunk).
-func mergeSides(sides []datumSide) datumSide {
-	var out datumSide
-	for _, s := range sides {
-		out.Name = s.Name
-		if out.ID != "" {
-			out.ID += ","
-		}
-		out.ID += s.ID
-		out.Files = append(out.Files, s.Files...)
-	}
-	return out
-}
-
-// sideSize sums a side datum's file sizes.
-func sideSize(s datumSide, view map[string]store.ViewEntry) uint64 {
-	var n uint64
-	for _, f := range s.Files {
-		n += view[f].Size()
-	}
-	return n
-}
-
-// chunkSideDatums groups a side's datums into chunks: a target datum
-// count (number) or a target chunk size in bytes. Chunking is only an
-// internal scheduling knob — files are never split, merged, dropped, or
-// reordered out of existence, and whatever chunking is configured the job
-// produces exactly one output commit containing every input file, each
-// with identical content. The grouped datum's identity joins its members',
-// so dedup keys stay stable across jobs with the same chunking.
-func chunkSideDatums(sd []datumSide, spec *client.ChunkSpec, view map[string]store.ViewEntry) []datumSide {
-	if spec == nil || (spec.Number <= 0 && spec.SizeBytes <= 0) {
-		return sd
-	}
-	if spec.Number > 0 {
-		per := (len(sd) + spec.Number - 1) / spec.Number
-		if per < 1 {
-			per = 1
-		}
-		var out []datumSide
-		for i := 0; i < len(sd); i += per {
-			end := i + per
-			if end > len(sd) {
-				end = len(sd)
-			}
-			out = append(out, mergeSides(sd[i:end]))
-		}
-		return out
-	}
-	var out []datumSide
-	var cur []datumSide
-	var curSize uint64
-	for _, s := range sd {
-		size := sideSize(s, view)
-		if len(cur) > 0 && curSize+size > uint64(spec.SizeBytes) {
-			out = append(out, mergeSides(cur))
-			cur = nil
-			curSize = 0
-		}
-		cur = append(cur, s)
-		curSize += size
-	}
-	if len(cur) > 0 {
-		out = append(out, mergeSides(cur))
-	}
-	return out
 }

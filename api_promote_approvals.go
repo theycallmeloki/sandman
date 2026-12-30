@@ -31,6 +31,7 @@ import (
 	"sandman/client"
 	"sandman/internal/approvals"
 	"sandman/internal/events"
+	"sandman/internal/events/payload"
 	"sandman/internal/promotion"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
@@ -123,7 +124,7 @@ func (d *daemon) evaluatePromotionApprovalPlan(plan *client.PromotionPlan, polic
 	}
 	plan.Approval = &block
 	if len(blocking) > 0 {
-		plan.Blocking = promotionNormalizeBlocking(append(plan.Blocking, blocking...))
+		plan.Blocking = promotion.NormalizeBlocking(append(plan.Blocking, blocking...))
 		plan.Applyable = false
 	}
 	return nil
@@ -1027,55 +1028,15 @@ func (d *daemon) emitApprovalEvent(rec *client.ApprovalRecord, typeName, idempot
 	if d == nil || d.state == "" || rec == nil || rec.ID == "" {
 		return
 	}
-	subj := events.Subject{Kind: "approval", ID: rec.ID, Repo: rec.Destination.Repo, Branch: rec.Destination.Branch, Commit: rec.ResultRevision}
-	key := idempotencyKey
-	if key == "" {
-		key = "approval:" + rec.ID + ":" + typeName
-	}
-	if d.eventSeen(typeName, subj, key) {
+	em := payload.Approval(rec, typeName, idempotencyKey, actor, reason, extra)
+	if !d.shouldEmit(em) {
 		return
 	}
-	data := map[string]any{
-		"approvalId":  rec.ID,
-		"action":      rec.Action,
-		"status":      rec.Status,
-		"destination": rec.Destination.Ref,
+	if text, ok := em.Data["reason"].(string); ok {
+		em.Data["reason"] = events.RedactText(text, d.approvalSecretValues())
 	}
-	if rec.PolicyHash != "" {
-		data["policyHash"] = rec.PolicyHash
-	}
-	if rec.ApprovalHash != "" {
-		data["approvalHash"] = rec.ApprovalHash
-	}
-	if reason != "" {
-		data["reason"] = events.RedactText(reason, d.approvalSecretValues())
-	}
-	for k, v := range extra {
-		if k == "reason" {
-			if s, ok := v.(string); ok {
-				v = events.RedactText(s, d.approvalSecretValues())
-			}
-		}
-		data[k] = v
-	}
-	var evActor *events.Actor
-	if actor != nil && strings.TrimSpace(actor.ID) != "" {
-		kind := actor.Kind
-		if kind == "" {
-			kind = approvals.ActorOperator
-		}
-		evActor = &events.Actor{Kind: kind, ID: actor.ID, Principal: actor.ID}
-	}
-	d.emitEventBestEffort(events.Emission{
-		Type:           typeName,
-		OccurredAt:     d.approvalTime(),
-		Workspace:      rec.Workspace,
-		Environment:    rec.Environment,
-		Subject:        subj,
-		Actor:          evActor,
-		Data:           data,
-		IdempotencyKey: key,
-	})
+	em.OccurredAt = d.approvalTime()
+	d.emitEventBestEffort(em)
 }
 
 func (d *daemon) approvalsDir() string {

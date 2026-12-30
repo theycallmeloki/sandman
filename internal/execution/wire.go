@@ -376,3 +376,25 @@ func WriteRequestJSON(out io.Writer, req ExecRequest) error {
 func StreamedRequestError(err error) bool {
 	return err == nil || errors.Is(err, io.ErrClosedPipe)
 }
+
+// ServiceStartRequest asks a worker to keep one service container alive
+// serving the shipped input files.
+type ServiceStartRequest struct {
+	Name         string     `json:"name"`
+	Image        string     `json:"image,omitempty"`
+	Cmd          []string   `json:"cmd,omitempty"`
+	Stdin        []string   `json:"stdin,omitempty"`
+	Env          []string   `json:"env"`
+	InternalPort int        `json:"internalPort"`
+	Files        []ShipFile `json:"files,omitempty"`
+}
+
+// ServiceRefreshRequest replaces a running service's served input files.
+type ServiceRefreshRequest struct {
+	Name  string     `json:"name"`
+	Files []ShipFile `json:"files,omitempty"`
+}
+
+type ServiceStopRequest struct {
+	Name string `json:"name"`
+}

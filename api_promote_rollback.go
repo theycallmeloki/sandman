@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"sandman/client"
 	"sandman/internal/approvals"
@@ -58,10 +57,12 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		return client.PromotionPlan{}, promotionErr(http.StatusBadRequest, "invalid_downstream_policy", "%s", policyErr.Error())
 	}
 	req.DownstreamPolicy = downstreamPolicy
-	destRepo, destBranch, canonical, headID, headRec, apiErr := d.resolvePromotionDestination(destRef, "")
-	if apiErr != nil {
-		return client.PromotionPlan{}, apiErr
+	reader := d.promotionEvidence()
+	dest, errDest := reader.ResolveDestination(destRef, "")
+	if errDest != nil {
+		return client.PromotionPlan{}, promotionEvidenceError(errDest)
 	}
+	destRepo, destBranch, canonical, headID := dest.Repo, dest.Branch, dest.Ref, dest.Head.ID
 	var policyRes promotion.PolicyResolution
 	if len(resolvedPolicy) > 0 {
 		policyRes = resolvedPolicy[0]
@@ -100,36 +101,11 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 			"rollback revision %s belongs to repo %q, not %q", targetID, targetRec.Repo, destRepo)
 	}
 
-	sourceView, viewGaps := d.promotionViewFiles(targetRec, "source")
-	sourceGaps := promotionNormalizeGaps(append(d.promotionAncestryGaps(targetRec), viewGaps...))
-	if len(sourceGaps) > 0 {
-		return client.PromotionPlan{}, &promotionAPIError{
-			status:  http.StatusConflict,
-			code:    "source_evidence_unavailable",
-			message: "rollback revision evidence is unavailable: " + sourceGaps[0].Item + " " + sourceGaps[0].ID,
-			details: sourceGaps,
-		}
+	verified, errEvidence := reader.Inspect(targetRec, dest, promotion.ActionRollback, req.MaxDiffFiles)
+	if errEvidence != nil {
+		return client.PromotionPlan{}, promotionEvidenceError(errEvidence)
 	}
-	baseView := sourceView
-	if targetRec.ID != headID {
-		var baseGaps []client.PromotionGap
-		baseView, baseGaps = d.promotionViewFiles(headRec, "base")
-		baseGaps = promotionNormalizeGaps(baseGaps)
-		if len(baseGaps) > 0 {
-			return client.PromotionPlan{}, &promotionAPIError{
-				status:  http.StatusConflict,
-				code:    "source_evidence_unavailable",
-				message: "destination base revision evidence is unavailable: " + baseGaps[0].Item + " " + baseGaps[0].ID,
-				details: baseGaps,
-			}
-		}
-	}
-
-	openCommits, apiErr := d.promotionOpenCommits(destRepo, destBranch)
-	if apiErr != nil {
-		return client.PromotionPlan{}, apiErr
-	}
-	managedCommits := d.promotionManagedCommitDiagnostics(destRepo)
+	openCommits, managedCommits := verified.OpenCommits, verified.ManagedCommits
 	provenance, apiErr := d.promotionProvenance(targetRec)
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
@@ -138,30 +114,9 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	validation, validationBlocking, validationWarnings := promotion.AggregateValidation(req.ValidationPolicy, targetRec.ID, checks)
 
 	noChanges := targetRec.ID == headID
-	blocking := []client.PromotionBlocking{}
-	warnings := []string{}
-	if targetRec.Empty && !req.AllowEmpty {
-		blocking = append(blocking, client.PromotionBlocking{
-			Code:    "source_empty",
-			Message: "rollback revision is empty; pass allowEmpty to restore it",
-		})
-	}
-	if targetRec.Empty && req.AllowEmpty {
-		warnings = append(warnings, "rollback revision is empty and allowed by allowEmpty")
-	}
-	blocking = append(blocking, validationBlocking...)
-	warnings = append(warnings, validationWarnings...)
-	if len(openCommits) > 0 {
-		warnings = append(warnings, fmt.Sprintf("destination branch has %d open commit(s): %s; finishing them after rollback requires rebase",
-			len(openCommits), strings.Join(openCommits, ", ")))
-	}
-	if w := promotion.ManagedCommitWarning(destRepo, managedCommits); w != "" {
-		warnings = append(warnings, w)
-	}
-	blocking = promotionNormalizeBlocking(blocking)
-	warnings = promotionNormalizeStrings(warnings)
+	blocking, warnings := promotion.PlanNotices(promotion.ActionRollback, destRepo, targetRec.Empty, req.AllowEmpty,
+		openCommits, managedCommits, validationBlocking, validationWarnings)
 
-	diff := promotionBuildDiff(baseView, sourceView, headID, targetRec.ID, req.MaxDiffFiles)
 	delivery := d.promotionDeliveryPreview(destRepo, destBranch, targetRec.ID, false)
 	delivery.Notify = false
 	delivery.Action = "none"
@@ -219,7 +174,7 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 		Applyable:               len(blocking) == 0,
 		Blocking:                blocking,
 		Warnings:                warnings,
-		Diff:                    diff,
+		Diff:                    verified.Diff,
 		Provenance:              provenance,
 		Validation:              validation,
 		Downstream:              downstream,
@@ -541,7 +496,6 @@ func (d *daemon) applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, remov
 				e.Reason = "rollback recompute policy cannot schedule recomputation: pipeline unavailable"
 				continue
 			}
-			matched := promotionMatchWatches(promotionPipelineWatches(pl.Pipeline.Input), destRepo, destBranch)
 			info := client.PipelineInfo{
 				Name:    pl.Pipeline.Name,
 				State:   pl.State,
@@ -549,7 +503,7 @@ func (d *daemon) applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, remov
 				Input:   pl.Pipeline.Input,
 				Service: pl.Pipeline.Service,
 			}
-			will, reason := promotionEntryReason(info, matched)
+			will, reason := promotion.TriggerDecision(info, destRepo, destBranch)
 			if !will {
 				e.Reason = "rollback recompute policy cannot schedule recomputation: " + reason
 				continue
@@ -628,7 +582,7 @@ func (d *daemon) applyRollbackDownstreamPolicyToPlan(destRepo, destBranch, remov
 	if len(restoreGaps) == 0 {
 		return nil
 	}
-	restoreGaps = promotionNormalizeGaps(restoreGaps)
+	restoreGaps = promotion.NormalizeGaps(restoreGaps)
 	reason := "restore_target_missing"
 	for _, g := range restoreGaps {
 		if g.Item != "restore_target" {
@@ -690,14 +644,13 @@ func (d *daemon) rollbackRestoreTarget(pipeline, outBranch, currentOutput, remov
 			}}
 		}
 		cur = next
-		if !d.commitProvenanceContains(cur.ID, restoredHead, map[string]bool{}) {
+		if !d.promotionEvidence().Contains(cur.ID, restoredHead) {
 			continue
 		}
-		if d.commitProvenanceContains(cur.ID, removedHead, map[string]bool{}) {
+		if d.promotionEvidence().Contains(cur.ID, removedHead) {
 			continue
 		}
-		_, viewGaps := d.promotionViewFiles(cur, "restore")
-		gaps := promotionNormalizeGaps(append(d.promotionAncestryGaps(cur), viewGaps...))
+		gaps := d.promotionEvidence().RestoreGaps(cur)
 		if len(gaps) > 0 {
 			for i := range gaps {
 				if gaps[i].Pipeline == "" {

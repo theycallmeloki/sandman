@@ -669,8 +669,6 @@ func TestDatasetJourneyNavigationLinksResolveOriginalCommitAfterBranchAdvance(t 
 	mux := http.NewServeMux()
 	d.registerDatasetRoutes(mux)
 	d.registerDatasetPageRoutes(mux)
-	d.registerDatasetPreviewRoutes(mux)
-	d.registerDatasetProfileRoutes(mux)
 	h := http.Handler(mux)
 	var advanced client.Commit
 	d.setJourneyStageHook(func(stage string) {
@@ -853,8 +851,6 @@ func TestDatasetJourneyPinsSubjectAndBaseAfterBothBranchesAdvance(t *testing.T) 
 	mux := http.NewServeMux()
 	d.registerDatasetRoutes(mux)
 	d.registerDatasetPageRoutes(mux)
-	d.registerDatasetPreviewRoutes(mux)
-	d.registerDatasetProfileRoutes(mux)
 	h := http.Handler(mux)
 	if _, err := d.store.RetargetBranch("data", "basebranch", c1.ID); err != nil {
 		t.Fatalf("create basebranch: %v", err)
@@ -1403,7 +1399,7 @@ func TestDatasetJourneyDeletedProducerFocusHistoricalRegression(t *testing.T) {
 		t.Fatalf("before deletion reproducible = %+v", before.Reproducible)
 	}
 	route := before.Reproducible.Route
-	if err := d.deleteJobDirect("job-page-producer"); err != nil {
+	if err := d.deleteJob("job-page-producer"); err != nil {
 		t.Fatalf("delete producing job: %v", err)
 	}
 	if _, err := d.loadJobRec("job-page-producer"); err == nil {
@@ -1487,7 +1483,7 @@ func TestDatasetJourneyDeletedProducerUnprovableFocusAndRecoveryLink(t *testing.
 	if code := datasetTestGet(t, h, jobPath, &before); code != http.StatusOK {
 		t.Fatalf("before deletion status = %d", code)
 	}
-	if err := d.deleteJobDirect("job-page-producer"); err != nil {
+	if err := d.deleteJob("job-page-producer"); err != nil {
 		t.Fatalf("delete job: %v", err)
 	}
 	// Remove the durable disposition so no relationship proof remains.

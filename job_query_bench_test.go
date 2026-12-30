@@ -35,7 +35,7 @@ func BenchmarkJobQueryBounds(b *testing.B) {
 	if err := d.savePipeline(&pipelineRec{Pipeline: client.Pipeline{Name: "bench-pipeline"}, State: stateRunning, Version: 1}); err != nil {
 		b.Fatalf("seed pipeline: %v", err)
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	if got := len(d.mustListJobs()); got != n {

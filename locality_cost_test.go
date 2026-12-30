@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/capacity"
 	"sandman/internal/placement"
 	"sandman/internal/stateinventory"
 )
 
 func localityTestConfig(strict bool) client.CapacityConfig {
-	cfg := defaultCapacityConfig()
+	cfg := capacity.DefaultConfig()
 	loc := &client.CapacityLocalityConfig{
 		Enabled:       true,
 		Mode:          client.CapacityLocalityAdvisory,
@@ -136,7 +137,7 @@ func TestPlacementLocalityPolicyV3CachePlanAndReduction(t *testing.T) {
 	if strings.Contains(text, digest) {
 		t.Fatalf("v3 decision leaked input digest: %s", text)
 	}
-	v1Policy := placement.PolicyForCapacity(30*time.Second, defaultCapacityConfig())
+	v1Policy := placement.PolicyForCapacity(30*time.Second, capacity.DefaultConfig())
 	if v1Policy.Version != placement.PolicyVersionV1 || v1Policy.LocalityEnabled {
 		t.Fatalf("default policy changed: %+v", v1Policy)
 	}
@@ -450,7 +451,7 @@ func TestPlacementLocalityPolicyV3FailClosedAndStrictRefusal(t *testing.T) {
 
 func TestPlacementLocalityPolicyV3ConfigValidationAndRuntimeHint(t *testing.T) {
 	valid := localityTestConfig(false)
-	if _, err := normalizeCapacityConfig(&valid); err != nil {
+	if _, err := capacity.NormalizeConfig(&valid); err != nil {
 		t.Fatalf("valid v3 config rejected: %v", err)
 	}
 	if valid.Scheduling.Locality.Mode != client.CapacityLocalityAdvisory {
@@ -483,7 +484,7 @@ func TestPlacementLocalityPolicyV3ConfigValidationAndRuntimeHint(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := localityTestConfig(false)
 			tc.mut(&cfg)
-			if _, err := normalizeCapacityConfig(&cfg); err == nil {
+			if _, err := capacity.NormalizeConfig(&cfg); err == nil {
 				t.Fatalf("invalid config %s accepted: %+v", tc.name, cfg.Scheduling)
 			}
 		})
@@ -501,7 +502,7 @@ func TestPlacementLocalityPolicyV3ConfigValidationAndRuntimeHint(t *testing.T) {
 		saved.Scheduling.Locality.HostZones["worker-a"] != "zone-a" {
 		t.Fatalf("saved config = %+v", saved)
 	}
-	if _, err := os.Stat(filepath.Join(state, stateinventory.RootCapacity, capacityConfigFileName)); err != nil {
+	if _, err := os.Stat(filepath.Join(state, stateinventory.RootCapacity, capacity.ConfigFileName)); err != nil {
 		t.Fatalf("capacity config not persisted: %v", err)
 	}
 	restarted := &daemon{state: state}

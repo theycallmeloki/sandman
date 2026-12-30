@@ -75,7 +75,7 @@ func BenchmarkHistoricalJobLookup(b *testing.B) {
 	}); err != nil {
 		b.Fatalf("seed pipeline: %v", err)
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	d.rebuildOutputJobIndex()
@@ -772,7 +772,7 @@ func BenchmarkDashboardQueries(b *testing.B) {
 		}
 	}
 	jobFixture := generateDashboardJobs(b, state, jobs, pipeNames)
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build dashboard job index: %v", err)
 	}
 	d.rebuildOutputJobIndex()

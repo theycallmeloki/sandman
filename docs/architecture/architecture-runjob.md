@@ -69,8 +69,8 @@ package functions; the orchestrator holds no second copy of job state.
 | Responsibility | Interface | Production adapter | Owns |
 | --- | --- | --- | --- |
 | Lifecycle and durable records | `jobLifecycle` (+ `jobSlotGate`) | `daemonJobLifecycle`, `daemonJobSlotGate` | job scratch path, `persistJob` stages, per-pipeline gate, live registry attachment, standby/unregister cleanup, pipeline failure markers |
-| Input preparation | `jobInputPreparer` | `daemonJobInputPreparer` | frozen binding materialization via `internal/execution`, datum enumeration/chunking/hashing |
-| Dedup and replay planning | `jobDedupPlanner` | `daemonJobDedupPlanner` | the single shared dedup table, skipped set, todo set, per-datum skip states |
+| Input preparation | `jobInputPreparer` | `daemonJobInputPreparer` | frozen binding materialization via `internal/execution`, enumeration, chunking, and hashing via `internal/datum` |
+| Dedup and replay planning | `jobDedupPlanner` | `daemonJobDedupPlanner` | cache selection and replay verification via `internal/datum`, using the daemon’s chosen cache table |
 | Placement | `jobPlacer` | `daemonJobPlacer` | worker identity fields, host/GPU reservation and release, crashed/running pipeline state, cancellation while unplaced |
 | Environment provisioning | `jobEnvironmentProvisioner` | `daemonJobEnvironmentProvisioner` | `jobExec` construction, job env, customization env/volumes, secret files/env and mount conflict checks |
 | Worker dispatch | `jobWorkerDispatcher` | `daemonJobWorkerDispatcher` | `runDatums` worker pool and image-digest evidence |
@@ -84,7 +84,11 @@ package functions; the orchestrator holds no second copy of job state.
   only through the fields they own (orchestration writes state/timestamps,
   placement writes worker identity, dedup planner writes datum states, worker
   digest resolution writes `ImageDigest`).
-- The prepared input views and datum set belong to `preparedJobInputs`.
+- The prepared input views and datum set belong to `internal/datum.Inputs`.
+  Join and group members follow input declaration order, with paths sorted
+  within each member. Union paths are sorted while contributions to the same
+  path concatenate in branch order. This keeps datum IDs and output merge
+  order stable across repeated planning runs.
 - The dedup table is created once by the planner and shared by reference with
   the execution context, merge, and settlement hooks; there is no copied
   table.
@@ -129,11 +133,10 @@ package functions; the orchestrator holds no second copy of job state.
   so the orchestration tests can inject one failing collaborator while the
   other adapters remain production-wired. No daemon globals are referenced by
   the extracted packages.
-- Package-main daemon lifecycle behavior is split by responsibility:
-  `job_record.go`/`job_outcome.go` (record and outcome projection),
-  `job_store.go`/`job_read.go`/`job_output_index.go` (persistence and read
-  models), `job_runtime.go`/`job_gate.go`/`job_cancel.go`/`job_retention.go`/
-  `job_completion.go` (live control, cancellation, deletion, publication
+- The job lifecycle spans `internal/jobs/record/` (schema, storage, and projections),
+  `job_store.go`/`job_read.go`/`job_output_index.go` (persistence, deletion, and read
+  models), `job_runtime.go`/`internal/scheduler/gate.go`/`job_cancel.go`/
+  `job_completion.go` (live control, cancellation, publication
   linearization), `job_trigger.go`/`job_pairing.go`/`job_active_index.go`
   (trigger dispatch, input pairing, active-provenance rules), and
   `job_recovery.go` (restart repair, managed-output reconciliation, background

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobrecord "sandman/internal/jobs/record"
 )
 
 // usageReportMaxJobs bounds the per-job and missing-usage row arrays in a
@@ -162,7 +163,7 @@ func (d *daemon) buildUsageReport(now time.Time, rawSince, pipeline string) (cli
 				rep.Truncated = true
 			}
 		} else {
-			usage := cloneJobUsage(rec.Usage)
+			usage := jobrecord.CloneUsage(rec.Usage)
 			labels := usageJobLabels(usage)
 			jobRow.Labels = labels
 			jobRow.UsageKnown = true

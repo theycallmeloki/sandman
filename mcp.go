@@ -1734,9 +1734,9 @@ func (s *mcpServer) registerTools() {
 		if d.reg == nil {
 			return jsonResult([]any{})
 		}
-		d.reg.loadStatic()
-		d.reg.prune()
-		peers := d.reg.list()
+		_ = d.reg.LoadStatic() // Keep the last known peers if a reload fails.
+		d.reg.Prune()
+		peers := d.reg.List()
 		return jsonResult(peers)
 	})
 

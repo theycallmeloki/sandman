@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/provenance"
 	"sandman/internal/store"
 )
@@ -190,10 +191,10 @@ func benchmarkIndexQueryJobs(b *testing.B) {
 	}); err != nil {
 		b.Fatalf("seed pipeline: %v", err)
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
-	page, err := d.queryJobs(jobQuery{Limit: 1})
+	page, err := d.jobIndex().List(jobindex.Query{Limit: 1})
 	if err != nil {
 		b.Fatalf("seed query: %v", err)
 	}
@@ -210,7 +211,7 @@ func benchmarkIndexQueryJobs(b *testing.B) {
 	}
 	checkPages := []func(*httptest.ResponseRecorder) error{
 		func(rec *httptest.ResponseRecorder) error {
-			var p jobPage
+			var p jobindex.Page
 			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
 				return fmt.Errorf("decode page: %w", err)
 			}
@@ -220,7 +221,7 @@ func benchmarkIndexQueryJobs(b *testing.B) {
 			return nil
 		},
 		func(rec *httptest.ResponseRecorder) error {
-			var p jobPage
+			var p jobindex.Page
 			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
 				return fmt.Errorf("decode page: %w", err)
 			}
@@ -230,7 +231,7 @@ func benchmarkIndexQueryJobs(b *testing.B) {
 			return nil
 		},
 		func(rec *httptest.ResponseRecorder) error {
-			var p jobPage
+			var p jobindex.Page
 			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
 				return fmt.Errorf("decode page: %w", err)
 			}
@@ -340,7 +341,7 @@ func benchmarkIndexQueryRevisions(b *testing.B) {
 	state := benchTempDir(b)
 	fixture := idxBenchGenerateRevisions(b, state, n)
 	d := newBenchDaemon(state)
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	rebuildStart := time.Now()
@@ -524,7 +525,7 @@ func benchmarkIndexQueryDag(b *testing.B) {
 	if err := d.rebuildPipelineInputIndex(); err != nil {
 		b.Fatalf("build pipeline input index: %v", err)
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	handler := d.apiHandler()
@@ -666,7 +667,7 @@ func benchmarkIndexQueryConsumers(b *testing.B) {
 	if err := d.rebuildPipelineInputIndex(); err != nil {
 		b.Fatalf("build pipeline input index: %v", err)
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	handler := d.apiHandler()

@@ -200,11 +200,11 @@ carried outputs fail explicitly.
 
 ## Implementation layout
 
-The root daemon job lifecycle is split by responsibility: durable record and
-outcome projection (`job_record.go`, `job_outcome.go`), persistence and reads
-(`job_store.go`, `job_read.go`, `job_index.go`, `job_query.go`,
-`job_output_index.go`), live runtime/gate/cancellation/retention/completion
-(`job_runtime.go`, `job_gate.go`, `job_cancel.go`, `job_retention.go`,
+The `internal/jobs/record/` package owns job files and outcome projections.
+The daemon coordinates persistence, deletion, and reads
+(`job_store.go`, `job_read.go`, `internal/jobs/index/`,
+`job_output_index.go`), live runtime/gate/cancellation/completion
+(`job_runtime.go`, `internal/scheduler/gate.go`, `job_cancel.go`,
 `job_completion.go`), trigger/pairing/active provenance (`job_trigger.go`,
 `job_pairing.go`, `job_active_index.go`), and restart/recovery
 (`job_recovery.go`). Non-job administration lives beside it in

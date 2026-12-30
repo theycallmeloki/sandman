@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/publication"
 	"sandman/internal/retention"
 	"sandman/internal/stateinventory"
@@ -141,7 +142,7 @@ func (d *daemon) readStorageRepoCommits() ([]string, map[string][]*storageCommit
 // it. A missing or corrupt index simply yields no job attribution; storage
 // reporting and dry-run GC never mutate state.
 func (d *daemon) readOnlyJobIndex() (map[string]client.Job, bool) {
-	entries, err := loadJobIndexFile(d.jobIndexPath())
+	entries, err := jobindex.LoadFile(d.jobIndex().Path())
 	if err != nil {
 		return nil, false
 	}

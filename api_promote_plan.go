@@ -1,42 +1,22 @@
 package main
 
-// Read-only parser and assembler for POST /api/v1/promotions/plan. Every
-// operation here is a read: refs, commits, views, blobs, job records,
-// quality sidecars, pipeline specs, and delivery records are loaded without
-// creating or mutating control-plane state.
-
 import (
-	"errors"
-	"fmt"
-	"os"
-	"strings"
-
 	"sandman/client"
 	"sandman/internal/promotion"
-	"sandman/internal/store"
+	"sandman/internal/promotion/evidence"
 )
 
-type promotionResolvedSource struct {
-	Rec    *store.CommitRec
-	Ref    string
-	Repo   string
-	Branch string // ref branch; empty for explicit commit or tag refs
-}
-
-type promotionFile struct {
-	hash string
-	size uint64
-}
-
 func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef promotion.SourceRef, destRef promotion.DestinationRef, resolvedPolicy ...promotion.PolicyResolution) (client.PromotionPlan, *promotionAPIError) {
-	src, apiErr := d.resolvePromotionSource(sourceRef)
-	if apiErr != nil {
-		return client.PromotionPlan{}, apiErr
+	reader := d.promotionEvidence()
+	src, errSource := reader.ResolveSource(sourceRef)
+	if errSource != nil {
+		return client.PromotionPlan{}, promotionEvidenceError(errSource)
 	}
-	destRepo, destBranch, destRefCanonical, destHeadID, destHeadRec, apiErr := d.resolvePromotionDestination(destRef, src.Rec.Repo)
-	if apiErr != nil {
-		return client.PromotionPlan{}, apiErr
+	dest, errDest := reader.ResolveDestination(destRef, src.Rec.Repo)
+	if errDest != nil {
+		return client.PromotionPlan{}, promotionEvidenceError(errDest)
 	}
+	destRepo, destBranch, destRefCanonical, destHeadID := dest.Repo, dest.Branch, dest.Ref, dest.Head.ID
 	if src.Rec.Repo != destRepo {
 		return client.PromotionPlan{}, promotionErr(422, "promotion_cross_repo_unsupported",
 			"source commit %s belongs to repo %q; destination is repo %q", src.Rec.ID, src.Rec.Repo, destRepo)
@@ -54,38 +34,11 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 	req.ValidationPolicy = policyRes.ValidationPolicy
 	req.AllowEmpty = policyRes.AllowEmpty
 
-	// Content-addressed evidence: source ancestry and view blobs, then the
-	// destination base view blobs needed for the diff.
-	sourceView, viewGaps := d.promotionViewFiles(src.Rec, "source")
-	sourceGaps := promotionNormalizeGaps(append(d.promotionAncestryGaps(src.Rec), viewGaps...))
-	if len(sourceGaps) > 0 {
-		return client.PromotionPlan{}, &promotionAPIError{
-			status:  409,
-			code:    "source_evidence_unavailable",
-			message: "source revision evidence is unavailable: " + sourceGaps[0].Item + " " + sourceGaps[0].ID,
-			details: sourceGaps,
-		}
+	verified, errEvidence := reader.Inspect(src.Rec, dest, promotion.ActionPromote, req.MaxDiffFiles)
+	if errEvidence != nil {
+		return client.PromotionPlan{}, promotionEvidenceError(errEvidence)
 	}
-	baseView := sourceView
-	if src.Rec.ID != destHeadID {
-		var baseGaps []client.PromotionGap
-		baseView, baseGaps = d.promotionViewFiles(destHeadRec, "base")
-		baseGaps = promotionNormalizeGaps(baseGaps)
-		if len(baseGaps) > 0 {
-			return client.PromotionPlan{}, &promotionAPIError{
-				status:  409,
-				code:    "source_evidence_unavailable",
-				message: "destination base revision evidence is unavailable: " + baseGaps[0].Item + " " + baseGaps[0].ID,
-				details: baseGaps,
-			}
-		}
-	}
-
-	openCommits, apiErr := d.promotionOpenCommits(destRepo, destBranch)
-	if apiErr != nil {
-		return client.PromotionPlan{}, apiErr
-	}
-	managedCommits := d.promotionManagedCommitDiagnostics(destRepo)
+	openCommits, managedCommits := verified.OpenCommits, verified.ManagedCommits
 	provenance, apiErr := d.promotionProvenance(src.Rec)
 	if apiErr != nil {
 		return client.PromotionPlan{}, apiErr
@@ -103,30 +56,9 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		rollbackRevision = new(destHeadID)
 	}
 
-	blocking := []client.PromotionBlocking{}
-	warnings := []string{}
-	if src.Rec.Empty && !req.AllowEmpty {
-		blocking = append(blocking, client.PromotionBlocking{
-			Code:    "source_empty",
-			Message: "source revision is empty; pass allowEmpty to promote it",
-		})
-	}
-	if src.Rec.Empty && req.AllowEmpty {
-		warnings = append(warnings, "source revision is empty and allowed by allowEmpty")
-	}
-	blocking = append(blocking, validationBlocking...)
-	warnings = append(warnings, validationWarnings...)
-	if len(openCommits) > 0 {
-		warnings = append(warnings, fmt.Sprintf("destination branch has %d open commit(s): %s; finishing them after expansion requires rebase",
-			len(openCommits), strings.Join(openCommits, ", ")))
-	}
-	if w := promotion.ManagedCommitWarning(destRepo, managedCommits); w != "" {
-		warnings = append(warnings, w)
-	}
-	blocking = promotionNormalizeBlocking(blocking)
-	warnings = promotionNormalizeStrings(warnings)
+	blocking, warnings := promotion.PlanNotices(promotion.ActionPromote, destRepo, src.Rec.Empty, req.AllowEmpty,
+		openCommits, managedCommits, validationBlocking, validationWarnings)
 
-	diff := promotionBuildDiff(baseView, sourceView, destHeadID, src.Rec.ID, req.MaxDiffFiles)
 	delivery := d.promotionDeliveryPreview(destRepo, destBranch, src.Rec.ID, noChanges)
 
 	gateReason := ""
@@ -176,7 +108,7 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 		Applyable:               len(blocking) == 0,
 		Blocking:                blocking,
 		Warnings:                warnings,
-		Diff:                    diff,
+		Diff:                    verified.Diff,
 		Provenance:              provenance,
 		Validation:              validation,
 		Downstream:              downstream,
@@ -197,164 +129,64 @@ func (d *daemon) buildPromotionPlan(req client.PromotionPlanRequest, sourceRef p
 	return plan, nil
 }
 
-// ---- source and destination resolution ----
+func (d *daemon) promotionEvidence() evidence.Reader { return evidence.Reader{Store: d.store} }
 
-func (d *daemon) promotionRepoExists(repo string) (bool, *promotionAPIError) {
-	_, err := d.store.BranchRefs(repo)
-	if err == nil {
-		return true, nil
-	}
-	if errors.Is(err, store.ErrNotFound) || promotionIsNotFound(err) {
-		return false, nil
-	}
-	return false, promotionErr(500, "internal_error", "inspect repo %q: %v", repo, err)
+func promotionEvidenceError(err *evidence.Error) *promotionAPIError {
+	return &promotionAPIError{status: err.Status, code: err.Code, message: err.Message, details: err.Details}
 }
 
-func (d *daemon) resolvePromotionSource(ref promotion.SourceRef) (promotionResolvedSource, *promotionAPIError) {
-	if ref.ExplicitCommit {
-		if ref.Repo != "" {
-			exists, apiErr := d.promotionRepoExists(ref.Repo)
-			if apiErr != nil {
-				return promotionResolvedSource{}, apiErr
-			}
-			if !exists {
-				return promotionResolvedSource{}, promotionErr(404, "source_not_found", "source repository %q not found", ref.Repo)
-			}
-			rec, err := d.store.LoadCommit(ref.Repo, ref.Ref)
-			if err != nil {
-				return promotionResolvedSource{}, promotionErr(404, "source_not_found", "source commit %q not found in repo %q", ref.Ref, ref.Repo)
-			}
-			if !rec.Finished {
-				return promotionResolvedSource{}, promotionErr(409, "source_unfinished", "source commit %q is not finished", rec.ID)
-			}
-			return promotionResolvedSource{
-				Rec:  rec,
-				Ref:  ref.Repo + "@" + ref.Ref,
-				Repo: ref.Repo,
-			}, nil
-		}
-		rec, err := d.store.LoadCommitByID(ref.Ref)
-		if err != nil {
-			return promotionResolvedSource{}, promotionErr(404, "source_not_found", "source commit %q not found", ref.Ref)
-		}
-		if !store.ValidName(rec.Repo) || rec.Repo == "spec" {
-			return promotionResolvedSource{}, promotionErr(400, "invalid_source_ref", "source commit %q is in an internal repository", ref.Ref)
-		}
-		if !rec.Finished {
-			return promotionResolvedSource{}, promotionErr(409, "source_unfinished", "source commit %q is not finished", rec.ID)
-		}
-		return promotionResolvedSource{
-			Rec:  rec,
-			Ref:  rec.Repo + "@" + rec.ID,
-			Repo: rec.Repo,
-		}, nil
-	}
-
-	exists, apiErr := d.promotionRepoExists(ref.Repo)
-	if apiErr != nil {
-		return promotionResolvedSource{}, apiErr
-	}
-	if !exists {
-		return promotionResolvedSource{}, promotionErr(404, "source_not_found", "source repository %q not found", ref.Repo)
-	}
-	if head, err := d.store.BranchHead(ref.Repo, ref.Ref); err == nil && head != "" {
-		rec, lerr := d.store.LoadCommit(ref.Repo, head)
-		if lerr != nil {
-			return promotionResolvedSource{}, promotionErr(404, "source_not_found", "source branch %q head commit %q not found", ref.Ref, head)
-		}
-		if !rec.Finished {
-			return promotionResolvedSource{}, promotionErr(409, "source_unfinished", "source branch %q head commit %q is not finished", ref.Ref, rec.ID)
-		}
-		return promotionResolvedSource{
-			Rec:    rec,
-			Ref:    ref.Repo + "@" + ref.Ref,
-			Repo:   ref.Repo,
-			Branch: ref.Ref,
-		}, nil
-	}
-	for _, tag := range []string{ref.Repo + "@" + ref.Ref, ref.Ref} {
-		data, err := d.store.GetTag(tag)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) || promotionIsNotFound(err) || os.IsNotExist(err) {
-				continue
-			}
-			// The tag ref exists but its payload blob is unreadable.
-			if strings.Contains(err.Error(), "tag") {
-				continue
-			}
-			return promotionResolvedSource{}, promotionErr(404, "source_not_found", "source tag %q is unreadable", tag)
-		}
-		payload := strings.TrimSpace(string(data))
-		if !store.IsCommitID(payload) {
-			return promotionResolvedSource{}, promotionErr(400, "invalid_source_ref", "tag %q does not reference a 16-hex commit id", tag)
-		}
-		rec, lerr := d.store.LoadCommit(ref.Repo, payload)
-		if lerr != nil {
-			return promotionResolvedSource{}, promotionErr(404, "source_not_found", "tag %q references commit %q which is not in repo %q", tag, payload, ref.Repo)
-		}
-		if !rec.Finished {
-			return promotionResolvedSource{}, promotionErr(409, "source_unfinished", "source commit %q is not finished", rec.ID)
-		}
-		return promotionResolvedSource{
-			Rec:  rec,
-			Ref:  ref.Repo + "@" + ref.Ref,
-			Repo: ref.Repo,
-		}, nil
-	}
-	return promotionResolvedSource{}, promotionErr(404, "source_not_found", "source revision %q not found in repo %q", ref.Ref, ref.Repo)
-}
-
-func (d *daemon) resolvePromotionDestination(ref promotion.DestinationRef, sourceRepo string) (repo, branch, canonical, headID string, headRec *store.CommitRec, apiErr *promotionAPIError) {
-	repo = ref.Repo
-	if ref.Bare {
-		if sourceRepo == "" {
-			return "", "", "", "", nil, promotionErr(400, "invalid_destination_ref", "bare destination branch requires a source repository")
-		}
-		repo = sourceRepo
-	}
-	if !store.ValidName(repo) || repo == "spec" {
-		return "", "", "", "", nil, promotionErr(400, "invalid_destination_ref", "invalid destination repository %q", repo)
-	}
-	branch = ref.Branch
-	exists, apiErr := d.promotionRepoExists(repo)
-	if apiErr != nil {
-		return "", "", "", "", nil, apiErr
-	}
-	if !exists {
-		return "", "", "", "", nil, promotionErr(404, "destination_repo_not_found", "destination repository %q not found", repo)
-	}
-	head, err := d.store.BranchHead(repo, branch)
+func (d *daemon) promotionDownstream(destRepo, destBranch, gateReason string) ([]client.PromotionDownstreamEntry, client.PromotionDownstreamSummary, *promotionAPIError) {
+	summary := client.PromotionDownstreamSummary{}
+	infos, err := d.listPipelinesFiltered(nil, "", true)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) || promotionIsNotFound(err) || os.IsNotExist(err) {
-			return "", "", "", "", nil, promotionErr(404, "destination_branch_not_found", "destination branch %q not found in repo %q", branch, repo)
-		}
-		return "", "", "", "", nil, promotionErr(500, "internal_error", "inspect destination branch %q: %v", branch, err)
+		return nil, summary, promotionErr(500, "internal_error", "list pipelines: %v", err)
 	}
-	if head == "" {
-		return "", "", "", "", nil, promotionErr(404, "destination_branch_not_found", "destination branch %q has no finished head", branch)
-	}
-	rec, err := d.store.LoadCommit(repo, head)
-	if err != nil || !rec.Finished {
-		return "", "", "", "", nil, promotionErr(404, "destination_branch_not_found", "destination branch %q has no finished head", branch)
-	}
-	return repo, branch, repo + "@" + branch, rec.ID, rec, nil
+	entries, summary := promotion.Downstream(infos, destRepo, destBranch, gateReason)
+	return entries, summary, nil
 }
 
-// promotionManagedCommitDiagnostics is the read-only destination-repository
-// scoped lifecycle count adapter for managed output commits.
-func (d *daemon) promotionManagedCommitDiagnostics(repo string) *client.PromotionManagedCommitDiagnostics {
-	if d.store == nil {
-		return nil
+func (d *daemon) promotionDeliveryPreview(repo, branch, resultRevision string, noChanges bool) client.PromotionDelivery {
+	key := publicationKey(repo, branch, resultRevision)
+	rec, existing := d.loadCommitDelivery(key)
+	preview := client.PromotionDelivery{
+		Key:      key,
+		Existing: existing,
+		Action:   "none",
 	}
-	sum := d.store.ManagedCommitSummaryForRepo(repo)
-	if sum.Total == 0 {
-		return nil
+	if existing {
+		preview.ExistingState = rec.State
 	}
-	return &client.PromotionManagedCommitDiagnostics{
-		Total:     sum.Total,
-		Open:      sum.Open,
-		Abandoned: sum.Abandoned,
-		Retained:  sum.Retained,
-		Discarded: sum.Discarded,
+	if noChanges {
+		preview.Notify = false
+		preview.Action = "none"
+		preview.Reason = "no-op promotion does not notify downstream"
+		return preview
 	}
+	if !existing {
+		preview.Notify = true
+		preview.Action = "create"
+		return preview
+	}
+	switch rec.State {
+	case deliveryDelivered:
+		preview.Notify = false
+		preview.Action = "already_delivered"
+		preview.Reason = "delivery already delivered for this revision"
+	case deliverySuppressed:
+		preview.Notify = true
+		preview.Action = "promote"
+	case deliveryPending, deliveryDelivering:
+		if rec.Notify {
+			preview.Notify = true
+			preview.Action = "resume"
+		} else {
+			preview.Notify = true
+			preview.Action = "promote"
+		}
+	default:
+		// Legacy/never-started record: Promoted() makes it pending+notify.
+		preview.Notify = true
+		preview.Action = "promote"
+	}
+	return preview
 }

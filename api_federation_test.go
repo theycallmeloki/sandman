@@ -13,7 +13,7 @@ func TestFederationStatusAPIDefaultOffAndOptIn(t *testing.T) {
 	t.Setenv(client.FederationPrototypeEnv, "")
 	d := &daemon{}
 	mux := http.NewServeMux()
-	d.registerFederationRoutes(mux)
+	d.registerStatusRoutes(mux)
 
 	fetch := func() client.FederationStatus {
 		t.Helper()

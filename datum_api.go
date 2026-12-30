@@ -164,7 +164,7 @@ func datumInfo(id string, st datumState, jobOutputCommit string) client.DatumInf
 	info.OutputCommit = firstNonEmpty(st.OutputCommit, jobOutputCommit)
 	info.CarriedFromJob = st.CarriedFromJob
 	info.CarriedFromOutputCommit = st.CarriedFromOutputCommit
-	idn := st.executionIdentity()
+	idn := st.ExecutionIdentity()
 	if idn.PipelineVersion != 0 || idn.SpecCommit != "" || idn.TransformHash != "" ||
 		idn.ImageDigest != "" || idn.ExecutionConfigHash != "" {
 		info.ExecutionIdentity = &idn

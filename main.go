@@ -1,11 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -35,7 +33,7 @@ var Version = "0.0.1"
 var (
 	// addrFlag selects the control plane for the data-plane verbs
 	// (internal/cli); it defaults to the local daemon port.
-	addrFlag = flag.String("addr", defaultAddr(), "control-plane address (data-plane verbs)")
+	addrFlag = flag.String("addr", cli.DefaultAddr(), "control-plane address (data-plane verbs)")
 	// auth flags attach HTTP Basic Auth to every control-plane request.
 	// Env fallbacks are applied after parsing so a flag default never
 	// echoes a credential in help output.
@@ -58,13 +56,6 @@ var rootAuthToken, rootAuthTokenFile string
 // after-verb resolution must not replace them unless it was given its
 // own auth flag.
 var leadingAuthConfigured bool
-
-func defaultAddr() string {
-	if a := os.Getenv("SANDMAN_ADDR"); a != "" {
-		return a
-	}
-	return "127.0.0.1:" + strconv.Itoa(DefaultPort)
-}
 
 // newRootCmd assembles the whole CLI: the fleet/runtime verbs (raw flag
 // passthrough) and the cobra data-plane subtree.
@@ -119,11 +110,11 @@ func newRootCmd() *cobra.Command {
 		{"daemon", cmdDaemon},
 		{"worker", cmdWorker},
 		{"run", cmdRun},
-		{"nodes", cmdNodes},
-		{"stats", cmdStats},
-		{"dashboard", cmdDashboard},
-		{"attach", cmdAttach},
-		{"detach", cmdDetach},
+		{"nodes", cli.Nodes},
+		{"stats", cli.Stats},
+		{"dashboard", cli.Dashboard},
+		{"attach", cli.Attach},
+		{"detach", cli.Detach},
 		{"update", cmdUpdate},
 	} {
 		c := &cobra.Command{
@@ -248,49 +239,6 @@ func usage() {
 	fmt.Fprint(os.Stderr, cli.StaticUsage(cli.DefaultState()))
 }
 
-// flagHelpRequested reports whether args asks for help before a "--"
-// terminator (legacy verbs pass raw args to their own flag sets).
-func flagHelpRequested(args []string) bool {
-	for _, a := range args {
-		if a == "--" {
-			return false
-		}
-		switch a {
-		case "-h", "-help", "--help":
-			return true
-		}
-	}
-	return false
-}
-
-// handleLegacyHelp intercepts -h/--help for legacy DisableFlagParsing verbs
-// and renders cobra-style help on stdout (exit 0), preserving the verb's own
-// flag list instead of writing stdlib flag usage to stderr.
-func handleLegacyHelp(fs *flag.FlagSet, args []string) bool {
-	if !flagHelpRequested(args) {
-		return false
-	}
-	m, ok := cli.CommandMetadataFor(fs.Name())
-	if !ok {
-		m = cli.CommandMetadata{Path: fs.Name(), Short: fs.Name()}
-	}
-	fmt.Println(m.Short)
-	fmt.Println()
-	fmt.Println("Usage:")
-	fmt.Printf("  sandman %s [flags]\n", m.Synopsis())
-	fmt.Println()
-	fmt.Println("Flags:")
-	fs.SetOutput(os.Stdout)
-	fs.PrintDefaults()
-	fmt.Printf("  -h, --help   help for %s\n", fs.Name())
-	if strings.TrimSpace(m.Example) != "" {
-		fmt.Println()
-		fmt.Println("Examples:")
-		fmt.Println(strings.TrimRight(m.Example, "\n"))
-	}
-	return true
-}
-
 type multiFlag []string
 
 func (m *multiFlag) String() string { return strings.Join(*m, ",") }
@@ -303,11 +251,11 @@ func cmdRun(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	worker := fs.String("worker", "", "run ad hoc on this worker (name from the daemon host registry)")
-	addr := fs.String("addr", defaultAddr(), "control-plane address for --worker (default $SANDMAN_ADDR or 127.0.0.1:4242)")
+	addr := fs.String("addr", cli.DefaultAddr(), "control-plane address for --worker (default $SANDMAN_ADDR or 127.0.0.1:4242)")
 	var env multiFlag
 	fs.Var(&env, "e", "env K=V (repeatable)")
 	fs.Var(&env, "env", "env K=V (repeatable)")
-	if handleLegacyHelp(fs, args) {
+	if cli.HandleLegacyHelp(fs, args) {
 		return
 	}
 	fs.Parse(args)
@@ -327,100 +275,7 @@ func cmdRun(args []string) {
 	if len(rest) < 4 || rest[1] != "--" {
 		die("usage: sandman run [-e K=V] <node> -- <image> <cmd...>\n       sandman run --worker <name> [-e K=V] -- <image> <cmd...>", 2)
 	}
-	clientRun(rest[0], *state, rest[2], []string(env), rest[3:])
-}
-
-func cmdStats(args []string) {
-	fs := flag.NewFlagSet("stats", flag.ExitOnError)
-	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
-	if handleLegacyHelp(fs, args) {
-		return
-	}
-	fs.Parse(args)
-	clientStats(*state)
-}
-
-func cmdNodes(args []string) {
-	fs := flag.NewFlagSet("nodes", flag.ExitOnError)
-	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
-	addr := fs.String("addr", defaultAddr(), "control-plane address (default $SANDMAN_ADDR or 127.0.0.1:4242)")
-	local := fs.Bool("local", false, "browse mDNS and local registry files instead of asking the daemon")
-	asJSON := fs.Bool("json", false, "emit JSON instead of a table")
-	if handleLegacyHelp(fs, args) {
-		return
-	}
-	fs.Parse(args)
-	if !*local {
-		hosts, err := cli.ClientForAddr(*addr).Hosts()
-		if err == nil {
-			if *asJSON {
-				b, _ := json.MarshalIndent(hosts, "", "  ")
-				fmt.Println(string(b))
-				return
-			}
-			rows := make([][]string, 0, len(hosts))
-			for _, h := range hosts {
-				var gpus []string
-				for _, g := range h.Gpus {
-					s := fmt.Sprintf("%d %s", g.Index, g.Name)
-					if g.Busy {
-						s += " (busy)"
-					}
-					gpus = append(gpus, s)
-				}
-				rows = append(rows, []string{h.Name, h.Addr, strings.Join(h.Labels, ","), strings.Join(gpus, ", "), h.Seen})
-			}
-			cli.RenderTable([]string{"NAME", "ADDR", "LABELS", "GPUS", "SEEN"}, rows)
-			if len(rows) == 0 {
-				fmt.Println("no registered hosts")
-				return
-			}
-			// ADDR is what the control plane dials to place work, not a job
-			// endpoint: `run` speaks the job protocol, which the daemon
-			// serves on :4242 — a worker's endpoint answers the placement
-			// API only, so pointing `run` at it is rejected.
-			fmt.Println("\nADDR is where the control plane places work. `sandman run` targets a daemon")
-			fmt.Println("(or any host:port speaking the job protocol); work on a worker is placed by a pipeline.")
-			return
-		}
-		// daemon unreachable: fall back to the local mDNS browse
-		fmt.Fprintf(os.Stderr, "sandman: daemon not reachable at %s — falling back to local browse\n", *addr)
-	}
-	clientNodes(*state)
-}
-
-func cmdAttach(args []string) {
-	fs := flag.NewFlagSet("attach", flag.ExitOnError)
-	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
-	if handleLegacyHelp(fs, args) {
-		return
-	}
-	fs.Parse(args)
-	rest := fs.Args()
-	if len(rest) != 2 {
-		die("usage: sandman attach <name> <addr>", 2)
-	}
-	if err := addStatic(*state, rest[0], rest[1]); err != nil {
-		die("attach: "+err.Error(), 1)
-	}
-	fmt.Printf("attached %s -> %s\n", rest[0], rest[1])
-}
-
-func cmdDetach(args []string) {
-	fs := flag.NewFlagSet("detach", flag.ExitOnError)
-	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
-	if handleLegacyHelp(fs, args) {
-		return
-	}
-	fs.Parse(args)
-	rest := fs.Args()
-	if len(rest) != 1 {
-		die("usage: sandman detach <name>", 2)
-	}
-	if err := removeStatic(*state, rest[0]); err != nil {
-		die("detach: "+err.Error(), 1)
-	}
-	fmt.Printf("detached %s\n", rest[0])
+	cli.RunPeer(newID(sanitizeName(hostname()), ""), rest[0], *state, rest[2], []string(env), rest[3:])
 }
 
 func hostname() string {
@@ -433,4 +288,9 @@ func hostname() string {
 
 func sanitizeName(s string) string {
 	return strings.ReplaceAll(s, ".", "-")
+}
+
+func die(msg string, code int) {
+	fmt.Fprintln(os.Stderr, "sandman:", msg)
+	os.Exit(code)
 }

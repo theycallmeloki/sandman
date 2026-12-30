@@ -24,24 +24,16 @@ import (
 	"time"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
 	"sandman/internal/jobs"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/placement"
 	"sandman/internal/quality"
 	"sandman/internal/store"
 )
 
-// preparedJobInputs is the immutable input a job executes against: its
-// normalized sides, frozen heads, resolved views, log datum set, and the
-// enumerated datum set with content hashes.
-type preparedJobInputs struct {
-	Sides     []client.Input
-	TopHeads  []client.Commit
-	Views     map[string]map[string]store.ViewEntry
-	Bindings  []inputBinding
-	LogDatums []datumRef
-	Datums    []datum
-}
+type preparedJobInputs = datumplan.Inputs
 
 // jobInputPreparer materializes the job's frozen execution request into
 // views/heads and enumerates the datum set (including union, join, group,
@@ -50,43 +42,7 @@ type jobInputPreparer interface {
 	Prepare(pl pipelineRec, rec *jobRec) (*preparedJobInputs, error)
 }
 
-// dedupPlan is the job's execution plan over the pipeline's dedup table:
-// the table itself (shared with the live execution context so the merge and
-// settlement see one map), the datums still to run, and the carried-forward
-// skipped set.
-type dedupPlan struct {
-	Table   map[string]datumState
-	Todo    []datum
-	Skipped map[string]bool
-	// Policy is the job's effective side-effect policy, Identity its
-	// recorded execution identity, DedupNamespace the isolated cache
-	// namespace for historical jobs ("" for live), and Err any dispatch-time
-	// policy/carried-output verification failure that must settle the job
-	// before execution.
-	Policy         *client.SideEffectPolicy
-	Identity       client.ExecutionIdentity
-	DedupNamespace string
-	Err            error
-	// Decisions records the cache/reuse decision observed for each datum
-	// when this plan ran. Finalization stamps each decision onto the job's
-	// immutable DatumResults so historical explanation reads observed
-	// execution-time evidence instead of reconstructing it.
-	Decisions map[string]datumCacheDecision
-}
-
-// datumDecision builds a recorded decision, carrying the prior durable
-// result and its producing job identity still visible in the cache table
-// at planning time. The identity stays absent for legacy cache entries that
-// did not record one.
-func datumDecision(reason, source string, prior *datumState) datumCacheDecision {
-	dec := datumCacheDecision{Reason: reason, Source: source}
-	if prior != nil {
-		dec.PreviousOutcome = prior.Outcome
-		dec.PreviousOutputCommit = firstNonEmpty(prior.OutputCommit, prior.CarriedFromOutputCommit)
-		dec.PriorJobID = prior.producerJobID()
-	}
-	return dec
-}
+type dedupPlan = datumplan.CachePlan
 
 // jobDedupPlanner applies dedup and replay selection to a prepared datum
 // set, records the per-datum skipped state on the job, seeds placeholder
@@ -426,7 +382,7 @@ type daemonJobLifecycle struct{ d *daemon }
 
 func (l daemonJobLifecycle) JobDir(id string) string { return l.d.jobDir(id) }
 func (l daemonJobLifecycle) Gate(pipeline string) jobSlotGate {
-	return daemonJobSlotGate{g: l.d.jobGate(pipeline)}
+	return l.d.jobGate(pipeline)
 }
 func (l daemonJobLifecycle) Persist(rec *jobRec, stage string) error {
 	if jobIsHistoricalRec(rec) {
@@ -454,11 +410,6 @@ func (l daemonJobLifecycle) RecordQuality(pipeline string, q *client.JobQuality)
 	l.d.recordPipelineQuality(pipeline, q)
 }
 
-type daemonJobSlotGate struct{ g *jobGate }
-
-func (g daemonJobSlotGate) Enter(rj *runningJob) bool { return g.g.enter(rj) }
-func (g daemonJobSlotGate) Release()                  { g.g.release() }
-
 // daemonJobInputPreparer materializes the frozen execution request through
 // internal/execution and enumerates the datum engine's work units.
 type daemonJobInputPreparer struct{ d *daemon }
@@ -476,7 +427,7 @@ func (p daemonJobInputPreparer) Prepare(pl pipelineRec, rec *jobRec) (*preparedJ
 	// missing binding entry is an unsatisfied execution request. Nested
 	// cross/join/group/union leaves are all bound at job creation, with
 	// their view keys preserved.
-	req := jobExecutionRequest(rec)
+	req := jobrecord.ExecutionRequest(rec)
 	in := pl.Pipeline.Input
 	if rec.ExecutionPlan != nil {
 		if req.Input == nil {
@@ -488,63 +439,11 @@ func (p daemonJobInputPreparer) Prepare(pl pipelineRec, rec *jobRec) (*preparedJ
 	if err != nil {
 		return nil, err
 	}
-	out := &preparedJobInputs{
-		Sides:     mat.Sides,
-		TopHeads:  mat.TopHeads,
-		Views:     mat.Views,
-		Bindings:  mat.Bindings,
-		LogDatums: mat.LogDatums,
+	chunkSpec := pl.Pipeline.ChunkSpec
+	if rec.ExecutionPlan != nil {
+		chunkSpec = rec.ExecutionPlan.Resources.ChunkSpec
 	}
-	sides := mat.Sides
-	views := mat.Views
-	topHeads := mat.TopHeads
-	sideLists := make([][]datumSide, len(sides))
-	for i, s := range sides {
-		if len(s.Union) > 0 {
-			// a union member of a cross contributes its own merged datums
-			// even though it has no single head commit
-			var us []datumSide
-			for _, dt := range p.d.unionDatums(views, &s) {
-				us = append(us, dt.Sides[0])
-			}
-			sideLists[i] = us
-			continue
-		}
-		head := topHeads[i]
-		if head.ID == "" {
-			continue
-		}
-		view := views[s.Name]
-		sd := enumerateDatums(view, s.Glob)
-		chunkSpec := pl.Pipeline.ChunkSpec
-		if rec.ExecutionPlan != nil {
-			chunkSpec = rec.ExecutionPlan.Resources.ChunkSpec
-		}
-		sd = chunkSideDatums(sd, chunkSpec, view)
-		for j := range sd {
-			sd[j].Name = s.Name
-		}
-		sideLists[i] = sd
-	}
-	var datums []datum
-	switch {
-	case len(in.Union) > 0:
-		datums = p.d.unionDatums(views, in)
-	case len(in.Join) > 0:
-		datums = joinDatums(views, sides)
-	case len(in.Group) > 0:
-		datums = groupDatums(views, sides)
-	default:
-		datums = crossDatums(sideLists)
-	}
-	for i := range datums {
-		if len(datums[i].Sides) == 1 && datums[i].Sides[0].Merge != nil {
-			continue // a union datum already carries its merged content hash
-		}
-		datums[i].Hash = datumHash(p.d.store, views, datums[i])
-	}
-	out.Datums = datums
-	return out, nil
+	return datumplan.Prepare(p.d.store, in, mat, chunkSpec), nil
 }
 
 // daemonJobDedupPlanner applies the pipeline dedup table and the job's
@@ -552,12 +451,10 @@ func (p daemonJobInputPreparer) Prepare(pl pipelineRec, rec *jobRec) (*preparedJ
 type daemonJobDedupPlanner struct{ d *daemon }
 
 func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *preparedJobInputs) *dedupPlan {
-	rec.DatumStates = map[string]string{}
-	skipped := map[string]bool{}
-	decisions := map[string]datumCacheDecision{}
 	policy, perr := resolveJobSideEffectPolicy(rec, pl)
 	if perr != nil {
-		return &dedupPlan{Table: map[string]datumState{}, Skipped: skipped, Decisions: decisions, Err: perr}
+		rec.DatumStates = map[string]string{}
+		return &dedupPlan{Table: map[string]datumState{}, Skipped: map[string]bool{}, Decisions: map[string]datumCacheDecision{}, Err: perr}
 	}
 	identity := computeJobExecutionIdentity(pl, rec)
 	if rec.ExecutionIdentity == nil && identity.Key() != "" {
@@ -576,137 +473,20 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 	} else {
 		dedup = p.d.loadDedup(pl.Pipeline.Name)
 	}
-	reprocess := pl.Pipeline.Reprocess
-	cacheNone := (rec.ExecutionPlan != nil && rec.ExecutionPlan.CachePolicy.Mode == execution.CachePolicyNone) ||
-		(rec.ExecutionPlan == nil && (pl.Pipeline.Service != nil || pl.Pipeline.Spout != nil))
-
-	// Failed-only replay: only the explicitly selected failed datums from
-	// the original execution are executed. Every other datum is carried
-	// from the original job's immutable per-datum results (validated
-	// against the recorded identity), never from the live dedup table.
-	// Full replay executes every selected datum (no live dedup skip).
-	var replayOnly map[string]bool
-	if rec.ReplayMode == client.ReplayModeFailedOnly && rec.ReplayOf != "" {
-		replayOnly = make(map[string]bool, len(rec.ReplayOnlyDatums))
-		for _, id := range rec.ReplayOnlyDatums {
-			replayOnly[id] = true
-		}
-	}
 	var orig *jobRec
-	if policy.Historical && replayOnly != nil {
+	if policy.Historical && rec.ReplayMode == client.ReplayModeFailedOnly && rec.ReplayOf != "" {
 		loaded, err := p.d.loadJobRec(rec.ReplayOf)
 		if err != nil {
-			return &dedupPlan{Table: dedup, Skipped: skipped, Err: fmt.Errorf("load original job %s for carried replay outputs: %w", rec.ReplayOf, err)}
+			rec.DatumStates = map[string]string{}
+			return &dedupPlan{Table: dedup, Skipped: map[string]bool{}, Err: fmt.Errorf("load original job %s for carried replay outputs: %w", rec.ReplayOf, err)}
 		}
 		orig = loaded
 	}
-	var todo []datum
-	for _, dt := range inputs.Datums {
-		if replayOnly != nil && !replayOnly[dt.ID] {
-			if orig == nil {
-				return &dedupPlan{Table: dedup, Skipped: skipped, Decisions: decisions, Err: fmt.Errorf("datum %s: original job %s is unavailable for carried replay outputs", dt.ID, rec.ReplayOf)}
-			}
-			st, _, err := carriedReplayDatumResult(orig, identity, dt.ID)
-			if err != nil {
-				return &dedupPlan{Table: dedup, Skipped: skipped, Decisions: decisions, Err: err}
-			}
-			st.Outcome = stateSkipped
-			dec := datumDecision(client.IncrementalReasonCarriedReplayResult, "carried_replay", &st)
-			dec.PriorJobID = rec.ReplayOf
-			decisions[dt.ID] = dec
-			dedup[dt.ID] = st
-			rec.DatumStates[dt.ID] = stateSkipped
-			skipped[dt.ID] = true
-			continue
-		}
-		if policy.Historical {
-			forceExecute := rec.ReplayOf != "" // full replay and selected failed-only datums always execute
-			if !forceExecute && historicalDedupSkip(dedup, reprocess, dt, identity) &&
-				p.d.historicalCacheEntryAvailable(dedup[dt.ID]) {
-				prior := dedup[dt.ID]
-				decisions[dt.ID] = datumDecision(client.IncrementalReasonHistoricalDedupHit, "historical_dedup", &prior)
-				rec.DatumStates[dt.ID] = stateSkipped
-				skipped[dt.ID] = true
-				continue
-			}
-			prior, hadPrior := dedup[dt.ID]
-			switch {
-			case replayOnly != nil && replayOnly[dt.ID]:
-				decisions[dt.ID] = datumDecision(client.IncrementalReasonFailedOnlySelected, "replay", &prior)
-			case rec.ReplayOf != "":
-				decisions[dt.ID] = datumDecision(client.IncrementalReasonReplayForceExecute, "replay", &prior)
-			case hadPrior:
-				var dec datumCacheDecision
-				switch {
-				case prior.Hash != "" && dt.Hash != "" && prior.Hash != dt.Hash:
-					dec = datumDecision(client.IncrementalReasonCacheMissInputChanged, "cache", &prior)
-				case prior.Outcome != "" && prior.Outcome != stateSuccess:
-					dec = datumDecision(client.IncrementalReasonCacheMissPrevFailure, "cache", &prior)
-				default:
-					got := prior.executionIdentity()
-					if !got.Complete() || !identity.Complete() {
-						dec = datumDecision(client.IncrementalReasonCacheMissIdentityUnavail, "historical_dedup", &prior)
-					} else if fields := identityMismatchReasons(got, identity); len(fields) > 0 {
-						dec = datumDecision(client.IncrementalReasonCacheMissIdentityMismatch, "historical_dedup", &prior)
-						dec.MismatchFields = fields
-					} else if !p.d.historicalCacheEntryAvailable(prior) {
-						dec = datumDecision(client.IncrementalReasonCacheEntryUnavailable, "historical_dedup", &prior)
-					} else {
-						dec = datumDecision(client.IncrementalReasonUnknown, "none", &prior)
-					}
-				}
-				decisions[dt.ID] = dec
-			default:
-				decisions[dt.ID] = datumDecision(client.IncrementalReasonNewDatum, "cache", nil)
-			}
-			// A datum that runs this job cannot inherit a stale historical
-			// cache result (wrong files/outcome could leak into merge).
-			fresh := datumState{Hash: dt.Hash, ProducerJobID: rec.ID}
-			fresh.setExecutionIdentity(identity)
-			dedup[dt.ID] = fresh
-			todo = append(todo, dt)
-			continue
-		}
-		if dedupSkip(dedup, reprocess, dt) {
-			prior := dedup[dt.ID]
-			decisions[dt.ID] = datumDecision(client.IncrementalReasonLiveDedupHit, "live_dedup", &prior)
-			rec.DatumStates[dt.ID] = stateSkipped
-			skipped[dt.ID] = true
-			continue
-		}
-		prior, hadPrior := dedup[dt.ID]
-		switch {
-		case !policy.Historical && !cacheNone && reprocess && (rec.Version == 0 || rec.Version == pl.Version):
-			decisions[dt.ID] = datumDecision(client.IncrementalReasonReprocessRequested, "pipeline", &prior)
-		case !hadPrior:
-			decisions[dt.ID] = datumDecision(client.IncrementalReasonNewDatum, "cache", nil)
-		case prior.Hash != "" && dt.Hash != "" && prior.Hash != dt.Hash:
-			decisions[dt.ID] = datumDecision(client.IncrementalReasonCacheMissInputChanged, "cache", &prior)
-		case prior.Outcome != "" && prior.Outcome != stateSuccess:
-			decisions[dt.ID] = datumDecision(client.IncrementalReasonCacheMissPrevFailure, "cache", &prior)
-		case cacheNone:
-			decisions[dt.ID] = datumDecision(client.IncrementalReasonCachePolicyNone, "policy", &prior)
-		default:
-			decisions[dt.ID] = datumDecision(client.IncrementalReasonUnknown, "none", &prior)
-		}
-		if _, ok := dedup[dt.ID]; !ok {
-			var inputFiles []fileRef
-			for _, sd := range dt.Sides {
-				for _, f := range sd.Files {
-					e := inputs.Views[sd.Name][f]
-					if h, err := e.Hash(p.d.store); err == nil {
-						inputFiles = append(inputFiles, fileRef{Path: f, Hash: h, Size: e.Size()})
-					}
-				}
-			}
-			dedup[dt.ID] = datumState{Hash: dt.Hash, InputFiles: inputFiles, ProducerJobID: rec.ID}
-		}
-		todo = append(todo, dt)
+	request := datumplan.CacheRequest{
+		Pipeline: pl.Pipeline, Version: pl.Version, Policy: policy, Identity: identity,
+		Table: dedup, Namespace: namespace, Original: orig, Available: p.d.historicalCacheEntryAvailable,
 	}
-	return &dedupPlan{
-		Table: dedup, Todo: todo, Skipped: skipped, Decisions: decisions,
-		Policy: &policy, Identity: identity, DedupNamespace: namespace,
-	}
+	return request.Select(p.d.store, rec, inputs)
 }
 
 // daemonJobPlacer implements placement, GPU reservation, the crashed/running
@@ -863,7 +643,7 @@ func (p daemonJobEnvironmentProvisioner) Build(pl pipelineRec, id, outDir, outCo
 	jx := &jobExec{
 		d: p.d, pl: pl, id: id, outDir: outDir, views: inputs.Views,
 		viewDirs: map[string]string{}, dedup: plan.Table, rj: rj, host: place.Host, gpus: place.Gpus,
-		transformHash: transformHash(pl.Pipeline.Transform),
+		transformHash: datumplan.TransformHash(pl.Pipeline.Transform),
 		identity:      plan.Identity,
 	}
 	if plan.Policy != nil {
@@ -1103,7 +883,7 @@ func (f daemonJobSettlementFactory) New(pl pipelineRec, rec *jobRec, outDir stri
 		settlement.Recorder.Persist = func(stage string) error {
 			terminal := rec.State == stateSuccess || rec.State == stateFailure || rec.State == stateKilled
 			if terminal && recordQualityAllowed && rec.Quality != nil {
-				f.d.recordPipelineQuality(pl.Pipeline.Name, cloneJobQuality(rec.Quality))
+				f.d.recordPipelineQuality(pl.Pipeline.Name, jobrecord.CloneQuality(rec.Quality))
 			}
 			return origPersist(stage)
 		}

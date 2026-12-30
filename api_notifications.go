@@ -100,3 +100,22 @@ func (d *daemon) notificationsTestH(w http.ResponseWriter, r *http.Request) erro
 	writeJSON(w, st)
 	return nil
 }
+
+func (d *daemon) setNotificationConfig(cfg client.NotificationConfig) (client.NotificationStatus, error) {
+	m, err := d.notificationManager()
+	if err != nil {
+		return client.NotificationStatus{}, err
+	}
+	if m == nil {
+		return client.NotificationStatus{}, fmt.Errorf("notification state directory is unavailable")
+	}
+	return m.SetConfig(cfg)
+}
+
+func (d *daemon) notificationStatus() (client.NotificationStatus, error) {
+	m, err := d.notificationManager()
+	if err != nil {
+		return client.NotificationStatus{}, err
+	}
+	return m.Status(), nil
+}

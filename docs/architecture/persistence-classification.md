@@ -37,9 +37,10 @@ call is wrapped in a named logged best-effort helper.
 
 ### Job records
 
-Helper: `saveJob` (`job_store.go`) writes `<state>/jobs/<id>/job.json` atomically
-via tmp+rename. It also updates the in-memory active/output indexes and wakes
-blocking waits only after the rename succeeds.
+The daemon's `saveJob` function in `job_store.go` delegates file writes to
+`internal/jobs/record`. Each write stages a separate file in the job directory
+and atomically renames it to `<state>/jobs/<id>/job.json`. The daemon updates
+the active and output indexes and wakes waiters only after the rename succeeds.
 
 | Call site | Role | Classification | Handling |
 | --- | --- | --- | --- |
@@ -121,7 +122,7 @@ must no longer be swallowed.
 | `cron.go` `deriveCronRepos` / `ensureDerivedRepo` | derived cron input repo | authoritative repo metadata | checks `RepoDir`; creates only when absent; `deriveCronRepos` returns errors and `applyCreate`/`applyUpdate` propagate them |
 | `git.go` `deriveGitRepos` | derived git input repo | authoritative repo metadata | uses `ensureDerivedRepo`; errors propagate through pipeline create/update |
 | `cron.go` `cronTick` overwrite tombstone | tick revision files | authoritative revision assembly | `store.DeleteFile` error aborts the tick callback with a logged diagnostic; no partial tick publishes |
-| `registry.go` `writeSnapshot` | `<state>/registry` peer snapshot | rebuildable/ephemeral fleet view | explicit write/rename checks log with context; failed temp is removed |
+| `internal/peer/registry.go` `WriteSnapshot` | `<state>/registry` peer snapshot | rebuildable/ephemeral fleet view | explicit write/rename checks log with context; failed temp is removed |
 | `api.go` `deleteSecretH` | `<state>/secrets/<name>.json` | authoritative deletion | `os.Remove` checked; only `ENOENT` is idempotent, other errors return to the caller |
 
 The persistence guard enforces the authoritative helper set changed in this

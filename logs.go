@@ -295,7 +295,7 @@ func (d *daemon) logJobIDs(f *logFilter) ([]string, error) {
 		return nil, nil
 	}
 	cfg := d.logConfig()
-	jobs, err := d.jobIndexJobsByPipeline(f.pipeline, cfg.QueryMaxJobs)
+	jobs, err := d.jobIndex().JobsByPipeline(f.pipeline, cfg.QueryMaxJobs)
 	if err != nil {
 		return nil, err
 	}

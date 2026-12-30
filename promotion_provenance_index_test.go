@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"sandman/client"
+	jobrecord "sandman/internal/jobs/record"
+	"sandman/internal/promotion"
 	"sandman/internal/provenance"
 	"sandman/internal/quality"
 	"sandman/internal/store"
@@ -168,7 +170,7 @@ func promotionReconstructProvenance(t *testing.T, d *daemon, sourceRec *store.Co
 		if err != nil {
 			continue
 		}
-		rec, derr := decodeJobRec(b)
+		rec, derr := jobrecord.Decode(b)
 		if derr != nil {
 			var minimal struct {
 				OutputCommit string `json:"outputCommit"`
@@ -268,12 +270,12 @@ func promotionReconstructProvenance(t *testing.T, d *daemon, sourceRec *store.Co
 			InputBindings:           bindings,
 			InputCommits:            inputCommits,
 			Finished:                rec.Finished,
-			Datums:                  promotionDatumCounts(rec),
-			PartialOutput:           promotionProducerPartialOutput(rec),
+			Datums:                  jobrecord.PromotionDatumCounts(rec),
+			PartialOutput:           jobrecord.PartialOutput(rec),
 			Eligible:                true,
 			BlockingReasons:         []string{},
 			QualityState:            qualitySummaryState,
-			QualityContract:         promotionQualityContract(rec.QualityContract),
+			QualityContract:         quality.ToPromotionContract(rec.QualityContract),
 			ProducerRecordAvailable: true,
 		})
 	}
@@ -308,7 +310,7 @@ func promotionReconstructProvenance(t *testing.T, d *daemon, sourceRec *store.Co
 				Eligible:             false,
 				BlockingReasons:      []string{"manifest_missing", "producer_state_missing"},
 				QualityState:         c.Outcome,
-				QualityContract:      promotionQualityContract(c),
+				QualityContract:      quality.ToPromotionContract(c),
 			})
 		}
 	}
@@ -318,7 +320,7 @@ func promotionReconstructProvenance(t *testing.T, d *daemon, sourceRec *store.Co
 		}
 		return prov.ProducerJobs[i].Pipeline < prov.ProducerJobs[j].Pipeline
 	})
-	prov.Unavailable = promotionNormalizeGaps(gaps)
+	prov.Unavailable = promotion.NormalizeGaps(gaps)
 	prov.Complete = len(prov.Unavailable) == 0
 	return prov
 }

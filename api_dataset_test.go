@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/dataset"
 )
 
 func datasetTestCommit(t *testing.T, d *daemon, repo, branch string, writes map[string]string, deletes []string, provenance []string) client.Commit {
@@ -225,7 +226,7 @@ func TestDatasetDiffRevisionsRenamesAndPagination(t *testing.T) {
 	// Excessive limit is capped server-side.
 	var capped client.DatasetDiff
 	code = datasetTestGet(t, h, "/api/v1/datasets/diff?fromRepo=big&fromRef="+big1.ID+"&toRepo=big&toRef=master&limit=5000", &capped)
-	if code != http.StatusOK || capped.Limit != datasetMaxDiffLimit || len(capped.Changes) != 25 || capped.HasMore {
+	if code != http.StatusOK || capped.Limit != dataset.MaxDiffLimit || len(capped.Changes) != 25 || capped.HasMore {
 		t.Fatalf("capped diff = status %d limit %d changes %d hasMore %t", code, capped.Limit, len(capped.Changes), capped.HasMore)
 	}
 

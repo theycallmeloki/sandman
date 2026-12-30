@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/peer"
 	"sandman/internal/store"
 )
 
@@ -590,7 +591,7 @@ func diNewFullDaemon(t *testing.T) (*daemon, *client.Client, *httptest.Server) {
 		}
 	}
 	d := &daemon{
-		reg:     newRegistry(state, "di-test"),
+		reg:     peer.NewRegistry(state, "di-test"),
 		state:   state,
 		name:    "di-test",
 		store:   store.New(filepath.Join(state, "store")),

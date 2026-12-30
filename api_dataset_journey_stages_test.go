@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/revision"
 )
 
 func TestDatasetJourneyStageBuildersConsumeSharedContextAndMatchAggregate(t *testing.T) {
@@ -83,7 +84,7 @@ func TestDatasetJourneyStageBuildersConsumeSharedContextAndMatchAggregate(t *tes
 func TestJourneyStageBuildersBoundsAndGaps(t *testing.T) {
 	ref := client.DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: "commit-2222", Branch: "master"}
 	base := &journeyState{
-		resolved:  datasetResolvedRevision{Ref: ref},
+		resolved:  revision.ResolvedRevision{Ref: ref},
 		requested: journeyRequestedRef{Repo: "data", Ref: "master", Base: "base"},
 		limits:    journeyLimits{JobsLimit: 10, EvaluationsLimit: 5, MaxFiles: 2, MaxRows: 3, MaxBytes: 100},
 		overview: client.DatasetOverview{

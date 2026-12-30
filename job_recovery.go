@@ -4,7 +4,6 @@ package main
 // reconciliation, background respawn, and the lock-free panic wedge-breaker.
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -14,36 +13,6 @@ import (
 
 	"sandman/client"
 )
-
-// jobRecoveryService is the narrow job-recovery boundary: startup stale-job
-// repair and managed-output reconciliation, background respawn, and the
-// panic wedge-breaker. The production adapter preserves the existing startup
-// ordering, idempotence, and evidence retention.
-type jobRecoveryService interface {
-	MarkStale()
-	ReconcileManagedOutputs()
-	RespawnBackgroundJobs()
-	SettlePanicked(id string)
-}
-
-// daemonJobRecovery is the production adapter over the daemon's existing
-// job recovery helpers.
-type daemonJobRecovery struct{ d *daemon }
-
-func (r daemonJobRecovery) MarkStale() { r.d.markStaleJobsFailed() }
-
-func (r daemonJobRecovery) ReconcileManagedOutputs() {
-	r.d.reconcileManagedOutputCommits()
-}
-
-func (r daemonJobRecovery) RespawnBackgroundJobs() { r.d.respawnBackgroundJobs() }
-
-func (r daemonJobRecovery) SettlePanicked(id string) { r.d.settlePanicJob(id) }
-
-// jobRecovery returns the daemon's production recovery service.
-func (d *daemon) jobRecovery() jobRecoveryService {
-	return daemonJobRecovery{d: d}
-}
 
 // markStaleJobsFailed repairs the state after a daemon restart: only
 // committed state survives a control-plane restart, so a job that was
@@ -70,28 +39,7 @@ func (d *daemon) markStaleJobsFailed() {
 			// The publication delivery that created the job is preserved: a
 			// delivery retried after the restart reads it back and does not
 			// spawn a duplicate for a wave already recorded.
-			var rec jobRec
-			loaded := false
-			if b, err := os.ReadFile(filepath.Join(d.jobDir(j.ID), "job.json")); err == nil {
-				if json.Unmarshal(b, &rec) == nil {
-					loaded = true
-				}
-			}
-			if !loaded {
-				rec = jobRec{ID: j.ID, Pipeline: j.Pipeline, InputCommits: j.InputCommits,
-					OutputCommit: j.OutputCommit, Started: j.Started,
-					ExecutionStarted: j.ExecutionStarted,
-					Image:            j.Image, ImageDigest: j.ImageDigest}
-			}
-			// Preserve the durable execution request — including the
-			// explicit input bindings/version and input snapshot — so a
-			// restarted daemon can still reconstruct exactly what the
-			// stale job was bound to, never a fresh branch head.
-			if len(rec.InputCommits) == 0 && len(j.InputCommits) > 0 {
-				rec.InputCommits = j.InputCommits
-			}
-			rec.ID = j.ID
-			rec.Pipeline = j.Pipeline
+			rec := d.jobFiles().RestartRecord(j)
 			if err := d.jobRecorder(&rec).Fail(reasonDaemonRestarted, "restart failure"); err != nil {
 				// persistJob logged the failure and recorded it on the
 				// pipeline when possible; continue recovering other jobs.
@@ -218,13 +166,8 @@ func (d *daemon) respawnBackgroundJobs() {
 // which case the finish is skipped and the next job's own start-output
 // failure path reports the open commit).
 func (d *daemon) settlePanicJob(id string) {
-	dir := d.jobDir(id)
-	b, err := os.ReadFile(filepath.Join(dir, "job.json"))
-	if err != nil {
-		return // the panic struck before the record existed
-	}
-	var rec jobRec
-	if json.Unmarshal(b, &rec) != nil || (rec.State != stateRunning && rec.State != stateQueued) {
+	rec, err := d.jobFiles().LoadForRecovery(id)
+	if err != nil || (rec.State != stateRunning && rec.State != stateQueued) {
 		return // already terminal: nothing to settle
 	}
 	if err := d.jobRecorder(&rec).Fail("internal error: job goroutine panicked", "panic failure"); err != nil {

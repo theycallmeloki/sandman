@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/statefile"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
 	"sandman/internal/workspace"
@@ -514,12 +515,12 @@ func (d *daemon) loadIdentityState() (*identityState, error) {
 
 func (d *daemon) savePrincipalLocked(rec *principalRecord) error {
 	rec.SchemaVersion = identitySchemaVersion
-	return writeStateJSONAtomic(filepath.Join(d.identityPrincipalsDir(), rec.ID+".json"), rec)
+	return statefile.WriteJSON(filepath.Join(d.identityPrincipalsDir(), rec.ID+".json"), rec)
 }
 
 func (d *daemon) saveTokenLocked(rec *tokenRecord) error {
 	rec.SchemaVersion = identitySchemaVersion
-	return writeStateJSONAtomic(filepath.Join(d.identityTokensDir(), rec.ID+".json"), rec)
+	return statefile.WriteJSON(filepath.Join(d.identityTokensDir(), rec.ID+".json"), rec)
 }
 
 func (d *daemon) saveProviderLocked(rec *providerRecord) error {
@@ -527,7 +528,7 @@ func (d *daemon) saveProviderLocked(rec *providerRecord) error {
 	if err := os.MkdirAll(d.identityProvidersDir(), 0o700); err != nil {
 		return err
 	}
-	return writeStateJSONAtomic(filepath.Join(d.identityProvidersDir(), rec.ID+".json"), rec)
+	return statefile.WriteJSON(filepath.Join(d.identityProvidersDir(), rec.ID+".json"), rec)
 }
 
 func (d *daemon) saveInviteLocked(rec *inviteRecord) error {
@@ -535,7 +536,7 @@ func (d *daemon) saveInviteLocked(rec *inviteRecord) error {
 	if err := os.MkdirAll(d.identityInvitesDir(), 0o700); err != nil {
 		return err
 	}
-	return writeStateJSONAtomic(filepath.Join(d.identityInvitesDir(), rec.ID+".json"), rec)
+	return statefile.WriteJSON(filepath.Join(d.identityInvitesDir(), rec.ID+".json"), rec)
 }
 
 func (d *daemon) saveLinkLocked(rec *linkRecord) error {
@@ -543,7 +544,7 @@ func (d *daemon) saveLinkLocked(rec *linkRecord) error {
 	if err := os.MkdirAll(d.identityLinksDir(), 0o700); err != nil {
 		return err
 	}
-	return writeStateJSONAtomic(filepath.Join(d.identityLinksDir(), rec.ID+".json"), rec)
+	return statefile.WriteJSON(filepath.Join(d.identityLinksDir(), rec.ID+".json"), rec)
 }
 
 func (d *daemon) loadAccessState() (*client.AccessState, error) {
@@ -596,7 +597,7 @@ func (d *daemon) saveAccessStateLocked(st *client.AccessState) error {
 	if err := os.MkdirAll(filepath.Dir(d.accessStatePath()), 0o700); err != nil {
 		return err
 	}
-	return writeStateJSONAtomic(d.accessStatePath(), st)
+	return statefile.WriteJSON(d.accessStatePath(), st)
 }
 
 // ---- authentication context and actor ----

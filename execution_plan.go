@@ -24,7 +24,9 @@ import (
 	"strings"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/runner"
 )
 
@@ -60,7 +62,7 @@ func (rootJobExecutionPlanner) NewRecord(pl pipelineRec, heads []client.Commit, 
 }
 
 func (rootJobExecutionPlanner) ValidateLoaded(rec *jobRec) error {
-	return validateLoadedJobPlan(rec)
+	return jobrecord.ValidatePlan(rec)
 }
 
 func (rootJobExecutionPlanner) VerifyPipeline(rec *jobRec, pl pipelineRec) error {
@@ -189,36 +191,6 @@ func newJobRecForMode(pl pipelineRec, heads []client.Commit, id string, mode exe
 	return rec, nil
 }
 
-// validateLoadedJobPlan validates a persisted execution plan and its
-// recorded identity hash on load. Records without a plan remain readable;
-// a hash without a plan or an invalid/mismatched plan is an explicit error.
-func validateLoadedJobPlan(rec *jobRec) error {
-	if rec == nil {
-		return nil
-	}
-	if rec.ExecutionPlan == nil {
-		if rec.ExecutionPlanHash != "" {
-			return fmt.Errorf("job %s: executionPlanHash is present without executionPlan", rec.ID)
-		}
-		return nil
-	}
-	if err := rec.ExecutionPlan.Validate(); err != nil {
-		return fmt.Errorf("job %s: invalid executionPlan: %w", rec.ID, err)
-	}
-	hash := rec.ExecutionPlan.IdentityHash()
-	if hash == "" {
-		return fmt.Errorf("job %s: executionPlan has no identity hash", rec.ID)
-	}
-	if rec.ExecutionPlanHash == "" {
-		rec.ExecutionPlanHash = hash
-		return nil
-	}
-	if rec.ExecutionPlanHash != hash {
-		return fmt.Errorf("job %s: executionPlanHash mismatch: got %s, want %s", rec.ID, rec.ExecutionPlanHash, hash)
-	}
-	return nil
-}
-
 // inputShapeJSON renders an input declaration canonically for plan/record
 // identity comparison.
 func inputShapeJSON(in *client.Input) string {
@@ -250,7 +222,7 @@ func verifyPlanMatchesPipeline(rec *jobRec, pl pipelineRec) error {
 	add("pipeline", plan.Pipeline, pl.Pipeline.Name)
 	add("pipelineVersion", strconv.Itoa(plan.PipelineVersion), strconv.Itoa(pl.Version))
 	add("specCommit", plan.SpecCommit, pl.SpecCommit)
-	add("transform.hash", plan.Transform.Hash, transformHash(pl.Pipeline.Transform))
+	add("transform.hash", plan.Transform.Hash, datumplan.TransformHash(pl.Pipeline.Transform))
 	add("input", inputShapeJSON(plan.Input), inputShapeJSON(pl.Pipeline.Input))
 	add("outputBranch", plan.OutputBranch, outputBranch(pl))
 	add("replayOf", plan.ReplayOf, rec.ReplayOf)
@@ -589,4 +561,86 @@ func planSideEffectPolicyMismatch(planPolicy, got client.SideEffectPolicy) error
 		return err
 	}
 	return nil
+}
+
+// The immutable execution-request bindings live in internal/execution;
+// these aliases keep the durable job-record shape and existing callers
+// stable.
+const inputBindingsVersion = execution.BindingsVersion
+
+type inputBinding = execution.Binding
+
+// inputLeaves walks an input declaration and returns its repo-scoped
+// leaves in declaration order (see internal/execution.InputLeaves).
+func inputLeaves(in *client.Input) []execution.Leaf { return execution.InputLeaves(in) }
+
+// bindingLabel names a binding in diagnostics.
+func bindingLabel(b inputBinding) string { return execution.BindingLabel(b) }
+
+// bindInputs builds explicit bindings for every input leaf from a pairing
+// of commits (see internal/execution.BindInputs).
+func bindInputs(in *client.Input, heads []client.Commit) []inputBinding {
+	return execution.BindInputs(in, heads)
+}
+
+// newJobID builds a job's unique id: <node>-<hex> (kept byte-identical
+// to the historical format).
+func newJobID(node string) string { return newID(node, "") }
+
+// jobImageRef is the image reference a job record carries alongside its
+// digest: the transform's declared tag, verbatim. An empty value means the
+// execution backend's default image and stays empty — the record must not
+// invent a reference the pipeline never declared. jobExecutionImage is the
+// same reference resolved to the backend default for digest lookup.
+func jobImageRef(tr *client.Transform) string {
+	if tr == nil {
+		return ""
+	}
+	return tr.Image
+}
+
+// jobExecutionImage resolves an empty transform image to the container
+// backend's default ("alpine"), matching every container launch path.
+func jobExecutionImage(tr *client.Transform) string {
+	if tr == nil || tr.Image == "" {
+		return "alpine"
+	}
+	return tr.Image
+}
+
+// newJobRec builds a job's initial record: the queued state, the input
+// pairing it consumed, and the pipeline-version snapshots. The input
+// snapshot is copied verbatim — including the lazy-input flag — so a
+// downstream job records the same lazy semantics its pipeline declared,
+// surviving the output-repo hop of a pipeline chain. The record flips to
+// running when the per-pipeline gate hands the job its slot (runJob and
+// the service/spout runners); until then the job is queued, visible, and
+// cancellable.
+//
+// Every new record carries explicit per-input-side bindings (version 1)
+// built from the pairing heads at job creation. Bindings preserve the
+// watched branch identity independently of each commit's original branch,
+// including nested cross/join/group/union sides, so dispatch/restart/replay
+// can reconstruct the exact frozen request.
+func newJobRec(pl pipelineRec, heads []client.Commit, id string) *jobRec {
+	rec, _ := newJobRecForMode(pl, heads, id, execution.ModeNormal, jobPlanOptions{})
+	return rec
+}
+
+// requestBindings returns the record's frozen per-side bindings through
+// internal/execution. Versioned records validate their explicit bindings;
+// legacy records use the documented compatibility path matching frozen
+// InputCommits by each commit's original repo/branch.
+func (d *daemon) requestBindings(rec *jobRec) ([]inputBinding, error) {
+	return jobrecord.ExecutionRequest(rec).ResolveBindings(d.store)
+}
+
+// requestHeads materializes a job's persisted execution request into the
+// per-binding commits dispatch consumes through internal/execution.
+func (d *daemon) requestHeads(rec *jobRec) ([]client.Commit, error) {
+	return jobrecord.ExecutionRequest(rec).Heads(d.store)
+}
+
+func computeJobExecutionIdentity(pl pipelineRec, rec *jobRec) client.ExecutionIdentity {
+	return datumplan.Identity(pl.Pipeline, pl.Version, pl.SpecCommit, rec)
 }

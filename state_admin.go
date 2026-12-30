@@ -124,7 +124,7 @@ func (d *daemon) reset() error {
 	d.outputJobs().Clear()
 	d.pipelineSubs().Clear()
 	d.clearPipelineInputIndex()
-	d.clearJobIndex()
+	d.jobIndex().Clear()
 	d.clearProvenanceIndex()
 	// the spec repository is internal and recreated empty
 	return d.store.CreateRepo("spec")

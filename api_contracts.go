@@ -21,6 +21,8 @@ import (
 
 	"sandman/client"
 	"sandman/internal/contracts"
+	"sandman/internal/dataset"
+	"sandman/internal/revision"
 )
 
 func (d *daemon) contractStore() *contracts.Store {
@@ -404,7 +406,7 @@ func (d *daemon) revisionContractFiles(commitID, glob string) ([]contracts.FileS
 	return out, nil
 }
 
-func (d *daemon) resolveContractBaselineRef(resolved datasetResolvedRevision, binding *client.ContractBinding, doc *client.DatasetContract, explicit string) (*datasetResolvedRevision, error) {
+func (d *daemon) resolveContractBaselineRef(resolved revision.ResolvedRevision, binding *client.ContractBinding, doc *client.DatasetContract, explicit string) (*revision.ResolvedRevision, error) {
 	raw := strings.TrimSpace(explicit)
 	if raw == "" && binding != nil {
 		raw = strings.TrimSpace(binding.BaselineRef)
@@ -423,7 +425,7 @@ func (d *daemon) resolveContractBaselineRef(resolved datasetResolvedRevision, bi
 		if err != nil {
 			return nil, &contracts.Error{Code: "invalid_contract", Message: "baseline: " + err.Error(), Status: 400}
 		}
-		br, err := d.resolveDatasetRevision(repo, ref)
+		br, err := d.datasets().ResolveRevision(repo, ref)
 		if err != nil {
 			return nil, nil
 		}
@@ -438,10 +440,10 @@ func (d *daemon) resolveContractBaselineRef(resolved datasetResolvedRevision, bi
 	if err != nil || parent == nil || !parent.Finished {
 		return nil, nil
 	}
-	return &datasetResolvedRevision{
+	return &revision.ResolvedRevision{
 		Ref: client.DatasetRevisionRef{
 			Repo: resolved.Ref.Repo, Ref: parent.ID, Kind: "commit", Commit: parent.ID,
-			Branch: datasetEffectiveBranch(parent.Branch),
+			Branch: dataset.EffectiveBranch(parent.Branch),
 		},
 		Rec: parent,
 	}, nil
@@ -497,12 +499,12 @@ func (d *daemon) evaluateContractRevision(req client.ContractEvaluateRequest) (c
 	if repo == "" || ref == "" {
 		return client.ContractEvaluationRecord{}, &contracts.Error{Code: "invalid_contract", Message: "repo and ref are required", Status: 400}
 	}
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.ContractEvaluationRecord{}, err
 	}
 	store := d.contractStore()
-	branch := datasetEffectiveBranch(resolved.Ref.Branch)
+	branch := dataset.EffectiveBranch(resolved.Ref.Branch)
 	var binding *client.ContractBinding
 	var crec client.ContractRecord
 	pathGlob := ""

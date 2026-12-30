@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sandman/internal/cli"
 	"strconv"
 	"strings"
 	"time"
@@ -92,7 +93,7 @@ func cmdUpdate(args []string) {
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "usage: sandman update [--check]\n  check GitHub releases and install the latest build over %s\n  --check: report the latest release without installing\n", updateTarget())
 	}
-	if handleLegacyHelp(fs, args) {
+	if cli.HandleLegacyHelp(fs, args) {
 		return
 	}
 	_ = fs.Parse(args)

@@ -9,9 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"sandman/client"
 	"sandman/internal/jobs"
@@ -37,12 +34,12 @@ func (a jobRecordAdapter) SetOutputCommit(id string) {
 	// The propagated-failure path records terminal failure first and links
 	// its empty output revision second; the immutable assessment is fixed
 	// once that output commit identity is present.
-	a.rec.assessmentDeferred = false
+	a.rec.AssessmentDeferred = false
 }
 
 func (a jobRecordAdapter) DeferAssessment() {
 	if !terminalJobState(a.rec.State) {
-		a.rec.assessmentDeferred = true
+		a.rec.AssessmentDeferred = true
 	}
 }
 func (a jobRecordAdapter) StatsCommit() string      { return a.rec.StatsCommit }
@@ -221,13 +218,6 @@ func (d *daemon) runJob(pl pipelineRec, heads []client.Commit, id, propagated st
 	d.newJobOrchestrator().Run(pl, heads, id, propagated, pre, rj)
 }
 
-// dedupSkip reports whether a datum may be carried forward from the
-// pipeline dedup table instead of re-executed.
-func dedupSkip(dedup map[string]datumState, reprocess bool, dt datum) bool {
-	st, ok := dedup[dt.ID]
-	return ok && !reprocess && st.Outcome == stateSuccess && st.Hash == dt.Hash
-}
-
 // publishTerminalOutput is the single publication path for a job's
 // terminal output. It runs through the shared publication primitive, which
 // journals the downstream delivery before advancing the head and notifies
@@ -265,92 +255,13 @@ func (d *daemon) publishTerminalOutput(pl pipelineRec, rec *jobRec, outCommit cl
 	})
 }
 
-// copyDir copies every file under src into dst, preserving relative paths.
-// It is the default entry point: a pipeline declared with no command and
-// no stdin runs this, so a single-input pipeline's output commit contains
-// one file per input file, same relative name and identical content (the
-// core copy pipeline contract; a bare default command must never drop or
-// alter a matched input file). Returns 0 on success, 1 on any failure.
-func copyDir(src, dst string) int {
-	ok := true
-	filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			ok = false
-			return nil
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			ok = false
-			return nil
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			ok = false
-			return nil
-		}
-		target := filepath.Join(dst, rel)
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			ok = false
-			return nil
-		}
-		if err := os.WriteFile(target, data, 0o644); err != nil {
-			ok = false
-		}
-		return nil
-	})
-	if !ok {
-		return 1
-	}
-	return 0
-}
-
-// datumSpec describes one command run through the execution-backend seam:
-// the transform's image, argv, env, mounts, resources, identity,
-// and stdin, plus the PathMap translating the execution-internal paths
-// (/sandman/out, /sandman/in/<side>, /sandman/view/<side>, /tmp) to the
-// staging directories the process backend runs against directly.
-func datumSpec(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) runner.JobSpec {
-	pathMap := map[string]string{"/sandman/out": outDir}
-	for i := 0; i+1 < len(mounts); i += 2 {
-		if !strings.HasPrefix(mounts[i], "-v") {
-			continue
-		}
-		host, rest, ok := strings.Cut(mounts[i+1], ":")
-		if !ok {
-			continue
-		}
-		container, _, _ := strings.Cut(rest, ":") // drop a ":ro"/":rw" mode
-		pathMap[container] = host
-	}
-	return runner.JobSpec{
-		Image:            tr.Image,
-		NodeName:         nodeName,
-		Name:             cname,
-		Cmd:              argv,
-		Stdin:            stdin,
-		Env:              env,
-		Mounts:           mounts,
-		OutDir:           outDir,
-		Capture:          capture,
-		Workdir:          tr.Workdir,
-		User:             tr.User,
-		ResourceLimits:   tr.ResourceLimits,
-		ResourceRequests: tr.ResourceRequests,
-		PathMap:          pathMap,
-		Gpus:             gpus,
-	}
-}
-
 // runSpec executes one command on the daemon's execution backend (the
-// control plane's executor; the worker's executor is runDatumContainer).
+// control plane's executor; remote execution uses internal/worker).
 // The daemon's own executor never allocates GPUs: GPU work is placed on
 // registered execution hosts, so a service run requesting GPUs without
 // an allocation fails provisioning explicitly rather than degrading.
 func (d *daemon) runSpec(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string) (int, string, *float64) {
-	res := d.runner.Run(datumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, nil))
+	res := d.runner.Run(runner.DatumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, nil))
 	return res.Code, res.Tail, res.CPUSeconds
 }
 
@@ -376,17 +287,4 @@ func (d *daemon) applyImageDigest(rec *jobRec, jx *jobExec) {
 	if digest != "" {
 		rec.ImageDigest = &digest
 	}
-}
-
-// runDatumContainer runs one command through the container backend — the
-// remote execution host's worker executor: nodeName is the host
-// identity the container is labelled with; gpus are the device indices
-// the control plane allocated for this attempt (empty = no GPU). The
-// resolved image digest travels back with the result so the control plane
-// can record what the worker executed.
-func runDatumContainer(tr *client.Transform, nodeName, cname string, env []string, mounts []string, outDir string, capture io.Writer, argv, stdin []string, gpus []int) (int, string, string, *float64) {
-	spec := datumSpec(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, gpus)
-	spec.ResolveImageDigest = true // the worker's reply is the only evidence channel
-	res := runner.Container{}.Run(spec)
-	return res.Code, res.Tail, res.ImageDigest, res.CPUSeconds
 }

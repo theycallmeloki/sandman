@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	jobrecord "sandman/internal/jobs/record"
 )
 
 // TestJobOutcomeIndependentDimensions pins outcome independence: execution, data quality,
@@ -57,7 +58,7 @@ func TestJobOutcomeIndependentDimensions(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := tc.rec
-			finalizeJobOutcome(&rec)
+			jobrecord.FinalizeOutcome(&rec)
 			if rec.Outcome == nil {
 				t.Fatal("finalizeJobOutcome left outcome nil")
 			}

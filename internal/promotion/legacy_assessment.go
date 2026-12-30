@@ -218,3 +218,29 @@ func legacyJSONDigest(v any) *string {
 	h := hex.EncodeToString(sum[:])
 	return &h
 }
+
+// LegacyProducerAssessment projects the client producer snapshot into the
+// structured promotion legacy-derivation input and invokes the authoritative
+// component. It is a thin documented adapter, not a second rule set.
+func LegacyProducerAssessment(pj *client.PromotionProducerJob, qualityState, summaryState string) *assessment.Assessment {
+	if pj == nil {
+		return nil
+	}
+	return DeriveLegacyAssessment(LegacyAssessmentInput{
+		JobID:                pj.JobID,
+		Pipeline:             pj.Pipeline,
+		PipelineVersion:      pj.PipelineVersion,
+		SpecCommit:           pj.SpecCommit,
+		ExecutionPlanHash:    pj.ExecutionPlanHash,
+		ExecutionIdentityKey: pj.ExecutionIdentityKey,
+		ManifestID:           pj.ManifestID,
+		State:                pj.State,
+		OutputCommit:         pj.OutputCommit,
+		PartialOutput:        pj.PartialOutput,
+		Datums:               pj.Datums,
+		ManifestAvailable:    pj.ManifestAvailable,
+		QualityState:         qualityState,
+		QualitySummaryState:  summaryState,
+		QualityContract:      pj.QualityContract,
+	})
+}

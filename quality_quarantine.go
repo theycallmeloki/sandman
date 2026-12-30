@@ -354,8 +354,8 @@ func qualityClientReport(rep quality.Report) client.QualityReport {
 		Quarantined:     rep.Quarantined,
 		Checks:          make([]client.QualityCheckResult, 0, len(rep.Checks)),
 		Quarantine:      qualityQuarantineEvidence(rep.Quarantine),
-		QualityContract: promotionQualityContract(rep.Contract),
-		DatasetContract: qualityDatasetContractClient(rep.DatasetContract),
+		QualityContract: quality.ToPromotionContract(rep.Contract),
+		DatasetContract: quality.ToDatasetContract(rep.DatasetContract),
 	}
 	for _, c := range rep.Checks {
 		cc := client.QualityCheckResult{
@@ -437,21 +437,6 @@ func qualityFailureReason(rep quality.Report, extraErr string) string {
 		reason = reason[:maxQualityReasonLength]
 	}
 	return reason
-}
-
-// cloneJobQuality deep-copies the compact quality summary so readers/index
-// entries never share slices/pointers with the live job record.
-func cloneJobQuality(q *client.JobQuality) *client.JobQuality {
-	if q == nil {
-		return nil
-	}
-	cp := *q
-	cp.FailedChecks = append([]string(nil), q.FailedChecks...)
-	if q.Quarantine != nil {
-		qv := *q.Quarantine
-		cp.Quarantine = &qv
-	}
-	return &cp
 }
 
 // attachJobQuality fills the wire quality report evidence on an inspected job

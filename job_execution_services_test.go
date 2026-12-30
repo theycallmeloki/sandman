@@ -15,6 +15,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	jobrecord "sandman/internal/jobs/record"
 )
 
 func TestJobExecutionPlannerAdapterParity(t *testing.T) {
@@ -56,7 +57,7 @@ func TestJobExecutionPlannerAdapterParity(t *testing.T) {
 		if err := planner.ValidateLoaded(got); err != nil {
 			t.Fatalf("%s ValidateLoaded valid plan: %v", mode, err)
 		}
-		if err := validateLoadedJobPlan(got); err != nil {
+		if err := jobrecord.ValidatePlan(got); err != nil {
 			t.Fatalf("%s validateLoadedJobPlan valid plan: %v", mode, err)
 		}
 		tampered := *got
@@ -517,7 +518,7 @@ func TestJobCompletionServiceAdapterParity(t *testing.T) {
 	}
 }
 
-func TestJobRetentionServiceAdapterParity(t *testing.T) {
+func TestJobDeletionRemovesScratchAndRecord(t *testing.T) {
 	d, _, pl, origID, origRJ, _ := newOrchestrationFixture(t, false)
 	t.Cleanup(func() { d.unregisterRunning(origID, origRJ) })
 	rec := jobRec{ID: "retention-svc-job", Pipeline: pl.Pipeline.Name, State: stateSuccess,
@@ -528,18 +529,18 @@ func TestJobRetentionServiceAdapterParity(t *testing.T) {
 	if _, err := d.inspectJob(rec.ID); err != nil {
 		t.Fatalf("inspect saved job: %v", err)
 	}
-	if err := d.jobRetentionService().Delete(rec.ID); err != nil {
-		t.Fatalf("Delete through retention service: %v", err)
+	if err := d.deleteJob(rec.ID); err != nil {
+		t.Fatalf("delete job: %v", err)
 	}
 	if _, err := os.Stat(d.jobDir(rec.ID)); !os.IsNotExist(err) {
-		t.Fatalf("job scratch still exists after retention Delete: %v", err)
+		t.Fatalf("job scratch still exists after deletion: %v", err)
 	}
 	if _, err := d.loadJobRec(rec.ID); err == nil {
-		t.Fatal("job record still loadable after retention Delete")
+		t.Fatal("job record still loadable after deletion")
 	}
 }
 
-func TestJobRecoveryServiceAdapterParity(t *testing.T) {
+func TestJobRestartFailsStaleJob(t *testing.T) {
 	d, _, pl, origID, origRJ, _ := newOrchestrationFixture(t, false)
 	t.Cleanup(func() { d.unregisterRunning(origID, origRJ) })
 	rec := jobRec{ID: "recovery-svc-stale", Pipeline: pl.Pipeline.Name, State: stateRunning,
@@ -547,10 +548,9 @@ func TestJobRecoveryServiceAdapterParity(t *testing.T) {
 	if err := d.saveJob(&rec); err != nil {
 		t.Fatalf("save stale job: %v", err)
 	}
-	svc := d.jobRecovery()
-	svc.ReconcileManagedOutputs()
-	svc.SettlePanicked("missing-job")
-	svc.MarkStale()
+	d.reconcileManagedOutputCommits()
+	d.settlePanicJob("missing-job")
+	d.markStaleJobsFailed()
 
 	got, err := d.loadJobRec(rec.ID)
 	if err != nil {
@@ -559,5 +559,5 @@ func TestJobRecoveryServiceAdapterParity(t *testing.T) {
 	if got.State != stateFailure || got.Reason != reasonDaemonRestarted {
 		t.Fatalf("stale job after recovery = %q/%q, want failure/%q", got.State, got.Reason, reasonDaemonRestarted)
 	}
-	svc.RespawnBackgroundJobs()
+	d.respawnBackgroundJobs()
 }

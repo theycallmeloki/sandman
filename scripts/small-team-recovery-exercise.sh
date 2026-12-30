@@ -118,7 +118,7 @@ if [ "$skip_go" -eq 0 ]; then
 	echo "small-team-recovery: running focused capacity and worker-loss/restart Go probes"
 	(cd "$repo_root" && CGO_ENABLED=0 GOTOOLCHAIN="${GOTOOLCHAIN:-go1.26.5}" \
 		scripts/run-selected-tests go test -count=1 \
-			-run '^(TestBuildCapacityReportDeterministicAndExplicitMissing|TestWorkerLossReleasesLeaseAndRestartHasNoOrphanRunningState)$' .) \
+			-run '^(TestBuildCapacityReportDeterministicAndExplicitMissing|TestWorkerLossReleasesLeaseAndRestartHasNoOrphanRunningState)$' . ./internal/capacity) \
 		> "$work/go-probe.log" 2>&1 \
 		|| { cat "$work/go-probe.log" >&2; die "capacity/worker-loss/restart Go probes failed"; }
 else

@@ -28,6 +28,7 @@ import (
 	"sync"
 
 	"sandman/internal/assessment"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/provenance"
 	"sandman/internal/quality"
 	"sandman/internal/stateinventory"
@@ -37,37 +38,14 @@ import (
 type provenanceState struct {
 	idx       *provenance.Index
 	rebuildMu sync.Mutex
-	hookOnce  sync.Once
 }
-
-var provenanceIndexStates sync.Map // *daemon -> *provenanceState
 
 // provenanceIndexPath is the durable derived index file path.
 func (d *daemon) provenanceIndexPath() string {
 	return filepath.Join(d.state, stateinventory.RootIndexes, "provenance.jsonl")
 }
 
-func (d *daemon) provIndex() *provenanceState {
-	if v, ok := provenanceIndexStates.Load(d); ok {
-		ps := v.(*provenanceState)
-		ps.installHook(d)
-		return ps
-	}
-	v, _ := provenanceIndexStates.LoadOrStore(d, &provenanceState{
-		idx: provenance.NewIndex(d.provenanceIndexPath()),
-	})
-	ps := v.(*provenanceState)
-	ps.installHook(d)
-	return ps
-}
-
-func (ps *provenanceState) installHook(d *daemon) {
-	ps.hookOnce.Do(func() {
-		if d != nil && d.store != nil {
-			d.store.SetOnCommitEvent(d.observeProvenanceCommitEvent)
-		}
-	})
-}
+func (d *daemon) provIndex() *provenanceState { return &d.runtime().provenance }
 
 // loadProvenanceIndexAtStartup loads a valid durable index into memory. A
 // missing file is normal (lazy backfill); a corrupt/wrong-version file is
@@ -425,50 +403,10 @@ func (d *daemon) jobIndexOutputIDs(commit string) []string {
 	if d == nil || commit == "" {
 		return nil
 	}
-	if err := d.loadJobIndexReadOnly(); err != nil {
+	if err := d.jobIndex().LoadReadOnly(); err != nil {
 		return nil
 	}
-	s := d.ops()
-	idx := &s.idx
-	idx.mu.RLock()
-	defer idx.mu.RUnlock()
-	src := idx.byOutput[commit]
-	if len(src) == 0 {
-		return nil
-	}
-	out := append([]string(nil), src...)
-	sort.Strings(out)
-	return out
-}
-
-// loadJobIndexReadOnly loads a valid durable job index when it is not already
-// in memory. It never scans job records or rewrites the derived file, so
-// provenance verification and read-only promotion planning stay off the
-// historical job-scan and write paths. A missing or corrupt file simply stays
-// unavailable to this lookup; callers reconcile through rebuild/hooks.
-func (d *daemon) loadJobIndexReadOnly() error {
-	s := d.ops()
-	idx := &s.idx
-	idx.mu.RLock()
-	if idx.loaded && idx.sig == indexSig(d.jobIndexPath()) {
-		idx.mu.RUnlock()
-		return nil
-	}
-	idx.mu.RUnlock()
-	path := d.jobIndexPath()
-	entries, err := loadJobIndexFile(path)
-	if err != nil {
-		return err
-	}
-	idx.mu.Lock()
-	defer idx.mu.Unlock()
-	if idx.loaded && idx.sig == indexSig(path) {
-		return nil
-	}
-	idx.replace(entries)
-	idx.loaded = true
-	idx.sig = indexSig(path)
-	return nil
+	return d.jobIndex().ProducerIDs(commit)
 }
 
 // provenanceOutputRepo resolves the authoritative repository holding a job's
@@ -1052,12 +990,12 @@ func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID str
 	// Outcome summary from the finalized copy (never mutates the loaded rec).
 	outRec := cloneJobForProjection(rec)
 	if terminalJobState(outRec.State) {
-		finalizeJobOutcome(&outRec)
+		jobrecord.FinalizeOutcome(&outRec)
 	}
 	base.Outcome = provenance.Outcome{
-		Execution:           executionOutcome(&outRec),
-		DataQuality:         dataQualityOutcome(&outRec),
-		Publication:         publicationOutcomeDefault(&outRec),
+		Execution:           jobrecord.ExecutionOutcome(&outRec),
+		DataQuality:         jobrecord.DataQualityOutcome(&outRec),
+		Publication:         jobrecord.PublicationOutcomeDefault(&outRec),
 		PartialOutputPolicy: "",
 	}
 	if outRec.Outcome != nil {
@@ -1097,7 +1035,7 @@ func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID str
 	base.Datums = provenance.Datums{
 		Total: total, Processed: processed, Recovered: recovered,
 		Failed: failed, Skipped: skipped,
-		PartialOutput: promotionProducerPartialOutput(&rec),
+		PartialOutput: jobrecord.PartialOutput(&rec),
 	}
 	if d.state != "" && strings.TrimSpace(rec.ID) != "" {
 		if zd, zerr := quality.LoadZeroDatumOutcome(d.jobDir(rec.ID)); zerr == nil {

@@ -12,6 +12,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	jobrecord "sandman/internal/jobs/record"
 )
 
 func planTestPipeline(name, repo string) client.Pipeline {
@@ -416,7 +417,7 @@ func TestExecutionPlanComparisonDetectsEvidenceMismatches(t *testing.T) {
 	if base == nil || base.PlanComparison == nil || !base.PlanComparison.Matches {
 		t.Fatalf("baseline manifest comparison = %+v", base)
 	}
-	if err := validateLoadedJobPlan(loaded); err != nil {
+	if err := jobrecord.ValidatePlan(loaded); err != nil {
 		t.Fatalf("loaded plan validation: %v", err)
 	}
 

@@ -51,7 +51,7 @@ Other module imports are disallowed.
 `scripts/release-check.sh`):
 
 - `TestArchitectureBoundaryPackages` — dependency-light packages
-  (`internal/execution`, `internal/jobs`, `internal/backfill`,
+  (`internal/execution`, `internal/datum`, `internal/jobs`, `internal/backfill`,
   `internal/cache`, `internal/transactions`, `internal/recovery`,
   `internal/retention`, `internal/publication`, `internal/project`,
   `internal/watch`, `internal/hoststats`, `internal/placement`) must not import
@@ -89,12 +89,12 @@ changes, update the guard fixture and the table in this document together.
 
 Keep at the module root only binary and daemon composition:
 
-- Process entry and Cobra command assembly (`main.go`), version/global flags,
-  fabric text client, and dashboard rendering.
-- Daemon runtime, HTTP/MCP/Sandman Console (`web.go` plus the root `web/`
-  asset tree), worker process, job orchestration, persistence/API
+- Process entry and Cobra command assembly (`main.go`), version/global flags
+  and dispatch between scheduled jobs and direct peer runs.
+- Daemon runtime, HTTP/MCP/Sandman Console wiring (`api.go` plus the root `web/`
+  asset tree), worker startup and registration, job orchestration, persistence/API
   integration, and daemon-only adapters over internal packages.
-- Binary-specific wire and release contracts: `protocol.go`, `capabilities.go`,
+- Binary-specific wire and release contracts: `capabilities.go`,
   and the `-ldflags "-X main.Version=..."` variable in `main.go`.
 - Root integration tests and package-main test fixtures.
 
@@ -105,12 +105,61 @@ guard above are denied at the root so extraction does not silently regress.
 
 ### Runtime boundaries
 
+- [Event payloads](../../internal/events/payload/) map domain records to
+  event types, subjects, timestamps, fields, and idempotency keys. The daemon
+  checks for duplicates, supplies secrets for redaction, and appends events.
+- [Events](../../internal/events/) reads log snapshots and resolves cursor
+  positions against retained history. [Event delivery](../../internal/events/delivery/)
+  owns subscription and delivery files, acknowledgements, replay resets,
+  webhook batches, leases, retries, and dead letters. The daemon schedules
+  dispatch, supplies secrets, and emits lifecycle events. The dispatcher
+  releases the store lock before network requests and lifecycle callbacks.
+- [Notifications](../../internal/events/notify/) owns integration configuration,
+  the durable queue, redaction, rendering, and HTTP and email delivery. The
+  daemon supplies secret lookup, emits job events, and schedules dispatch.
+- [Capacity planning](../../internal/capacity/) builds forecasts, diagnoses
+  resource pressure, and manages bounded sample history. The daemon gathers
+  live observations, schedules samples, and translates errors into HTTP
+  responses. The placement engine receives a snapshot of measured history.
+- [Datum planning](../../internal/datum/) turns frozen views into ordered
+  work, records cache decisions, and verifies outputs carried by failed-only
+  replay. The daemon selects the cache namespace, loads original records,
+  and checks whether the stored output blobs are still available.
+- [Job records](../../internal/jobs/record/) own the durable schema, plan
+  validation, file access, and client projections. The daemon coordinates
+  terminal evidence before saving and updates indexes after publication.
+  Startup repair can read raw evidence, while normal reads validate the plan.
+- Each daemon owns a [job index](../../internal/jobs/index/). The daemon
+  supplies projections of authoritative job records. The index serializes
+  in-memory updates with log appends and handles filtering and pagination.
+  Provenance reads use `LoadReadOnly` to avoid scans or writes during inspection.
+
+- [Promotion](../../internal/promotion/) computes downstream impact, validation,
+  warnings and plan hashes. Its [evidence reader](../../internal/promotion/evidence/)
+  resolves refs and verifies ancestry and file contents for promotion and rollback.
+  The daemon assembles job and policy evidence, checks approvals and applies changes.
+- [Dataset reads](../../internal/dataset/) resolve revisions and compute
+  diffs, previews and profiles from the store. Revision comparisons use the
+  same bounded profile scan. Root handlers register routes, record metrics
+  and map [typed errors](../../internal/apierr/) to HTTP responses.
+- [Peer networking](../../internal/peer/) owns the peer registry, mDNS,
+  text protocol and fleet polling. The daemon and worker supply callbacks
+  for the operations each supports. Scheduling uses the separate host registry.
+- [CLI](../../internal/cli/) owns fleet commands, direct peer streaming and
+  terminal dashboard rendering. Each dashboard caches its own discovery results.
+- [Console](../../internal/console/) serves the embedded dashboard from an
+  injected filesystem. The daemon owns routing and the API error format.
 - [Host statistics](../../internal/hoststats/) samples CPU and memory using
   platform-specific readers. The daemon and worker choose the sampling interval
   and encode the results in the peer protocol.
 - [Placement](../../internal/placement/) evaluates frozen snapshots. The daemon
   assembles job and locality inputs. The host registry owns locking, reservations
   and lease release. The explain endpoint reads the recorded decision.
+- [Worker](../../internal/worker/) handles datum execution, streamed inputs,
+  local caching, service containers and shutdown tracking. The root authenticates
+  execution requests and supplies credentials for downloads. Keep shared
+  request types in [execution](../../internal/execution/wire.go) so the control
+  plane can dispatch work without importing the worker runtime in service code.
 - [Runners](../../internal/runner/) execute individual commands. Callers supply
   the job specification and own retry, timeout and settlement policy. Keep
   process tracking on the runner instance so independent daemons stay isolated.
@@ -125,7 +174,8 @@ Prefer the existing package that owns the behavior:
 | Secret directory/file modes and secret-store hardening | `internal/store` (`secretfs.go`) |
 | Provenance indexes, queries, and corrupt-producer hints | `internal/provenance` |
 | Context-pack references, path validation, view narrowing, dispatch-time requirement evaluation, refusal rendering | `internal/contextpack` |
-| Execution plans, immutable input bindings, datum/request identity, incremental execution/cache explanation rules | `internal/execution` |
+| Execution plans, immutable input bindings, request identity, incremental cache explanations | `internal/execution` |
+| Datum enumeration, execution identity, cache decisions and replay verification | `internal/datum` |
 | Job settlement policy, outcomes, record and publication ordering | `internal/jobs` |
 | Publication delivery ordering and recovery ledger | `internal/publication` |
 | Retention and GC planning, durable evidence-reference scanning | `internal/retention` |
@@ -237,7 +287,7 @@ package and its documented extension point rather than widening the seam:
    - State paths come from `internal/stateinventory`; use its root names (for
      example `stateinventory.RootSecrets`) and regenerate
      `docs/operations/state-ownership.md` when the registry changes.
-   - Embedded assets are package-relative. Keep `web.go` and the root `web/`
+   - Embedded assets are package-relative. Keep the embed directive in `api.go` and the root `web/`
      tree together; do not move one without re-verifying the binary resource
      contract.
    - Release version injection stays at `main.Version` unless every release

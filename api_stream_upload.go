@@ -102,8 +102,6 @@ func uploadMaxBytes() int64 {
 // embedded daemons); the authoritative session metadata and part files live
 // on disk, so a restarted daemon can resume an existing session by id.
 
-var uploadManagers sync.Map // *daemon -> *uploadManager
-
 type uploadManager struct {
 	mu       sync.Mutex
 	sessions map[string]*uploadSession
@@ -183,14 +181,7 @@ func (d *daemon) registerUploadRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/uploads/{id}", d.instrument("uploads.abort", hErr(d.deleteUploadH)))
 }
 
-func (d *daemon) uploadManager() *uploadManager {
-	if v, ok := uploadManagers.Load(d); ok {
-		return v.(*uploadManager)
-	}
-	m := &uploadManager{sessions: map[string]*uploadSession{}}
-	v, _ := uploadManagers.LoadOrStore(d, m)
-	return v.(*uploadManager)
-}
+func (d *daemon) uploadManager() *uploadManager { return &d.runtime().uploads }
 
 func (d *daemon) uploadDir() (string, error) {
 	if d.store == nil {

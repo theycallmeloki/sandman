@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/dataset"
 )
 
 func dcGetRaw(t *testing.T, h http.Handler, path string) (int, http.Header, string) {
@@ -257,12 +258,12 @@ func TestDatasetDiffContractShapePaginationAndErrors(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("diff limit=0 status = %d", code)
 	}
-	dcInt(t, "diff default limit", dcObject(t, "diff limit=0", body)["limit"], datasetDefaultDiffLimit)
+	dcInt(t, "diff default limit", dcObject(t, "diff limit=0", body)["limit"], dataset.DefaultDiffLimit)
 	code, _, body = dcGetRaw(t, h, base+"&limit=5000")
 	if code != http.StatusOK {
 		t.Fatalf("diff limit cap status = %d", code)
 	}
-	dcInt(t, "diff capped limit", dcObject(t, "diff cap", body)["limit"], datasetMaxDiffLimit)
+	dcInt(t, "diff capped limit", dcObject(t, "diff cap", body)["limit"], dataset.MaxDiffLimit)
 
 	// Deterministic bytes for identical requests.
 	codeA, _, bodyA := dcGetRaw(t, h, base)

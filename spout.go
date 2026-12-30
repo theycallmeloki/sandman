@@ -112,7 +112,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		return
 	}
 	gate := d.jobGate(pl.Pipeline.Name)
-	if !gate.enter(rj) {
+	if !gate.Enter(rj) {
 		if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
 			if err := d.jobRecorder(rec).Kill("cancelled while queued"); err != nil {
 				return
@@ -120,7 +120,7 @@ func (d *daemon) runSpoutJob(pl pipelineRec, id string, rj *runningJob) {
 		}
 		return
 	}
-	defer gate.release()
+	defer gate.Release()
 
 	// the slot is ours: the queued record becomes running. This is the
 	// real execution start — Started is queue entry — and the record

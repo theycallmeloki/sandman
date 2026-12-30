@@ -17,14 +17,16 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/capacity"
+	"sandman/internal/statefile"
 )
 
 const (
 	diskPressureDirName         = "diskpressure"
 	diskPressureConfigFileName  = "config.json"
 	diskPressureStateFileName   = "state.json"
-	diskPressureDefaultWarning  = 85.0
-	diskPressureDefaultCritical = 92.0
+	diskPressureDefaultWarning  = capacity.DefaultDiskWarning
+	diskPressureDefaultCritical = capacity.DefaultDiskCritical
 	diskPressureDefaultResume   = 80.0
 	diskPressureDefaultReclaim  = "auto"
 	diskPressureDefaultInterval = "5m"
@@ -156,11 +158,11 @@ func (d *daemon) diskPressureManager() (*diskPressureManager, error) {
 }
 
 func (m *diskPressureManager) saveConfigLocked() error {
-	return writeStateJSONAtomic(filepath.Join(m.dir, diskPressureConfigFileName), m.cfg)
+	return statefile.WriteJSON(filepath.Join(m.dir, diskPressureConfigFileName), m.cfg)
 }
 
 func (m *diskPressureManager) saveStateLocked() error {
-	return writeStateJSONAtomic(filepath.Join(m.dir, diskPressureStateFileName), m.state)
+	return statefile.WriteJSON(filepath.Join(m.dir, diskPressureStateFileName), m.state)
 }
 
 func computeDiskPressureState(cfg client.DiskPressureConfig, storage client.StorageHealth, prev string) string {

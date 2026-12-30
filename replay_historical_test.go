@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 )
 
 // TestReplayFullVersionedRegressionV1V2V3 is the permanent regression for
@@ -627,12 +628,12 @@ func TestExecutionIdentityCacheEquivalenceKeyContract(t *testing.T) {
 	}
 	dt := datum{ID: "d1", Hash: "h1"}
 	st := datumState{Hash: "h1", Outcome: stateSuccess}
-	st.setExecutionIdentity(base)
+	st.SetExecutionIdentity(base)
 	dedup := map[string]datumState{"d1": st}
-	if !historicalDedupSkip(dedup, false, dt, base) {
+	if !datumplan.HistoricalHit(dedup, false, dt, base) {
 		t.Fatal("same identity must hit the historical cache")
 	}
-	if historicalDedupSkip(dedup, true, dt, base) {
+	if datumplan.HistoricalHit(dedup, true, dt, base) {
 		t.Fatal("reprocess must bypass historical cache")
 	}
 
@@ -688,7 +689,7 @@ func TestExecutionIdentityCacheEquivalenceKeyContract(t *testing.T) {
 			}
 			keys[got.Key()] = true
 		}
-		if historicalDedupSkip(dedup, false, d, got) {
+		if datumplan.HistoricalHit(dedup, false, d, got) {
 			t.Errorf("%s mismatch incorrectly hit historical cache", tc.name)
 		}
 	}

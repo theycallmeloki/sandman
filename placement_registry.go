@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sandman/internal/execution"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/placement"
 )
 
@@ -145,34 +146,9 @@ func (r *hostRegistry) pickAndReserveScoredWith(req placement.Request, policy pl
 	if !ok {
 		return execHost{}, nil, nil, dec, false
 	}
-	want := req.GPURequest
-	if want < 0 {
-		want = 0
-	}
-	var free []int
-	for _, hp := range hosts {
-		if hp.Name != name {
-			continue
-		}
-		for _, g := range hp.Gpus {
-			if !g.Busy {
-				free = append(free, g.Index)
-			}
-		}
-		break
-	}
-	sort.Ints(free)
-	if len(free) < want {
+	got, ok := r.busy.Reserve(h, req.GPURequest)
+	if !ok {
 		return execHost{}, nil, nil, dec, false
-	}
-	got := append([]int(nil), free[:want]...)
-	if len(got) > 0 {
-		if r.busy[name] == nil {
-			r.busy[name] = map[int]bool{}
-		}
-		for _, g := range got {
-			r.busy[name][g] = true
-		}
 	}
 	if r.leases == nil {
 		r.leases = map[uint64]*placementLease{}
@@ -190,7 +166,7 @@ func (r *hostRegistry) pickAndReserveScoredWith(req placement.Request, policy pl
 		acquiredAt:  at.UTC().Format(time.RFC3339Nano),
 	}
 	r.leases[lease.id] = lease
-	return cloneHost(h), got, lease, dec, true
+	return h.Clone(), got, lease, dec, true
 }
 
 // releasePlacementLease frees a scored placement exactly once. Repeated
@@ -206,15 +182,7 @@ func (r *hostRegistry) releasePlacementLease(lease *placementLease) {
 		return
 	}
 	delete(r.leases, lease.id)
-	if len(lease.gpus) > 0 {
-		b := r.busy[lease.host]
-		for _, g := range lease.gpus {
-			delete(b, g)
-		}
-		if len(b) == 0 {
-			delete(r.busy, lease.host)
-		}
-	}
+	r.busy.Release(lease.host, lease.gpus)
 }
 
 // ---- daemon request/input helpers ----
@@ -227,7 +195,7 @@ func (d *daemon) placementInputFiles(pl pipelineRec, rec *jobRec) []placement.In
 	if d == nil || d.store == nil {
 		return nil
 	}
-	mat, err := execution.Materialize(pl.Pipeline.Input, jobExecutionRequest(rec), d.store, d.store)
+	mat, err := execution.Materialize(pl.Pipeline.Input, jobrecord.ExecutionRequest(rec), d.store, d.store)
 	if err != nil {
 		return nil
 	}

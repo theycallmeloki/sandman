@@ -1,14 +1,12 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -87,7 +85,7 @@ func TestGracefulDaemonShutdownCancelReleasesResourcesAndRejectsNewWork(t *testi
 
 	// Mutating HTTP requests are rejected with 503 while reads remain allowed.
 	mux := http.NewServeMux()
-	d.registerShutdownRoutes(mux)
+	d.registerStatusRoutes(mux)
 	gated := d.shutdownGate(mux)
 	rec := httptest.NewRecorder()
 	gated.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/repos", strings.NewReader(`{"name":"x"}`)))
@@ -215,51 +213,7 @@ func TestGracefulDaemonShutdownCancelReleasesRemotePlacementLease(t *testing.T) 
 	}
 }
 
-func TestWorkerShutdownTrackerDrainingAndDeregister(t *testing.T) {
-	tracker := newWorkerShutdownTracker()
-	var mu sync.Mutex
-	var killed []string
-	tracker.killContainer = func(name string) {
-		mu.Lock()
-		killed = append(killed, name)
-		mu.Unlock()
-	}
-	if !tracker.begin("sandman-job-1") {
-		t.Fatal("tracker rejected work before draining")
-	}
-	tracker.beginDrain()
-	if tracker.canAccept() || tracker.begin("sandman-job-2") {
-		t.Fatal("tracker accepted work after draining")
-	}
-	rec := httptest.NewRecorder()
-	tracker.writeDraining(rec)
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"worker_draining"`) {
-		t.Fatalf("draining rejection = %d %s", rec.Code, rec.Body.String())
-	}
-	handler := workerExecHandlerWithDownloaderAndTracker("worker-a", "", nil, nil, tracker)
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/exec", strings.NewReader(`{}`)))
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "worker draining") {
-		t.Fatalf("tracked handler draining = %d %s", rec.Code, rec.Body.String())
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if tracker.wait(ctx) {
-		t.Fatal("wait completed while work was in-flight")
-	}
-	if n := tracker.killActive(); n != 1 {
-		t.Fatalf("killActive = %d, want 1", n)
-	}
-	mu.Lock()
-	if len(killed) != 2 || killed[0] != "sandman-job-1" || killed[1] != "sandman-job-1-err" {
-		t.Fatalf("killed containers = %v", killed)
-	}
-	mu.Unlock()
-	tracker.done("sandman-job-1")
-	if !tracker.wait(ctx) {
-		t.Fatal("wait did not complete after in-flight finished")
-	}
-
+func TestWorkerDeregister(t *testing.T) {
 	var gotMethod, gotPath, gotToken string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotPath, gotToken = r.Method, r.URL.Path, r.Header.Get("X-Sandman-Worker-Token")

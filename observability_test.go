@@ -8,6 +8,7 @@ package main
 // worker paths, and explicit unknown/default behaviour for old records.
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"sandman/internal/execution"
 	"sandman/internal/runner"
 	"sandman/internal/store"
+	"sandman/internal/worker"
 )
 
 func readJobRec(t *testing.T, dir, id string) jobRec {
@@ -73,7 +75,7 @@ func TestJobExecutionStartIsNotQueueEntry(t *testing.T) {
 	// Hold the pipeline's only slot so the new job is genuinely queued.
 	gate := d.jobGate("timing-pipeline")
 	holder := &runningJob{cancelCh: make(chan struct{})}
-	if !gate.enter(holder) {
+	if !gate.Enter(holder) {
 		t.Fatal("the first gate entrant was refused the free slot")
 	}
 
@@ -98,7 +100,7 @@ func TestJobExecutionStartIsNotQueueEntry(t *testing.T) {
 
 	// Hand the slot to the queued job; it has no input heads, so it settles
 	// successfully with nothing to produce.
-	gate.release()
+	gate.Release()
 	select {
 	case <-rj.done:
 	case <-time.After(5 * time.Second):
@@ -133,7 +135,7 @@ func TestJobExecutionStartIsNotQueueEntry(t *testing.T) {
 
 	// The API projection exposes the same timestamps and no fabricated
 	// evidence for an image that never ran.
-	job := settled.job()
+	job := settled.Listing()
 	if job.ExecutionStarted != settled.ExecutionStarted || job.Started != settled.Started {
 		t.Fatalf("client.Job timing = started %q executionStarted %q, want %q/%q",
 			job.Started, job.ExecutionStarted, settled.Started, settled.ExecutionStarted)
@@ -241,23 +243,24 @@ func TestImageDigestPropagation(t *testing.T) {
 	}
 
 	// The worker's exec result carries the digest to the control plane.
-	worker := runExec("node", execution.ExecRequest{
+	result := worker.Executor{Name: "node"}.Run(context.Background(), execution.ExecRequest{
 		JobID: "j1", Cname: "sandman-j1-0-1", Image: "registry.example/fabric:af649a8",
 		Cmd: []string{"true"},
-	})
-	if worker.PrimaryCode != 0 {
-		t.Fatalf("worker exec failed: %+v", worker)
+	}, nil)
+	if result.PrimaryCode != 0 {
+		t.Fatalf("worker exec failed: %+v", result)
 	}
-	if worker.ImageDigest != digest {
-		t.Fatalf("worker exec digest = %q, want %q", worker.ImageDigest, digest)
+	if result.ImageDigest != digest {
+		t.Fatalf("worker exec digest = %q, want %q", result.ImageDigest, digest)
 	}
 
 	// The worker's remote-service start returns the same digest so the
 	// control plane can record a placed service's executed image.
-	serviceDigest, err := runRemoteService(serviceStartRequest{
+	services := worker.Services{}
+	serviceDigest, err := services.Start(context.Background(), execution.ServiceStartRequest{
 		Name: "digest-service", Image: "registry.example/fabric:af649a8", InternalPort: 18080,
 	})
-	defer stopRemoteService("digest-service")
+	defer services.Stop("digest-service")
 	if err != nil {
 		t.Fatalf("remote service start: %v", err)
 	}
@@ -297,7 +300,7 @@ func TestImageDigestPropagation(t *testing.T) {
 	if rec.ImageDigest == nil || *rec.ImageDigest != digest {
 		t.Fatalf("job record digest = %v, want %q", rec.ImageDigest, digest)
 	}
-	job := rec.job()
+	job := rec.Listing()
 	if job.ImageDigest == nil || *job.ImageDigest != digest || job.Image != rec.Image {
 		t.Fatalf("client.Job digest propagation = image %q digest %v", job.Image, job.ImageDigest)
 	}
@@ -343,7 +346,7 @@ func TestJobRecordBackwardCompatibility(t *testing.T) {
 		t.Fatalf("unknown digest is not explicit JSON null: %s", out)
 	}
 
-	job := rec.job()
+	job := rec.Listing()
 	if job.ExecutionStarted != "" || job.ImageDigest != nil {
 		t.Fatalf("legacy client.Job fabricated evidence: %+v", job)
 	}

@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/dataset"
 	"sandman/internal/investigation"
 )
 
@@ -115,23 +116,23 @@ func (d *daemon) datasetJourneyH(w http.ResponseWriter, r *http.Request) error {
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	jobsLimit, err := datasetQueryLimit(q, "jobsLimit", datasetOverviewDefaultJobsLimit, datasetOverviewMaxJobsLimit)
+	jobsLimit, err := dataset.QueryLimit(q, "jobsLimit", datasetOverviewDefaultJobsLimit, datasetOverviewMaxJobsLimit)
 	if err != nil {
 		return err
 	}
-	evaluationsLimit, err := datasetQueryLimit(q, "evaluationsLimit", datasetOverviewDefaultEvaluationsLimit, datasetOverviewMaxEvaluationsLimit)
+	evaluationsLimit, err := dataset.QueryLimit(q, "evaluationsLimit", datasetOverviewDefaultEvaluationsLimit, datasetOverviewMaxEvaluationsLimit)
 	if err != nil {
 		return err
 	}
-	maxFiles, err := datasetQueryLimit(q, "maxFiles", journeyDefaultMaxFiles, profileMaxMaxFiles)
+	maxFiles, err := dataset.QueryLimit(q, "maxFiles", journeyDefaultMaxFiles, dataset.MaxProfileFiles)
 	if err != nil {
 		return err
 	}
-	maxRows, err := datasetQueryLimit(q, "maxRows", journeyDefaultMaxRows, profileMaxMaxRows)
+	maxRows, err := dataset.QueryLimit(q, "maxRows", journeyDefaultMaxRows, dataset.MaxProfileRows)
 	if err != nil {
 		return err
 	}
-	maxBytes, err := datasetQueryLimit(q, "maxBytes", journeyDefaultMaxBytes, profileMaxMaxBytes)
+	maxBytes, err := dataset.QueryLimit(q, "maxBytes", journeyDefaultMaxBytes, dataset.MaxProfileBytes)
 	if err != nil {
 		return err
 	}
@@ -473,7 +474,7 @@ func journeyNavigationIdentity(ctx journeyResolvedContext, state *journeyState, 
 		SubjectCommit:        resolved.Ref.Commit,
 	}
 	if resolved.Ref.Kind == "branch" {
-		nav.CurrentBranch = datasetEffectiveBranch(resolved.Ref.Branch)
+		nav.CurrentBranch = dataset.EffectiveBranch(resolved.Ref.Branch)
 	}
 	if out != nil && out.Observed != nil && out.Observed.SubjectHead != nil {
 		head := out.Observed.SubjectHead

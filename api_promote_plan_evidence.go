@@ -1,12 +1,8 @@
 package main
 
-// Promotion plan evidence resolution: source ancestry, content-addressed view
-// blobs, open destination commits, provenance, and validation checks. Every
-// operation here is read-only.
+// Assemble producer provenance and validation checks from daemon records.
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -16,213 +12,12 @@ import (
 	"sandman/client"
 	"sandman/internal/assessment"
 	"sandman/internal/disposition"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/promotion"
 	"sandman/internal/provenance"
 	"sandman/internal/quality"
 	"sandman/internal/store"
 )
-
-// ---- evidence and diff ----
-
-func (d *daemon) promotionAncestryGaps(rec *store.CommitRec) []client.PromotionGap {
-	gaps := []client.PromotionGap{}
-	seen := map[string]bool{rec.ID: true}
-	for cur := rec; cur != nil; {
-		if cur.Empty {
-			break
-		}
-		parentID := cur.ParentID
-		if parentID == "" {
-			break
-		}
-		if seen[parentID] {
-			gaps = append(gaps, client.PromotionGap{Item: "ancestor_commit", ID: parentID, Reason: "commit ancestry contains a cycle"})
-			break
-		}
-		parent, err := d.store.LoadCommit(cur.Repo, parentID)
-		if err != nil {
-			gaps = append(gaps, client.PromotionGap{Item: "ancestor_commit", ID: parentID, Reason: "view ancestor commit is not readable"})
-			break
-		}
-		if parent.Repo != "" && cur.Repo != "" && parent.Repo != cur.Repo {
-			gaps = append(gaps, client.PromotionGap{Item: "ancestor_commit", ID: parentID, Reason: "view ancestor commit belongs to another repository"})
-			break
-		}
-		if !parent.Finished {
-			gaps = append(gaps, client.PromotionGap{Item: "ancestor_commit", ID: parentID, Reason: "view ancestor commit is not finished"})
-		}
-		seen[parentID] = true
-		cur = parent
-	}
-	return gaps
-}
-
-// promotionViewFiles resolves rec's view and verifies every referenced blob
-// (readable, size-matching, content-addressed) while computing cached
-// content hashes used by the diff. role prefixes gap items ("source_blob"
-// or "base_blob").
-func (d *daemon) promotionViewFiles(rec *store.CommitRec, role string) (map[string]promotionFile, []client.PromotionGap) {
-	out := map[string]promotionFile{}
-	view, err := d.store.ResolveViewByID(rec.ID)
-	if err != nil {
-		return out, []client.PromotionGap{{
-			Item:   role + "_view",
-			ID:     rec.ID,
-			Reason: "resolved view is unavailable",
-		}}
-	}
-	gaps := []client.PromotionGap{}
-	for path, entry := range view {
-		h := sha256.New()
-		var total uint64
-		broken := false
-		for _, part := range entry.Parts() {
-			if part.Overwrite {
-				h = sha256.New()
-				total = 0
-			}
-			b, err := d.store.ReadBlob(part.SHA)
-			if err != nil {
-				gaps = append(gaps, client.PromotionGap{
-					Item:   role + "_blob",
-					ID:     part.SHA,
-					Reason: "blob is not readable",
-				})
-				broken = true
-				continue
-			}
-			if uint64(len(b)) != part.Size {
-				gaps = append(gaps, client.PromotionGap{
-					Item:   role + "_blob",
-					ID:     part.SHA,
-					Reason: "blob size does not match the content-addressed record",
-				})
-				broken = true
-				continue
-			}
-			sum := sha256.Sum256(b)
-			if hex.EncodeToString(sum[:]) != part.SHA {
-				gaps = append(gaps, client.PromotionGap{
-					Item:   role + "_blob",
-					ID:     part.SHA,
-					Reason: "blob content does not match its content address",
-				})
-				broken = true
-				continue
-			}
-			_, _ = h.Write(b)
-			total += part.Size
-		}
-		if broken {
-			continue
-		}
-		out[path] = promotionFile{hash: hex.EncodeToString(h.Sum(nil)), size: total}
-	}
-	return out, promotionNormalizeGaps(gaps)
-}
-
-func promotionBuildDiff(base, head map[string]promotionFile, baseRevision, headRevision string, maxFiles int) client.PromotionDiff {
-	diff := client.PromotionDiff{
-		BaseRevision: baseRevision,
-		HeadRevision: headRevision,
-		Files:        []client.PromotionDiffFile{},
-	}
-	for _, f := range base {
-		diff.BaseBytes += f.size
-	}
-	for _, f := range head {
-		diff.HeadBytes += f.size
-	}
-	diff.DeltaBytes = int64(diff.HeadBytes) - int64(diff.BaseBytes)
-
-	pathSet := make(map[string]struct{}, len(base)+len(head))
-	for p := range base {
-		pathSet[p] = struct{}{}
-	}
-	for p := range head {
-		pathSet[p] = struct{}{}
-	}
-	paths := make([]string, 0, len(pathSet))
-	for p := range pathSet {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-
-	for _, p := range paths {
-		b, bok := base[p]
-		h, hok := head[p]
-		var entry client.PromotionDiffFile
-		switch {
-		case bok && hok:
-			if b.hash == h.hash && b.size == h.size {
-				continue
-			}
-			entry = client.PromotionDiffFile{
-				Path:       p,
-				Change:     "modified",
-				BaseHash:   b.hash,
-				NewHash:    h.hash,
-				BaseSize:   b.size,
-				NewSize:    h.size,
-				DeltaBytes: int64(h.size) - int64(b.size),
-			}
-			diff.Counts.Modified++
-		case hok:
-			entry = client.PromotionDiffFile{
-				Path:       p,
-				Change:     "added",
-				NewHash:    h.hash,
-				BaseSize:   0,
-				NewSize:    h.size,
-				DeltaBytes: int64(h.size),
-			}
-			diff.Counts.Added++
-		case bok:
-			entry = client.PromotionDiffFile{
-				Path:       p,
-				Change:     "deleted",
-				BaseHash:   b.hash,
-				BaseSize:   b.size,
-				NewSize:    0,
-				DeltaBytes: -int64(b.size),
-			}
-			diff.Counts.Deleted++
-		}
-		diff.TotalChanges++
-		if len(diff.Files) < maxFiles {
-			diff.Files = append(diff.Files, entry)
-		}
-	}
-	diff.Truncated = diff.TotalChanges > len(diff.Files)
-	return diff
-}
-
-func (d *daemon) promotionOpenCommits(repo, branch string) ([]string, *promotionAPIError) {
-	out := []string{}
-	dir := filepath.Join(d.store.RepoDir(repo), "commits")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return out, nil
-		}
-		return nil, promotionErr(500, "internal_error", "list destination commits: %v", err)
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		id := strings.TrimSuffix(e.Name(), ".json")
-		rec, err := d.store.LoadCommit(repo, id)
-		if err != nil {
-			continue
-		}
-		if rec.Branch == branch && rec.Started && !rec.Finished {
-			out = append(out, id)
-		}
-	}
-	sort.Strings(out)
-	return out, nil
-}
 
 // ---- provenance ----
 
@@ -309,7 +104,7 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 		if err != nil {
 			continue
 		}
-		rec, derr := decodeJobRec(b)
+		rec, derr := jobrecord.Decode(b)
 		if derr != nil {
 			var minimal struct {
 				OutputCommit string `json:"outputCommit"`
@@ -409,12 +204,12 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 			InputBindings:           bindings,
 			InputCommits:            inputCommits,
 			Finished:                rec.Finished,
-			Datums:                  promotionDatumCounts(rec),
-			PartialOutput:           promotionProducerPartialOutput(rec),
+			Datums:                  jobrecord.PromotionDatumCounts(rec),
+			PartialOutput:           jobrecord.PartialOutput(rec),
 			Eligible:                true,
 			BlockingReasons:         []string{},
 			QualityState:            qualitySummaryState,
-			QualityContract:         promotionQualityContract(rec.QualityContract),
+			QualityContract:         quality.ToPromotionContract(rec.QualityContract),
 			ProducerRecordAvailable: true,
 		}
 		if managedSource {
@@ -531,7 +326,7 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 			Eligible:             false,
 			BlockingReasons:      []string{"manifest_missing", "producer_state_missing"},
 			QualityState:         c.Outcome,
-			QualityContract:      promotionQualityContract(c),
+			QualityContract:      quality.ToPromotionContract(c),
 		})
 	}
 	if !managedSource {
@@ -560,7 +355,7 @@ func (d *daemon) promotionProvenance(sourceRec *store.CommitRec) (client.Promoti
 		}
 		return prov.ProducerJobs[i].Pipeline < prov.ProducerJobs[j].Pipeline
 	})
-	prov.Unavailable = promotionNormalizeGaps(gaps)
+	prov.Unavailable = promotion.NormalizeGaps(gaps)
 	prov.Complete = len(prov.Unavailable) == 0
 	return prov, nil
 }
@@ -588,7 +383,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			Kind:     "provenance",
 			Required: true,
 			Status:   promotion.OutcomeUnavailable,
-			Reason:   promotionBoundReason("provenance evidence gaps: " + strings.Join(parts, "; ")),
+			Reason:   promotion.BoundReason("provenance evidence gaps: " + strings.Join(parts, "; ")),
 			Evidence: client.PromotionEvidence{
 				OutputCommit: sourceRec.ID,
 				State:        promotion.OutcomeUnavailable,
@@ -637,7 +432,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				Pipeline: pj.Pipeline,
 				Required: true,
 				Status:   status,
-				Reason:   promotionBoundReason(reason),
+				Reason:   promotion.BoundReason(reason),
 				Evidence: ev,
 			})
 		}
@@ -658,7 +453,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 			ExecutionIdentityKey: pj.ExecutionIdentityKey,
 			SummaryState:         summaryState,
 			SummaryPresent:       summaryPresent,
-			ExpectedContract:     promotionQualityContractToQualityContract(pj.QualityContract),
+			ExpectedContract:     quality.FromPromotionContract(pj.QualityContract),
 			DeclaredQuality:      declaredQuality,
 			JobDir:               d.jobDir(pj.JobID),
 			StateRoot:            d.state,
@@ -792,7 +587,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 		if promotionAssessmentStateSupported(pj.State) {
 			producerAssessment, assessmentSource, assessmentLoadReason = d.loadPromotionProducerAssessment(pj, jobForEval)
 			if assessmentLoadReason == "" && producerAssessment == nil {
-				producerAssessment = legacyPromotionAssessment(pj, qualityState, summaryState)
+				producerAssessment = promotion.LegacyProducerAssessment(pj, qualityState, summaryState)
 				assessmentSource = promotionAssessmentLegacy
 			}
 			if assessmentSource == promotionAssessmentPersisted {
@@ -838,7 +633,7 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 				Pipeline: pj.Pipeline,
 				Required: true,
 				Status:   eval.Check.Status,
-				Reason:   promotionBoundReason(eval.Check.Detail),
+				Reason:   promotion.BoundReason(eval.Check.Detail),
 				Evidence: client.PromotionEvidence{
 					JobID:           pj.JobID,
 					OutputCommit:    pj.OutputCommit,
@@ -861,4 +656,57 @@ func (d *daemon) promotionValidationChecks(sourceRec *store.CommitRec, prov clie
 		pj.BlockingReasons = eval.BlockingReasons
 	}
 	return checks
+}
+
+const (
+	promotionAssessmentPersisted = "persisted"
+	promotionAssessmentLegacy    = "legacy_derived"
+)
+
+// promotionAssessmentLoadError is a stable blocking reason when a persisted
+// assessment exists but cannot be trusted for this producer.
+const (
+	promotionReasonAssessmentUnavailable     = "assessment_unavailable"
+	promotionReasonAssessmentSubjectMismatch = "assessment_subject_mismatch"
+)
+
+func promotionAssessmentStateSupported(state string) bool {
+	switch state {
+	case stateSuccess, stateFailure, stateKilled, stateSkipped:
+		return true
+	}
+	return false
+}
+
+// loadPromotionProducerAssessment returns a persisted immutable assessment
+// for a producer job when one exists. It routes through the daemon's single
+// acquisition/binding boundary, failing closed with a blocking reason when
+// the persisted record is unreadable, tampered, referenced-but-missing, or
+// bound to a different subject; an absent record returns (nil, "", "") so the
+// caller can derive the documented promotion legacy view.
+func (d *daemon) loadPromotionProducerAssessment(pj *client.PromotionProducerJob, jobRec *jobRec) (*assessment.Assessment, string, string) {
+	if d == nil || pj == nil || pj.JobID == "" {
+		return nil, "", ""
+	}
+	subject := producerAssessmentSubject{
+		JobID:           pj.JobID,
+		OutputCommit:    pj.OutputCommit,
+		Pipeline:        pj.Pipeline,
+		PipelineVersion: pj.PipelineVersion,
+	}
+	if jobRec != nil && jobRec.ID == pj.JobID {
+		subject.AssessmentID = jobRec.AssessmentID
+		subject.AssessmentHash = jobRec.AssessmentHash
+	}
+	acq := d.acquireRevisionAssessment(subject)
+	switch acq.Status {
+	case revisionAssessmentLoaded:
+		return acq.Assessment, promotionAssessmentPersisted, ""
+	case revisionAssessmentMissing:
+		return nil, "", ""
+	case revisionAssessmentSubjectMismatch:
+		return nil, "", promotionReasonAssessmentSubjectMismatch
+	default:
+		return nil, "", promotionReasonAssessmentUnavailable
+	}
 }

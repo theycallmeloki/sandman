@@ -11,10 +11,10 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/dataset"
 	"sandman/internal/promotion"
 	"sandman/internal/provenance"
 	"sandman/internal/revision"
@@ -59,23 +59,23 @@ func (d *daemon) revisionCompareH(w http.ResponseWriter, r *http.Request) error 
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	jobsLimit, err := datasetQueryLimit(q, "jobsLimit", datasetDefaultJobsLimit, datasetMaxJobsLimit)
+	jobsLimit, err := dataset.QueryLimit(q, "jobsLimit", datasetDefaultJobsLimit, datasetMaxJobsLimit)
 	if err != nil {
 		return err
 	}
-	maxFiles, err := datasetQueryLimit(q, "maxFiles", profileDefaultMaxFiles, profileMaxMaxFiles)
+	maxFiles, err := dataset.QueryLimit(q, "maxFiles", dataset.DefaultProfileFiles, dataset.MaxProfileFiles)
 	if err != nil {
 		return err
 	}
-	maxRows, err := datasetQueryLimit(q, "maxRows", profileDefaultMaxRows, profileMaxMaxRows)
+	maxRows, err := dataset.QueryLimit(q, "maxRows", dataset.DefaultProfileRows, dataset.MaxProfileRows)
 	if err != nil {
 		return err
 	}
-	maxBytes, err := datasetQueryLimit(q, "maxBytes", profileDefaultMaxBytes, profileMaxMaxBytes)
+	maxBytes, err := dataset.QueryLimit(q, "maxBytes", dataset.DefaultProfileBytes, dataset.MaxProfileBytes)
 	if err != nil {
 		return err
 	}
-	recordReq, recordRequested, err := parseRecordDiffQuery(q)
+	recordReq, recordRequested, err := dataset.ParseRecordDiffQuery(q)
 	if err != nil {
 		return err
 	}
@@ -124,14 +124,14 @@ func (d *daemon) revisionCompare(p revisionComparisonParams) (client.RevisionCom
 	ports := revision.ComparePorts{
 		Resolver:    &revisionComparisonResolver{d: d},
 		Sources:     revisionComparisonSourceFactory{d: d},
-		Diff:        revisionComparisonDiffSource{d: d},
+		Diff:        d.datasets(),
 		Commits:     revisionComparisonCommitChecker{d: d},
-		Profile:     revisionComparisonProfiler{d: d},
+		Profile:     d.datasets(),
 		Quality:     revisionComparisonQualitySource{d: d},
 		Cost:        revisionComparisonCostPort{d: d},
 		Impact:      revisionComparisonImpactSource{d: d},
 		Destination: revisionComparisonDestinationPlanner{d: d},
-		RecordDiff:  revisionComparisonRecordSource{d: d},
+		RecordDiff:  d.datasets(),
 	}
 	if p.resolved != nil {
 		return revision.CompareResolved(params, *p.resolved, ports)
@@ -152,15 +152,11 @@ func recordDiffRequestPtr(requested bool, req revision.RecordDiffRequest) *revis
 type revisionComparisonResolver struct{ d *daemon }
 
 func (r *revisionComparisonResolver) ResolveRevision(repo, ref string) (revision.ResolvedRevision, error) {
-	res, err := r.d.resolveDatasetRevision(repo, ref)
-	if err != nil {
-		return revision.ResolvedRevision{}, err
-	}
-	return revision.ResolvedRevision{Ref: res.Ref, Rec: res.Rec}, nil
+	return r.d.datasets().ResolveRevision(repo, ref)
 }
 
 func (r *revisionComparisonResolver) ResolveBase(head revision.ResolvedRevision, baseRaw string) (revision.BaseResolution, error) {
-	ref, hasBase, source, _, err := r.d.datasetResolveBase(datasetResolvedRevision{Ref: head.Ref, Rec: head.Rec}, baseRaw)
+	ref, hasBase, source, _, err := r.d.datasetResolveBase(head, baseRaw)
 	if err != nil {
 		return revision.BaseResolution{}, err
 	}
@@ -256,40 +252,16 @@ func (f revisionComparisonSourceFactory) NewSource() revision.Source {
 	return &revisionComparisonSource{d: f.d, jobs: map[string]*jobRec{}}
 }
 
-type revisionComparisonDiffSource struct{ d *daemon }
-
-func (s revisionComparisonDiffSource) Diff(fromRepo, fromRef, toRepo, toRef string) (client.DatasetDiff, error) {
-	return s.d.datasetDiff(fromRepo, fromRef, toRepo, toRef, 1, 0)
-}
-
 type revisionComparisonDestinationPlanner struct{ d *daemon }
 
 func (p revisionComparisonDestinationPlanner) DestinationPlan(headRef client.DatasetRevisionRef, rawDestination string) (*client.RevisionComparisonDestinationPlan, error) {
 	return p.d.comparisonDestinationPlan(headRef, rawDestination)
 }
 
-func comparisonDatasetResolved(r revision.ResolvedRevision) datasetResolvedRevision {
-	return datasetResolvedRevision{Ref: r.Ref, Rec: r.Rec}
-}
-
-type revisionComparisonProfiler struct{ d *daemon }
-
-func (p revisionComparisonProfiler) SchemaProfile(resolved revision.ResolvedRevision, maxFiles, maxRows, maxBytes int) revision.SchemaProfile {
-	prof := p.d.comparisonProfile(comparisonDatasetResolved(resolved), maxFiles, maxRows, maxBytes)
-	return revision.SchemaProfile{
-		Side:         prof.side,
-		Profiles:     prof.profiles,
-		TabularPaths: prof.tabularPaths,
-		Gaps:         prof.gaps,
-		Truncated:    prof.truncated,
-		ViewOK:       prof.viewOK,
-	}
-}
-
 type revisionComparisonQualitySource struct{ d *daemon }
 
 func (s revisionComparisonQualitySource) Quality(resolved revision.ResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetQuality, []client.DatasetGap, bool) {
-	doc, _, err := s.d.datasetQualityForResolved(comparisonDatasetResolved(resolved), jobsLimit, evaluationsLimit)
+	doc, _, err := s.d.datasetQualityForResolved(resolved, jobsLimit, evaluationsLimit)
 	if err != nil {
 		gap := client.DatasetGap{
 			Code: "quality_unavailable", Subject: resolved.Ref.Commit,
@@ -333,127 +305,11 @@ func (p revisionComparisonCostPort) Notes() []string {
 type revisionComparisonImpactSource struct{ d *daemon }
 
 func (s revisionComparisonImpactSource) Impact(resolved revision.ResolvedRevision, jobsLimit int) (client.DatasetImpact, error) {
-	return s.d.datasetImpactForResolved(comparisonDatasetResolved(resolved), jobsLimit)
+	return s.d.datasetImpactForResolved(resolved, jobsLimit)
 }
 
 func (s revisionComparisonImpactSource) EffectiveBranch(branch string) string {
-	return datasetEffectiveBranch(branch)
-}
-
-// ---- Q4 schema ----
-
-type comparisonProfileResult struct {
-	side         client.RevisionComparisonSchemaSide
-	profiles     map[string][]client.DatasetProfileColumn
-	tabularPaths []string
-	gaps         []client.DatasetGap
-	truncated    bool
-	viewOK       bool
-}
-
-func (d *daemon) comparisonProfile(resolved datasetResolvedRevision, maxFiles, maxRows, maxBytes int) comparisonProfileResult {
-	out := comparisonProfileResult{
-		side: client.RevisionComparisonSchemaSide{
-			Formats: []client.DatasetProfileFormat{},
-			Limits: client.DatasetProfileLimits{
-				MaxFiles: maxFiles, MaxRows: maxRows, MaxBytes: maxBytes,
-			},
-		},
-		profiles:     map[string][]client.DatasetProfileColumn{},
-		tabularPaths: []string{},
-		gaps:         []client.DatasetGap{},
-	}
-	view, err := d.store.ResolveViewByID(resolved.Ref.Commit)
-	if err != nil {
-		out.gaps = append(out.gaps, client.DatasetGap{
-			Code: "view_unavailable", Subject: resolved.Ref.Commit,
-			Message: fmt.Sprintf("resolved file view could not be read: %v", err),
-		})
-		return out
-	}
-	out.viewOK = true
-	paths := make([]string, 0, len(view))
-	for p := range view {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	formats := map[string]*client.DatasetProfileFormat{}
-	for _, p := range paths {
-		entry := view[p]
-		size := entry.Size()
-		out.side.Summary.TotalFiles++
-		out.side.Summary.TotalBytes += size
-		format := profileFileFormat(p)
-		fm := formats[format]
-		if fm == nil {
-			fm = &client.DatasetProfileFormat{Format: format}
-			formats[format] = fm
-		}
-		fm.Files++
-		fm.Bytes += size
-		if datasetProfileTabularExt(p) != "" {
-			out.side.Summary.TabularFiles++
-			out.tabularPaths = append(out.tabularPaths, p)
-		}
-	}
-	formatNames := make([]string, 0, len(formats))
-	for name := range formats {
-		formatNames = append(formatNames, name)
-	}
-	sort.Strings(formatNames)
-	for _, name := range formatNames {
-		out.side.Formats = append(out.side.Formats, *formats[name])
-	}
-
-	budget := &profileBudget{}
-	addGap := func(code, subject, message string) {
-		out.gaps = append(out.gaps, client.DatasetGap{Code: code, Subject: subject, Message: message})
-	}
-	for _, p := range out.tabularPaths {
-		ext := datasetProfileTabularExt(p)
-		if ext == "" {
-			continue
-		}
-		if out.side.Summary.FilesProfiled >= maxFiles {
-			out.truncated = true
-			addGap("budget_files", p, fmt.Sprintf("tabular profiling stopped after maxFiles=%d", maxFiles))
-			break
-		}
-		remaining := budget.remaining(maxBytes)
-		if remaining <= 0 {
-			out.truncated = true
-			addGap("budget_bytes", p, fmt.Sprintf("profiling stopped after maxBytes=%d", maxBytes))
-			break
-		}
-		out.side.Summary.FilesProfiled++
-		entry := view[p]
-		size := entry.Size()
-		hash := profileEntryHash(entry, d.store)
-		if hash == "" {
-			addGap("file_unreadable", p, "file content is unreadable")
-			continue
-		}
-		limit := remaining
-		if size > 0 && size < uint64(limit) {
-			limit = int(size)
-		}
-		data, rerr := readPreviewBytes(d.store.ObjectPath(hash), int64(limit))
-		if rerr != nil {
-			addGap("file_unreadable", p, "file content is unreadable")
-			continue
-		}
-		budget.bytesRead += len(data)
-		table, gaps, truncated := profileTabularData(p, ext, size, data, maxRows)
-		out.profiles[p] = table.Columns
-		for _, g := range gaps {
-			addGap(g.Code, g.Subject, g.Message)
-		}
-		if truncated {
-			out.truncated = true
-		}
-	}
-	out.side.Summary.BytesRead = budget.bytesRead
-	return out
+	return dataset.EffectiveBranch(branch)
 }
 
 func comparisonPromotionAPIErr(apiErr *promotionAPIError) error {
@@ -473,10 +329,11 @@ func (d *daemon) comparisonDestinationPlan(headRef client.DatasetRevisionRef, ra
 	if err != nil {
 		return nil, fmt.Errorf("invalid destination: %w", err)
 	}
-	destRepo, _, _, _, _, apiErr := d.resolvePromotionDestination(destRef, headRef.Repo)
-	if apiErr != nil {
-		return nil, comparisonPromotionAPIErr(apiErr)
+	dest, errDest := d.promotionEvidence().ResolveDestination(destRef, headRef.Repo)
+	if errDest != nil {
+		return nil, comparisonPromotionAPIErr(promotionEvidenceError(errDest))
 	}
+	destRepo := dest.Repo
 	policyRes, policyErr := d.resolvePromotionEnvironmentPolicy(destRepo, "", false, false)
 	if policyErr != nil {
 		return nil, comparisonPromotionAPIErr(policyErr)

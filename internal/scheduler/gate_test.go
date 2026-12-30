@@ -176,3 +176,11 @@ func TestGateQueuedPreCancelledEntrantDeclinesWithoutSlotLoss(t *testing.T) {
 	}
 	g.Release()
 }
+
+func TestPipelineGates(t *testing.T) {
+	var a, b PipelineGates
+	g := a.For("one")
+	if a.For("one") != g || a.For("two") == g || b.For("one") == g {
+		t.Fatal("expected one gate per pipeline and daemon")
+	}
+}

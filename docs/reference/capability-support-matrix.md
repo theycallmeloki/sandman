@@ -1702,8 +1702,8 @@ Bounded opt-in capacity observability with point-in-time report, history segment
 
 - Qualification feature references: none
 - `capacity-api-test` (test): [capacity_test.go](../../capacity_test.go); identifier `TestCapacityAPIReportJSONContract`; command `go test -count=1 -run '^TestCapacityAPIReportJSONContract$' .`
-- `capacity-history-test` (test): [capacity_history_test.go](../../capacity_history_test.go); identifier `TestCapacityHistorySamplingBoundsQueryAndRecovery`; command `go test -count=1 -run '^TestCapacityHistorySamplingBoundsQueryAndRecovery$' .`
-- `capacity-forecast-test` (test): [capacity_forecast_test.go](../../capacity_forecast_test.go); identifier `TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds`; command `go test -count=1 -run '^TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds$' .`
+- `capacity-history-test` (test): [capacity_test.go](../../capacity_test.go); identifier `TestCapacityHistorySamplingBoundsQueryAndRecovery`; command `go test -count=1 -run '^TestCapacityHistorySamplingBoundsQueryAndRecovery$' .`
+- `capacity-forecast-test` (test): [internal/capacity/forecast_test.go](../../internal/capacity/forecast_test.go); identifier `TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds`; command `go test -count=1 -run '^TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds$' ./internal/capacity`
 - `capacity-doc` (doc): [docs/operations/capacity-planning.md](../operations/capacity-planning.md)
 
 **Links:**

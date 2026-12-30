@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
+
 	"time"
 
 	"sandman/client"
@@ -70,15 +70,20 @@ func (d *daemon) backupH(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="sandman-backup.tar.gz"`)
 	started := time.Now().UTC()
+	run := client.BackupScheduleRun{StartedAt: started.Format(time.RFC3339Nano), Trigger: backupRunTriggerManual}
 	if err := d.writeBackupArchive(w); err != nil {
-		d.emitBackupEvent(backupRunStatusFailed, started.Format(time.RFC3339Nano), "",
-			err.Error(), backupRunTriggerManual, "", "write_failed", time.Since(started).Milliseconds())
+		run.Status = backupRunStatusFailed
+		run.Error = err.Error()
+		run.FailureCode = "write_failed"
+		run.DurationMS = time.Since(started).Milliseconds()
+		d.emitBackupEvent(run)
 		return err
 	}
 	finished := time.Now().UTC()
 	d.recordBackupSuccess(finished.Format(time.RFC3339Nano))
-	d.emitBackupEvent(backupRunStatusSuccess, started.Format(time.RFC3339Nano), "",
-		"", backupRunTriggerManual, "", "", finished.Sub(started).Milliseconds())
+	run.Status = backupRunStatusSuccess
+	run.DurationMS = finished.Sub(started).Milliseconds()
+	d.emitBackupEvent(run)
 	return nil
 }
 
@@ -207,15 +212,13 @@ type backupCaptureHooks struct {
 	beforeStore func()
 }
 
-var backupCaptureHookRegistry sync.Map // *daemon -> backupCaptureHooks
-
 func (d *daemon) setBackupCaptureHooks(h backupCaptureHooks) {
-	backupCaptureHookRegistry.Store(d, h)
+	d.runtime().backupCapture.Store(&h)
 }
 
 func (d *daemon) backupCaptureHooks() backupCaptureHooks {
-	if h, ok := backupCaptureHookRegistry.Load(d); ok {
-		return h.(backupCaptureHooks)
+	if h := d.runtime().backupCapture.Load(); h != nil {
+		return *h
 	}
 	return backupCaptureHooks{}
 }

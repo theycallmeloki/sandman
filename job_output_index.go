@@ -39,7 +39,7 @@ func (d *daemon) jobByOutput(commitID string) (client.Job, bool) {
 			idx.Remove(id)
 			continue
 		}
-		return rec.job(), true
+		return rec.Listing(), true
 	}
 }
 

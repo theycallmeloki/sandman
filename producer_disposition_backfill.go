@@ -619,7 +619,7 @@ func (d *daemon) deriveManagedCommitDispositionWithIssues(repo string, cm *store
 			return unknown, true, nil, err
 		}
 		applyBackfillCommitLifecycleFallback(&clone, cm)
-		clone.manifestFromDurableOnly = true
+		clone.ManifestFromDurableOnly = true
 		if clone.Pipeline == "" && cm.ManagedPipeline != "" {
 			clone.Pipeline = cm.ManagedPipeline
 		}

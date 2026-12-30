@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 )
 
 // TestJobIndexBucketsReflectUpdatesAndRemovals pins the secondary listing
@@ -93,7 +94,7 @@ func TestJobIndexBucketsReflectUpdatesAndRemovals(t *testing.T) {
 	var paged []client.Job
 	cursor := ""
 	for range 5 {
-		page, err := d.queryJobs(jobQuery{States: []string{stateSuccess}, Limit: 2, Cursor: cursor})
+		page, err := d.jobIndex().List(jobindex.Query{States: []string{stateSuccess}, Limit: 2, Cursor: cursor})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +114,7 @@ func TestJobIndexBucketsReflectUpdatesAndRemovals(t *testing.T) {
 		cursor = page.NextCursor
 	}
 	expect("paged success", paged, "j5", "j4", "j3", "j1", "j0")
-	off, err := d.queryJobs(jobQuery{States: []string{stateSuccess}, Limit: 2, Offset: 2})
+	off, err := d.jobIndex().List(jobindex.Query{States: []string{stateSuccess}, Limit: 2, Offset: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,11 +181,11 @@ func TestJobIndexBucketsReflectUpdatesAndRemovals(t *testing.T) {
 	if err := os.RemoveAll(d.jobDir("j0")); err != nil {
 		t.Fatal(err)
 	}
-	d.removeJobIndex("j0")
+	d.jobIndex().Remove("j0")
 	if err := os.RemoveAll(d.jobDir("j1")); err != nil {
 		t.Fatal(err)
 	}
-	page, err := d.queryJobs(jobQuery{States: []string{stateSuccess}, Limit: 10})
+	page, err := d.jobIndex().List(jobindex.Query{States: []string{stateSuccess}, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestJobIndexBucketsReflectUpdatesAndRemovals(t *testing.T) {
 	if page.Total != 4 {
 		t.Fatalf("total after delete and ghost = %d, want 4", page.Total)
 	}
-	if _, ok := d.ops().idx.entries["j1"]; ok {
+	if _, ok := d.jobIndex().Lookup("j1"); ok {
 		t.Fatal("ghost job j1 remains in the index after query")
 	}
 }

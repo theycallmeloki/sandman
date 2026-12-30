@@ -59,17 +59,30 @@ import (
 
 	"sandman/client"
 	"sandman/internal/approvals"
+	"sandman/internal/capacity"
 	"sandman/internal/connectors"
 	"sandman/internal/contracts"
 	"sandman/internal/events"
+	"sandman/internal/events/notify"
+	jobindex "sandman/internal/jobs/index"
+	"sandman/internal/provenance"
 	"sandman/internal/publication"
+	"sandman/internal/quota"
 	"sandman/internal/replication"
 	"sandman/internal/scheduler"
+	"sandman/internal/stateinventory"
 )
 
 // runtimeState is the daemon-scoped mutable runtime state. See the file
 // comment for ownership, ordering, and zero-value behavior.
 type runtimeState struct {
+	jobIndex      *jobindex.Index
+	provenance    provenanceState
+	uploads       uploadManager
+	backups       backupSchedulerState
+	backupCapture atomic.Pointer[backupCaptureHooks]
+	logs          logRuntime
+
 	// jobHistoryListings counts full job-directory scans. Dispatch and
 	// provenance lookups must stay off this path; tests assert it does not
 	// move while a trigger runs.
@@ -161,7 +174,7 @@ type runtimeState struct {
 	// quotaInitMu lazily initializes quotaMgr; quotaMgr owns durable quota
 	// config, active reservations, and waiting admission state.
 	quotaInitMu sync.Mutex
-	quotaMgr    *quotaManager
+	quotaMgr    *quota.Manager
 	// workspaceMu serializes workspace definition/ownership updates and
 	// reads against the workspaces/ state root.
 	workspaceMu sync.Mutex
@@ -176,7 +189,7 @@ type runtimeState struct {
 	// notifyInitMu lazily initializes notifyMgr and guards the dispatcher
 	// lifecycle; notifyMgr owns durable notification config/delivery state.
 	notifyInitMu  sync.Mutex
-	notifyMgr     *notificationManager
+	notifyMgr     *notify.Manager
 	notifyStarted bool
 	// connectorInitMu lazily initializes the source connector control plane.
 	connectorInitMu sync.Mutex
@@ -212,7 +225,7 @@ type runtimeState struct {
 	diskPressureReclaimFn func(time.Time) (client.RetentionApplyResult, error)
 	// Capacity history manager lifecycle and the sample serialization seam.
 	capacityInitMu     sync.Mutex
-	capacityMgr        *capacityManager
+	capacityMgr        *capacity.Manager
 	capacityStarted    bool
 	capacitySampleHook func()
 	// journeyStageHook is a deterministic investigation test seam invoked at
@@ -250,10 +263,7 @@ type runtimeState struct {
 	repoLocksMu sync.Mutex
 	repoLocks   map[string]*sync.Mutex
 
-	// jobGatesMu guards jobGates: each pipeline's jobs are serialized in
-	// spawn order by its own gate.
-	jobGatesMu sync.Mutex
-	jobGates   map[string]*jobGate
+	jobGates scheduler.PipelineGates
 
 	// txResumeMu guards txResuming: transaction operation ids whose
 	// coordinator goroutine is already running.
@@ -286,6 +296,11 @@ type runtimeState struct {
 func (d *daemon) runtime() *runtimeState {
 	d.rtOnce.Do(func() {
 		d.rt.init()
+		d.rt.uploads.sessions = make(map[string]*uploadSession)
+		d.rt.provenance.idx = provenance.NewIndex(d.provenanceIndexPath())
+		d.rt.jobIndex = jobindex.New(filepath.Join(d.state, stateinventory.RootIndexes, "jobs.jsonl"), jobindex.Sources{
+			Scan: d.scanJobRecords, Load: d.jobFiles().Listing, RequirePipeline: d.requirePipeline, Versions: d.currentPipelineVersions,
+		})
 		d.rt.deliveryStore = publication.NewStore(filepath.Join(d.state, "deliveries"))
 		if d.store != nil {
 			d.store.SetOnCommitEvent(d.observeProvenanceCommitEvent)
@@ -355,7 +370,7 @@ func (s *runtimeState) txLock(id string) *sync.Mutex {
 func (s *runtimeState) init() {
 	s.standbyActive = map[string]int{}
 	s.repoLocks = map[string]*sync.Mutex{}
-	s.jobGates = map[string]*jobGate{}
+
 	s.txLocks = map[string]*sync.Mutex{}
 	s.txResuming = map[string]bool{}
 	s.txHold = map[string]bool{}

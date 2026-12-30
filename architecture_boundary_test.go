@@ -19,6 +19,7 @@ import (
 // and they must not own package-level mutable state.
 var architectureBoundaryPackages = []string{
 	"internal/execution",
+	"internal/datum",
 	"internal/jobs",
 	"internal/backfill",
 	"internal/cache",

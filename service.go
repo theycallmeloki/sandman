@@ -129,7 +129,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		return
 	}
 	gate := d.jobGate(pl.Pipeline.Name)
-	if !gate.enter(rj) {
+	if !gate.Enter(rj) {
 		if _, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
 			// the record may have been deleted while the job was queued
 			// (deleteJob removes the whole job directory); never resurrect
@@ -139,7 +139,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 		}
 		return
 	}
-	defer gate.release()
+	defer gate.Release()
 
 	// the slot is ours: the queued record becomes running. This is the
 	// real execution start — Started is queue entry — and the record
@@ -242,7 +242,7 @@ func (d *daemon) runServiceJob(pl pipelineRec, id string, rj *runningJob) {
 	}
 	// A LOCAL service container publishes its internal port on the host's
 	// loopback so the proxy's 127.0.0.1:<internal> dial reaches it — the
-	// remote path publishes on the worker host (worker.go), but without
+	// remote path publishes on the worker host (internal/worker/service.go), but without
 	// -p a local container sits on the docker bridge, unreachable at the
 	// loopback the proxy dials. The process backend ignores these flags.
 	// (Must append before the spec captures the slice.)
@@ -637,7 +637,7 @@ func (d *daemon) remoteServiceStart(host string, spec runner.JobSpec, internalPo
 			return "", err
 		}
 	}
-	return remoteServicePost(host, "/service", serviceStartRequest{
+	return remoteServicePost(host, "/service", execution.ServiceStartRequest{
 		Name:         spec.Name,
 		Image:        spec.Image,
 		Cmd:          spec.Cmd,
@@ -659,13 +659,13 @@ func (d *daemon) remoteServiceRefresh(host, name string, side client.Input) erro
 	if err != nil {
 		return err
 	}
-	_, err = remoteServicePost(host, "/service/refresh", serviceRefreshRequest{Name: name, Files: files})
+	_, err = remoteServicePost(host, "/service/refresh", execution.ServiceRefreshRequest{Name: name, Files: files})
 	return err
 }
 
 // remoteServiceStop removes the service from the placed host.
 func (d *daemon) remoteServiceStop(host, name string) {
-	b, _ := json.Marshal(serviceStopRequest{Name: name})
+	b, _ := json.Marshal(execution.ServiceStopRequest{Name: name})
 	req, _ := http.NewRequest("DELETE", "http://"+host+"/service", bytes.NewReader(b))
 	if req == nil {
 		return

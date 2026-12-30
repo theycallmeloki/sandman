@@ -68,7 +68,7 @@ func TestJobPhaseDurationsReportedInJobAndExplain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again := reloaded.job()
+	again := reloaded.Listing()
 	if again.Phases == nil || *again.Phases != *ph {
 		t.Fatalf("reloaded phases = %+v, want %+v", again.Phases, ph)
 	}
@@ -102,7 +102,7 @@ func TestPreparationTimeoutEnforcedWithPhaseEvidence(t *testing.T) {
 		!strings.HasPrefix(job.Reason, "phase_timeout:preparation:") {
 		t.Fatalf("preparation timeout job = state=%s timedOut=%t timeout=%+v reason=%q", job.State, job.TimedOut, job.Timeout, job.Reason)
 	}
-	if pj := job.job(); pj.Phases == nil || pj.Phases.TimedOutPhase != "preparation" || pj.Phases.PreparationSeconds <= 0 {
+	if pj := job.Listing(); pj.Phases == nil || pj.Phases.TimedOutPhase != "preparation" || pj.Phases.PreparationSeconds <= 0 {
 		t.Fatalf("preparation timeout phases = %+v", pj.Phases)
 	}
 	explain, err := d.explainJob(job.ID)
@@ -162,7 +162,7 @@ func TestWaitingPhaseTimeoutEnforcedWhileQueued(t *testing.T) {
 		t.Fatalf("queued timeout job = state=%s timedOut=%t timeout=%+v execStarted=%q reason=%q",
 			second.State, second.TimedOut, second.Timeout, second.ExecutionStarted, second.Reason)
 	}
-	if sj := second.job(); sj.Phases == nil || sj.Phases.TimedOutPhase != "waiting" || sj.Phases.WaitingSeconds <= 0 {
+	if sj := second.Listing(); sj.Phases == nil || sj.Phases.TimedOutPhase != "waiting" || sj.Phases.WaitingSeconds <= 0 {
 		t.Fatalf("queued timeout phases = %+v", sj.Phases)
 	}
 	// Release the blocking first job so cleanup does not leak its goroutine.
@@ -211,7 +211,7 @@ func TestPlacementTimeoutEnforced(t *testing.T) {
 		rec.Timeout.Phase != "placement" || !strings.HasPrefix(rec.Reason, "phase_timeout:placement:") {
 		t.Fatalf("placement timeout job = state=%s timedOut=%t timeout=%+v reason=%q", rec.State, rec.TimedOut, rec.Timeout, rec.Reason)
 	}
-	job := rec.job()
+	job := rec.Listing()
 	if job.Phases == nil || job.Phases.TimedOutPhase != "placement" || job.Phases.PlacementSeconds <= 0 {
 		t.Fatalf("placement timeout phases = %+v", job.Phases)
 	}
@@ -266,7 +266,7 @@ func TestPublicationTimeoutEnforced(t *testing.T) {
 		rec.Timeout.Phase != "publication" || !strings.HasPrefix(rec.Reason, "phase_timeout:publication:") {
 		t.Fatalf("publication timeout job = state=%s timedOut=%t timeout=%+v reason=%q", rec.State, rec.TimedOut, rec.Timeout, rec.Reason)
 	}
-	job := rec.job()
+	job := rec.Listing()
 	if job.Phases == nil || job.Phases.TimedOutPhase != "publication" || job.Phases.PublicationSeconds <= 0 {
 		t.Fatalf("publication timeout phases = %+v", job.Phases)
 	}
@@ -300,7 +300,7 @@ func TestTotalDeadlineTakesPrecedenceOverLongerPhaseTimeout(t *testing.T) {
 		!strings.HasPrefix(job.Reason, "job_timeout:") {
 		t.Fatalf("total precedence job = state=%s timedOut=%t timeout=%+v reason=%q", job.State, job.TimedOut, job.Timeout, job.Reason)
 	}
-	if pj := job.job(); pj.Phases == nil || pj.Phases.TimedOutPhase != "" {
+	if pj := job.Listing(); pj.Phases == nil || pj.Phases.TimedOutPhase != "" {
 		t.Fatalf("total precedence phases = %+v", pj.Phases)
 	}
 	waitForJobCleanup(t, d, "total precedence job cleanup", func() bool {
@@ -351,7 +351,7 @@ func TestEvaluationTimeoutEnforced(t *testing.T) {
 		rec.Timeout.Phase != "evaluation" || !strings.HasPrefix(rec.Reason, "phase_timeout:evaluation:") {
 		t.Fatalf("evaluation timeout job = state=%s timedOut=%t timeout=%+v reason=%q", rec.State, rec.TimedOut, rec.Timeout, rec.Reason)
 	}
-	job := rec.job()
+	job := rec.Listing()
 	if job.Phases == nil || job.Phases.TimedOutPhase != "evaluation" || job.Phases.EvaluationSeconds <= 0 {
 		t.Fatalf("evaluation timeout phases = %+v", job.Phases)
 	}

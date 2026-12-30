@@ -82,7 +82,7 @@ the evidence and security gates below are met.
   buffers, verify per-part and full-file SHA-256 and exact size, and publish
   atomically into a temp file before rename
   ([`api_stream_download.go`](../../api_stream_download.go),
-  [`worker_input.go`](../../worker_input.go)). Older workers keep the legacy
+  [`internal/worker/input.go`](../../internal/worker/input.go)). Older workers keep the legacy
   inline `shipFile.Data` JSON/base64 path. The object route is gated by the
   optional shared worker token when configured and validates the digest
   before path construction

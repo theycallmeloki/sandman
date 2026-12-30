@@ -273,7 +273,7 @@ func all() []Entry {
 		{
 			Name:      RootJobs,
 			Kind:      KindDirectory,
-			Owner:     "job_store.go (records), datum_engine.go and internal/retention (scratch)",
+			Owner:     "internal/jobs/record and job_store.go (records), datum_engine.go and internal/retention (scratch)",
 			Authority: Authoritative,
 			Description: "Per-job records (job.json), live worker telemetry, disposable scratch trees " +
 				"(in, out, view, datum, tmp), and per-job secret bind copies (never backed up).",
@@ -488,7 +488,7 @@ func all() []Entry {
 		{
 			Name:        RootEvents,
 			Kind:        KindDirectory,
-			Owner:       "events.go, api_events.go, event_subscriptions.go, event_delivery.go, and internal/events",
+			Owner:       "events.go, api_events.go, event_subscriptions.go, internal/events, and internal/events/delivery",
 			Authority:   Authoritative,
 			Description: "Durable structured event log and subscription runtime: meta.json (logId, epoch, formatVersion, headSeq), append-only canonical envelope segments (segments/<n>.jsonl), rebuildable deterministic-ID dedupe index (dedupe/index.json), persisted event subscriptions (subscriptions/<id>.json), and per-event delivery records (deliveries/<id>.json).",
 			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
@@ -864,7 +864,7 @@ func all() []Entry {
 		{
 			Name:      RootNotifications,
 			Kind:      KindDirectory,
-			Owner:     "notifications.go",
+			Owner:     "internal/events/notify, events.go, and api_notifications.go",
 			Authority: Authoritative,
 			Description: "Durable notification integration configuration (config.json) and delivery outbox " +
 				"state (state.json) for webhook, chat, and email targets. Secret values are referenced by " +
@@ -923,7 +923,7 @@ func all() []Entry {
 		{
 			Name:      RootCapacity,
 			Kind:      KindDirectory,
-			Owner:     "capacity_history.go and api_capacity.go",
+			Owner:     "internal/capacity and api_capacity.go",
 			Authority: Authoritative,
 			Description: "Opt-in capacity observability state: strict schema-version-1 collection/forecast/scheduling " +
 				"config (config.json), bounded append-only history segments (history/segments/<sequence>.jsonl), " +
@@ -1051,7 +1051,7 @@ func all() []Entry {
 		{
 			Name:      RootIndexes,
 			Kind:      KindDirectory,
-			Owner:     "job_index.go and provenance_index.go",
+			Owner:     "internal/jobs/index and provenance_index.go",
 			Authority: Rebuildable,
 			Description: "Rebuildable projections: the durable job index (jobs.jsonl, header sandman.job.index v1) " +
 				"and the durable reverse provenance index (provenance.jsonl, header sandman.provenance.index v1 with " +
@@ -1112,7 +1112,7 @@ func all() []Entry {
 		{
 			Name:        RootRegistry,
 			Kind:        KindFile,
-			Owner:       "registry.go",
+			Owner:       "internal/peer/registry.go",
 			Authority:   Rebuildable,
 			Description: "Text snapshot of the fleet view (<state>/registry) for operator inspection.",
 			Backup: BackupPolicy{
@@ -1273,7 +1273,7 @@ func all() []Entry {
 		{
 			Name:        RootPeers,
 			Kind:        KindFile,
-			Owner:       "registry.go",
+			Owner:       "internal/peer/registry.go",
 			Authority:   Authoritative,
 			Description: "Operator-edited static peer attachment file (<state>/peers).",
 			Backup: BackupPolicy{

@@ -15,10 +15,12 @@ package main
 
 import (
 	"bufio"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -30,8 +32,16 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/apierr"
+	"sandman/internal/console"
+	datumplan "sandman/internal/datum"
+	"sandman/internal/federation"
+	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/store"
 )
+
+//go:embed web
+var webUI embed.FS
 
 // isHTTPMethod reports whether the peeked head of a connection is an HTTP
 // request line rather than the fabric text protocol (HELLO first).
@@ -86,7 +96,7 @@ func (c replayConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
 // serveConn routes one accepted connection by its first four bytes.
 func (d *daemon) serveConn(c net.Conn, apiConns chan<- net.Conn) {
-	routeConn(c, apiConns, d.text.serve)
+	routeConn(c, apiConns, d.text.Serve)
 }
 
 // routeConn splits one accepted connection by its first four bytes: HTTP
@@ -107,6 +117,17 @@ func routeConn(c net.Conn, apiConns chan<- net.Conn, text func(net.Conn, *bufio.
 		return
 	}
 	text(c, br)
+}
+
+// registerStatusRoutes groups read-only diagnostics that need no request parameters.
+func (d *daemon) registerStatusRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/capabilities", d.instrument("capabilities.get", statusJSON(currentCapabilitiesInfo)))
+	mux.HandleFunc("GET /api/v1/federation/status", d.instrument("federation.status.get", statusJSON(federation.CurrentStatus)))
+	mux.HandleFunc("GET /api/v1/shutdown/status", d.instrument("shutdown.status", statusJSON(d.shutdownStatus)))
+}
+
+func statusJSON[T any](read func() T) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, read()) }
 }
 
 func (d *daemon) apiHandler() http.Handler {
@@ -145,12 +166,10 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerWorkerDrainRoutes(mux)
 	mux.HandleFunc("GET /api/v1/metrics", hErr(d.metricsH))
 	mux.HandleFunc("GET /api/v1/version", d.instrument("version.get", hErr(d.versionH)))
-	d.registerCapabilityRoutes(mux)
-	d.registerFederationRoutes(mux)
+	d.registerStatusRoutes(mux)
 	d.registerQuotaRoutes(mux)
 	d.registerNotificationRoutes(mux)
 	d.registerEventRoutes(mux)
-	d.registerShutdownRoutes(mux)
 	d.registerDiskPressureRoutes(mux)
 	d.registerCapacityRoutes(mux)
 	d.registerObjectStoreRoutes(mux)
@@ -171,8 +190,6 @@ func (d *daemon) apiHandler() http.Handler {
 	d.registerDatasetRoutes(mux)
 	d.registerProvenanceRoutes(mux)
 	d.registerDatasetPageRoutes(mux)
-	d.registerDatasetPreviewRoutes(mux)
-	d.registerDatasetProfileRoutes(mux)
 	d.registerTraceRoutes(mux)
 	d.registerPromotionRoutes(mux)
 	d.registerExplainRoutes(mux)
@@ -239,8 +256,13 @@ func (d *daemon) apiHandler() http.Handler {
 	// unknown paths) with the uniform JSON error shape. "GET /{$}" is
 	// the exact-match anchor: without {$}, a method-qualified "/"
 	// matches every path and would swallow the catch-all.
-	mux.HandleFunc("GET /{$}", hErr(d.webIndexH))
-	mux.HandleFunc("GET /ui/{path...}", hErr(d.webAssetH))
+	assets, err := fs.Sub(webUI, "web")
+	if err != nil {
+		panic(err)
+	}
+	ui := console.Handler{Assets: assets, WriteError: writeErr}
+	mux.HandleFunc("GET /{$}", hErr(ui.Index))
+	mux.HandleFunc("GET /ui/{path...}", hErr(ui.Asset))
 	// unknown paths get the uniform JSON error shape (mux's default
 	// text/plain "404 page not found" would break the client's error
 	// decode — and version-skew callers hitting a not-yet-existing
@@ -281,6 +303,14 @@ func readBody(r io.Reader, maxBody int64) ([]byte, error) {
 	}
 	return data, nil
 }
+
+var (
+	errNotFound = apierr.ErrNotFound
+	errInternal = apierr.ErrInternal
+)
+
+func notFound(format string, args ...any) error { return apierr.NotFound(format, args...) }
+func internal(format string, args ...any) error { return apierr.Internal(format, args...) }
 
 func hErr(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -914,7 +944,7 @@ func (d *daemon) fleetCounts() (jobs, pipes map[string]int64, hosts, hostsGPU, g
 	if time.Since(d.metricCounts.at) < 5*time.Second && d.metricCounts.jobs != nil {
 		return d.metricCounts.jobs, d.metricCounts.pipes, d.metricCounts.hosts, d.metricCounts.hostsGPU, d.metricCounts.gpus, d.metricCounts.spout
 	}
-	jobs, _ = d.jobStateCounts()
+	jobs, _ = d.jobIndex().StateCounts()
 	if jobs == nil {
 		jobs = map[string]int64{}
 	}
@@ -1175,10 +1205,37 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 	h := d.hosts.registerWithNegotiation(body.Name, body.Addr, body.Labels, body.Gpus, body.StreamInputs,
 		body.Version, body.Protocol, body.Capabilities, legacy, warning, true)
 	if !wasRegistered {
-		d.emitWorkerRegisteredEvent(h, eventTimeOrNow(h.Seen))
+		d.emitWorkerRegisteredEvent(h)
 	}
 	writeJSON(w, h)
 	return nil
+}
+
+// reportHostCacheH accepts a worker's cache report. The worker token is
+// checked before decoding, matching host registration: an unauthenticated
+// report must not mutate the registry.
+func (d *daemon) reportHostCacheH(w http.ResponseWriter, r *http.Request) error {
+	if !workerTokenOK(r, d.workerToken) {
+		rejectWorkerToken(w)
+		return nil
+	}
+	var report hostCacheReport
+	if err := decodeBody(r, &report); err != nil {
+		return fmt.Errorf("invalid request body")
+	}
+	if report.Name == "" {
+		return fmt.Errorf("cache report needs a host name")
+	}
+	h, ok := d.hosts.reportCache(report)
+	if !ok {
+		return fmt.Errorf("host %q: %w", report.Name, errNotFound)
+	}
+	writeJSON(w, h)
+	return nil
+}
+
+func (d *daemon) emitCacheMetrics(w io.Writer) {
+	d.hosts.cacheSummary().WriteMetrics(w)
 }
 
 func (d *daemon) listHostsH(w http.ResponseWriter, r *http.Request) error {
@@ -1348,13 +1405,13 @@ func (d *daemon) enumerateInputDatums(in *client.Input) ([]client.Datum, error) 
 		if name == "" {
 			name = s.Repo
 		}
-		sd := enumerateDatums(view, s.Glob)
+		sd := datumplan.Enumerate(view, s.Glob)
 		for j := range sd {
 			sd[j].Name = name
 		}
 		sideLists[i] = sd
 	}
-	datums := crossDatums(sideLists)
+	datums := datumplan.Cross(sideLists)
 	out := make([]client.Datum, 0, len(datums))
 	for _, dt := range datums {
 		dd := client.Datum{ID: dt.ID}
@@ -1609,14 +1666,14 @@ func (d *daemon) restartDatumH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) listJobsH(w http.ResponseWriter, r *http.Request) error {
-	jq, pageFormat, err := resolveJobQuery(r.URL.Query(), defaultJobListLimit)
+	jq, pageFormat, err := jobindex.ParseQuery(r.URL.Query(), jobindex.DefaultLimit)
 	if err != nil {
 		return err
 	}
 	if r.URL.Path == "/api/v1/jobs/query" {
 		pageFormat = true
 	}
-	page, err := d.queryJobs(jq)
+	page, err := d.jobIndex().List(jq)
 	if err != nil {
 		return err
 	}
@@ -1678,7 +1735,7 @@ func (d *daemon) deleteJobH(w http.ResponseWriter, r *http.Request) error {
 	if err := d.authorizeJob(r, permJobControl, r.PathValue("id")); err != nil {
 		return err
 	}
-	if err := d.jobRetentionService().Delete(r.PathValue("id")); err != nil {
+	if err := d.deleteJob(r.PathValue("id")); err != nil {
 		return err
 	}
 	writeJSON(w, map[string]string{"ok": "true"})

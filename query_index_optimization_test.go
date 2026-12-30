@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 )
 
 // plantHistoricalJobs writes unrelated durable job records after the query
@@ -186,7 +187,7 @@ func TestDatasetImpactUsesPrerequisiteIndexesAndMatchesReconstruction(t *testing
 
 	// Reconstruct the job index from durable job records: the result must
 	// match the indexed result (the rebuild is the explicit one-time cost).
-	d.clearJobIndex()
+	d.jobIndex().Clear()
 	d.runtime().jobHistoryListings.Store(0)
 	rebuiltJobs, err := d.datasetImpact("raw", "master", 100)
 	if err != nil {
@@ -287,12 +288,12 @@ func TestJobIndexInputAndActiveBucketsMatchFilteredScan(t *testing.T) {
 	for _, rec := range jobs {
 		writeDirectJob(t, d, rec)
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		t.Fatal(err)
 	}
-	assertIDs := func(label string, q jobQuery, want ...string) {
+	assertIDs := func(label string, q jobindex.Query, want ...string) {
 		t.Helper()
-		page, err := d.queryJobs(q)
+		page, err := d.jobIndex().List(q)
 		if err != nil {
 			t.Fatalf("%s: %v", label, err)
 		}
@@ -307,10 +308,10 @@ func TestJobIndexInputAndActiveBucketsMatchFilteredScan(t *testing.T) {
 		}
 	}
 	// Listing order is newest Started first.
-	assertIDs("input aaaa", jobQuery{InputCommits: []string{"aaaa"}}, "j4", "j3", "j1")
-	assertIDs("input aaaa p1", jobQuery{Pipeline: "p1", InputCommits: []string{"aaaa"}}, "j3", "j1")
-	assertIDs("p1 active", jobQuery{Pipeline: "p1", States: []string{stateQueued, stateRunning}}, "j3", "j2")
-	assertIDs("p1 active input cccc", jobQuery{Pipeline: "p1", States: []string{stateQueued, stateRunning}, InputCommits: []string{"cccc"}}, "j2")
-	assertIDs("p2 success", jobQuery{Pipeline: "p2", States: []string{stateSuccess}}, "j4")
-	assertIDs("no match", jobQuery{Pipeline: "p1", InputCommits: []string{"eeee"}})
+	assertIDs("input aaaa", jobindex.Query{InputCommits: []string{"aaaa"}}, "j4", "j3", "j1")
+	assertIDs("input aaaa p1", jobindex.Query{Pipeline: "p1", InputCommits: []string{"aaaa"}}, "j3", "j1")
+	assertIDs("p1 active", jobindex.Query{Pipeline: "p1", States: []string{stateQueued, stateRunning}}, "j3", "j2")
+	assertIDs("p1 active input cccc", jobindex.Query{Pipeline: "p1", States: []string{stateQueued, stateRunning}, InputCommits: []string{"cccc"}}, "j2")
+	assertIDs("p2 success", jobindex.Query{Pipeline: "p2", States: []string{stateSuccess}}, "j4")
+	assertIDs("no match", jobindex.Query{Pipeline: "p1", InputCommits: []string{"eeee"}})
 }

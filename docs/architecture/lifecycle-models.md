@@ -139,15 +139,15 @@ point. `CheckRecoveryIdempotent` requires `R(R(s)) == R(s)` for every state.
 
 #### Job lifecycle implementation layout
 
-The job lifecycle implementation is split by responsibility rather than one
-monolithic `jobs.go`:
+Job lifecycle responsibilities span these packages and daemon files.
 
-- durable record schema and outcome projection: `job_record.go`,
-  `job_outcome.go`, `job_phases.go`, `job_usage.go`;
-- persistence, reads, and indexes: `job_store.go`, `job_read.go`,
-  `job_index.go`, `job_query.go`, `job_output_index.go`;
-- live runtime, gate, cancellation, retention, and completion:
-  `job_runtime.go`, `job_gate.go`, `job_cancel.go`, `job_retention.go`,
+- record schema, file storage, and outcome and usage projections in
+  `internal/jobs/record/`, phase timing in `internal/jobs/phases.go`,
+  and pipeline usage totals in `pipeline_usage.go`
+- persistence, deletion, reads, and indexes: `job_store.go`, `job_read.go`,
+  `internal/jobs/index/`, `job_output_index.go`;
+- live runtime, gate, cancellation, and completion:
+  `job_runtime.go`, `internal/scheduler/gate.go`, `job_cancel.go`,
   `job_completion.go`;
 - trigger dispatch, pairing, active-provenance rules, and recovery:
   `job_trigger.go`, `job_pairing.go`, `job_active_index.go`,

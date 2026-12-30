@@ -14,6 +14,7 @@ import (
 	"sandman/client"
 	"sandman/internal/execution"
 	"sandman/internal/store"
+	"sandman/internal/worker"
 )
 
 func createDeadlineTestPipeline(t *testing.T, d *daemon, name, placement, timeout string) {
@@ -170,10 +171,10 @@ func TestJobDeadlineReleasedPlacementLeaseAfterRemoteWorkerTimeout(t *testing.T)
 }
 
 func TestWorkerExpiredJobDeadlineRequestReportsStructuredTimeoutFlag(t *testing.T) {
-	res := runExecToWithDownload("worker-test", execution.ExecRequest{
+	res := worker.Executor{Name: "worker-test"}.Run(context.Background(), execution.ExecRequest{
 		Cname:      "sandman-expired-deadline",
 		DeadlineAt: time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano),
-	}, nil, nil, nil, context.Background())
+	}, nil)
 	if !res.JobDeadlineExpired || !res.TimedOut || res.Error == "" {
 		t.Fatalf("expired worker request result = %+v", res)
 	}

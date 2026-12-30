@@ -752,7 +752,7 @@ func TestPromotionManagedDispositionDeletionDoesNotImproveEligibility(t *testing
 	if err := os.RemoveAll(f.d.jobDir(job.ID)); err != nil {
 		t.Fatalf("remove job dir: %v", err)
 	}
-	f.d.removeJobIndex(job.ID)
+	f.d.jobIndex().Remove(job.ID)
 	f.d.observeProvenanceJobDeleted(job)
 
 	// Output revision bytes, contents, branch head, and disposition bytes are
@@ -839,7 +839,7 @@ func TestPromotionManagedDispositionDeletionDoesNotImproveEligibility(t *testing
 	if err := os.RemoveAll(f2.d.jobDir(job2.ID)); err != nil {
 		t.Fatalf("remove complete job dir: %v", err)
 	}
-	f2.d.removeJobIndex(job2.ID)
+	f2.d.jobIndex().Remove(job2.ID)
 	f2.d.observeProvenanceJobDeleted(job2)
 	blocked := dispositionPlan(t, f2.h, "data@"+commitID2, "data@production")
 	if blocked.Applyable {

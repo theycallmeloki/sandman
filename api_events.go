@@ -20,6 +20,9 @@ import (
 	"sandman/internal/events"
 )
 
+// eventStreamHeartbeat is the SSE keepalive interval.
+const eventStreamHeartbeat = 15 * time.Second
+
 func (d *daemon) registerEventRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/events", d.instrument("events.list", hErr(d.eventsListH)))
 	mux.HandleFunc("GET /api/v1/events/stream", d.instrument("events.stream", hErr(d.eventsStreamH)))

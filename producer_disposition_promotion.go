@@ -451,7 +451,7 @@ func (d *daemon) dispositionSynthesizedProducer(rec *disposition.Record, sourceC
 	}
 	if rep, err := quality.LoadProtectedReport(d.state, jobID); err == nil && rep.Contract != nil && rep.Contract.OutputCommit == sourceCommit {
 		if pj.QualityContract == nil {
-			pj.QualityContract = promotionQualityContract(rep.Contract)
+			pj.QualityContract = quality.ToPromotionContract(rep.Contract)
 		}
 	}
 	return pj

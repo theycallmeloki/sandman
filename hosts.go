@@ -28,102 +28,11 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/worker/fleet"
 )
 
-// execHost is one registered execution host: a worker process that
-// executes datums on the control plane's behalf and reports its own
-// exec endpoint (the address the control plane pushes datum runs to).
-type execHost struct {
-	Name   string    `json:"name"`
-	Addr   string    `json:"addr"`
-	Labels []string  `json:"labels,omitempty"`
-	Gpus   []GpuInfo `json:"gpus,omitempty"`
-	Seen   string    `json:"seen"` // last heartbeat, RFC3339Nano
-	// CacheEnabled reports that the worker runs a content-addressed input
-	// cache; CacheDigests is the set of digests it last advertised. These
-	// are affinity/transfer hints only: a worker still verifies an entry's
-	// digest before using it, and a miss falls back to shipping the bytes.
-	CacheEnabled    bool            `json:"cacheEnabled,omitempty"`
-	CacheDigests    []string        `json:"cacheDigests,omitempty"`
-	CacheStats      *HostCacheStats `json:"cacheStats,omitempty"`
-	CacheReportedAt string          `json:"cacheReportedAt,omitempty"`
-	// StreamInputs reports that the worker accepts streaming input
-	// references (ordered CAS part digests fetched over HTTP) instead of
-	// inline base64 JSON file bytes. Older workers omit it and keep
-	// receiving inline Data so the wire contract stays compatible.
-	StreamInputs bool `json:"streamInputs,omitempty"`
-	// Capability/version negotiation evidence. Legacy workers omit
-	// version/protocol/capabilities and remain supported with an explicit
-	// warning; unsupported protocol/major versions are refused at
-	// registration before any host state is mutated.
-	Version              string   `json:"version,omitempty"`
-	Protocol             int      `json:"protocol,omitempty"`
-	Capabilities         []string `json:"capabilities,omitempty"`
-	LegacyProtocol       bool     `json:"legacyProtocol,omitempty"`
-	CompatibilityWarning string   `json:"compatibilityWarning,omitempty"`
-	Compatible           bool     `json:"compatible"`
-	// Placement metadata is optional and additive. Workers that advertise
-	// none stay eligible under the placement-policy-v1 compatibility rules:
-	// unknown dimensions are omitted from load ratios and clearly reported
-	// as unknown instead of being guessed.
-	Health              string `json:"health,omitempty"` // healthy | degraded | unhealthy
-	HealthReportedAt    string `json:"healthReportedAt,omitempty"`
-	CPUCapacityMillis   int64  `json:"cpuCapacityMillis,omitempty"`
-	MemoryCapacityBytes int64  `json:"memoryCapacityBytes,omitempty"`
-	DiskCapacityBytes   int64  `json:"diskCapacityBytes,omitempty"`
-	MaxInFlight         int    `json:"maxInFlight,omitempty"`
-	WaitingOnHost       int    `json:"waitingOnHost,omitempty"`
-	LinkBytesPerSec     int64  `json:"linkBytesPerSec,omitempty"`
-	MetricsReportedAt   string `json:"metricsReportedAt,omitempty"`
-	// Drained and Disabled are administrative placement overrides. A
-	// disabled or drained host is removed before any pipeline/job override
-	// or scoring, so an explicit pin cannot bypass it. Drain metadata
-	// (timestamps, policy, timeout deadline, cancelled jobs) mirrors the
-	// registry's durable drain mark for visibility on /api/v1/hosts.
-	Drained            bool     `json:"drained,omitempty"`
-	Disabled           bool     `json:"disabled,omitempty"`
-	DrainedAt          string   `json:"drainedAt,omitempty"`
-	DrainReason        string   `json:"drainReason,omitempty"`
-	DrainTimeout       string   `json:"drainTimeout,omitempty"`
-	DrainDeadline      string   `json:"drainDeadline,omitempty"`
-	DrainCancelPolicy  string   `json:"drainCancelPolicy,omitempty"`
-	DrainCancelledAt   string   `json:"drainCancelledAt,omitempty"`
-	DrainCancelledJobs []string `json:"drainCancelledJobs,omitempty"`
-	// cacheSet is the membership index for CacheDigests. It is replaced,
-	// never mutated, so copies of execHost stay safe to read.
-	cacheSet map[string]struct{}
-}
-
-// HostCacheStats is a worker's reported cache counters and occupancy. It
-// carries no host paths or content.
-type HostCacheStats struct {
-	Hits         uint64 `json:"hits,omitempty"`
-	Misses       uint64 `json:"misses,omitempty"`
-	BytesSaved   uint64 `json:"bytesSaved,omitempty"`
-	Evictions    uint64 `json:"evictions,omitempty"`
-	EvictedBytes uint64 `json:"evictedBytes,omitempty"`
-	Corruptions  uint64 `json:"corruptions,omitempty"`
-	Entries      int    `json:"entries,omitempty"`
-	Bytes        int64  `json:"bytes,omitempty"`
-	MaxBytes     int64  `json:"maxBytes,omitempty"`
-}
-
-// hasCachedDigest reports whether the host advertised holding digest.
-func (h *execHost) hasCachedDigest(digest string) bool {
-	if !h.CacheEnabled {
-		return false
-	}
-	if h.cacheSet != nil {
-		_, ok := h.cacheSet[digest]
-		return ok
-	}
-	for _, d := range h.CacheDigests {
-		if d == digest {
-			return true
-		}
-	}
-	return false
-}
+type execHost = fleet.Host
+type hostCacheReport = fleet.CacheReport
 
 // GpuInfo is one GPU a worker advertises for allocation: the device index
 // (as docker/CUDA enumerate it), the vendor-reported name, and its total
@@ -140,7 +49,7 @@ type hostRegistry struct {
 	// control-plane restart drops it, and every worker re-registers
 	// (re-asserting capacity) within a heartbeat. In-flight jobs never
 	// survive the restart, so a fresh all-free registry is correct.
-	busy map[string]map[int]bool
+	busy fleet.Devices
 	// leases track live scored placements: their reserved resources and
 	// attempt slots feed the next placement snapshot. They are in-memory
 	// like the registry and released exactly once when the job settles.
@@ -164,7 +73,7 @@ type hostRegistry struct {
 func newHostRegistry(ttl time.Duration) *hostRegistry {
 	return &hostRegistry{
 		hosts:       map[string]*execHost{},
-		busy:        map[string]map[int]bool{},
+		busy:        fleet.Devices{},
 		leases:      map[uint64]*placementLease{},
 		drains:      map[string]*workerDrainState{},
 		drainTimers: map[string]*time.Timer{},
@@ -206,72 +115,24 @@ func (r *hostRegistry) registerWithNegotiation(name, addr string, labels []strin
 	defer r.mu.Unlock()
 	caps = normalizeCapabilities(caps)
 	streamInputs = streamInputs || hasCapability(caps, CapabilityStreamInputs)
-	h := &execHost{
+
+	h := r.hosts[name]
+	if h == nil {
+		h = &execHost{}
+		r.hosts[name] = h
+	}
+	h.Refresh(execHost{
 		Name: name, Addr: addr, Labels: labels, Gpus: gpus, StreamInputs: streamInputs,
-		Seen:    r.clock().UTC().Format(time.RFC3339Nano),
-		Version: version, Protocol: protocol, Capabilities: append([]string{}, caps...),
-		LegacyProtocol: legacy, CompatibilityWarning: warning, Compatible: compatible,
-	}
-	// A heartbeat refresh must not erase cache or placement metadata that
-	// arrives through separate report paths: they are independent of the
-	// heartbeat and must survive it.
-	if prev, ok := r.hosts[name]; ok {
-		h.CacheEnabled = prev.CacheEnabled
-		h.CacheDigests = prev.CacheDigests
-		h.CacheStats = prev.CacheStats
-		h.CacheReportedAt = prev.CacheReportedAt
-		h.cacheSet = prev.cacheSet
-		h.Health = prev.Health
-		h.HealthReportedAt = prev.HealthReportedAt
-		h.CPUCapacityMillis = prev.CPUCapacityMillis
-		h.MemoryCapacityBytes = prev.MemoryCapacityBytes
-		h.DiskCapacityBytes = prev.DiskCapacityBytes
-		h.MaxInFlight = prev.MaxInFlight
-		h.WaitingOnHost = prev.WaitingOnHost
-		h.LinkBytesPerSec = prev.LinkBytesPerSec
-		h.MetricsReportedAt = prev.MetricsReportedAt
-		h.Drained = prev.Drained
-		h.Disabled = prev.Disabled
-		h.DrainedAt = prev.DrainedAt
-		h.DrainReason = prev.DrainReason
-		h.DrainTimeout = prev.DrainTimeout
-		h.DrainDeadline = prev.DrainDeadline
-		h.DrainCancelPolicy = prev.DrainCancelPolicy
-		h.DrainCancelledAt = prev.DrainCancelledAt
-		h.DrainCancelledJobs = append([]string(nil), prev.DrainCancelledJobs...)
-	}
-	if st, ok := r.drains[name]; ok && st != nil {
+		Version: version, Protocol: protocol, Capabilities: caps, LegacyProtocol: legacy, CompatibilityWarning: warning, Compatible: compatible,
+	}, r.clock())
+	if st := r.drains[name]; st != nil {
 		applyWorkerDrainStateToHost(h, st)
 	}
-	r.hosts[name] = h
-	if b, ok := r.busy[name]; ok {
-		keep := map[int]bool{}
-		for _, g := range gpus {
-			if b[g.Index] {
-				keep[g.Index] = true
-			}
-		}
-		if len(keep) == 0 {
-			delete(r.busy, name)
-		} else {
-			r.busy[name] = keep
-		}
-	}
-	return *h
+	r.busy.Reconcile(h)
+	return h.Clone()
 }
 
-// liveLocked reports whether the host's heartbeat is fresh enough to
-// schedule on.
-func (r *hostRegistry) liveLocked(h *execHost) bool {
-	if r.ttl <= 0 {
-		return true
-	}
-	seen, err := time.Parse(time.RFC3339Nano, h.Seen)
-	if err != nil {
-		return false
-	}
-	return r.clock().Sub(seen) < r.ttl
-}
+func (r *hostRegistry) liveLocked(h *execHost) bool { return h.Live(r.clock(), r.ttl) }
 
 // pickAndReserve returns a live host for the job: bearing the placement
 // label (when label is non-empty) with at least wantGPU free GPU devices,
@@ -297,74 +158,11 @@ func (r *hostRegistry) pickAndReserve(label string, wantGPU int) (execHost, []in
 func (r *hostRegistry) pickAndReserveFor(label string, wantGPU int, affinity []string) (execHost, []int, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	affinitySet := map[string]bool{}
-	for _, d := range affinity {
-		if d != "" {
-			affinitySet[d] = true
-		}
-	}
-	type cand struct {
-		name  string
-		free  []int
-		hints int
-	}
-	var cands []cand
-	for n, h := range r.hosts {
-		if !r.liveLocked(h) || r.administrativelyExcludedLocked(n, h) {
-			continue
-		}
-		if label != "" {
-			matched := false
-			for _, l := range h.Labels {
-				if l == label {
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
-		}
-		var free []int
-		for _, g := range h.Gpus {
-			if !r.busy[n][g.Index] {
-				free = append(free, g.Index)
-			}
-		}
-		sort.Ints(free)
-		hits := 0
-		if len(affinitySet) > 0 && h.CacheEnabled {
-			for d := range affinitySet {
-				if h.hasCachedDigest(d) {
-					hits++
-				}
-			}
-		}
-		cands = append(cands, cand{name: n, free: free, hints: hits})
-	}
-	sort.Slice(cands, func(i, j int) bool {
-		if len(affinitySet) > 0 && cands[i].hints != cands[j].hints {
-			return cands[i].hints > cands[j].hints
-		}
-		if wantGPU > 0 && len(cands[i].free) != len(cands[j].free) {
-			return len(cands[i].free) > len(cands[j].free)
-		}
-		return cands[i].name < cands[j].name
-	})
-	for _, c := range cands {
-		if len(c.free) < wantGPU {
-			continue
-		}
-		got := c.free[:wantGPU]
-		if r.busy[c.name] == nil {
-			r.busy[c.name] = map[int]bool{}
-		}
-		for _, g := range got {
-			r.busy[c.name][g] = true
-		}
-		return *r.hosts[c.name], got, true
-	}
-	return execHost{}, nil, false
+
+	now := r.clock()
+	return r.busy.PickAndReserve(r.hosts, func(h *execHost) bool {
+		return h.Live(now, r.ttl) && !r.administrativelyExcludedLocked(h.Name, h)
+	}, label, wantGPU, affinity)
 }
 
 // reportCache replaces a registered host's advertised cache state. The
@@ -377,45 +175,9 @@ func (r *hostRegistry) reportCache(report hostCacheReport) (execHost, bool) {
 	if !ok {
 		return execHost{}, false
 	}
-	var digests []string
-	set := map[string]struct{}{}
-	if report.Enabled {
-		digests = make([]string, 0, len(report.Digests))
-		for _, d := range report.Digests {
-			if !validCacheDigest(d) {
-				continue
-			}
-			if _, dup := set[d]; dup {
-				continue
-			}
-			set[d] = struct{}{}
-			digests = append(digests, d)
-		}
-	}
-	sort.Strings(digests)
-	h.CacheEnabled = report.Enabled
-	if len(digests) == 0 {
-		h.CacheDigests = nil
-		h.cacheSet = nil
-	} else {
-		h.CacheDigests = digests
-		h.cacheSet = set
-	}
-	h.CacheStats = &HostCacheStats{
-		Hits:         report.Hits,
-		Misses:       report.Misses,
-		BytesSaved:   report.BytesSaved,
-		Evictions:    report.Evictions,
-		EvictedBytes: report.EvictedBytes,
-		Corruptions:  report.Corruptions,
-		Entries:      report.Entries,
-		Bytes:        report.Bytes,
-		MaxBytes:     report.MaxBytes,
-	}
-	// The control plane stamps receipt time so placement can distinguish a
-	// fresh cache report from a stale one without trusting a worker clock.
-	h.CacheReportedAt = r.clock().UTC().Format(time.RFC3339Nano)
-	return cloneHost(h), true
+
+	h.ApplyCache(report, r.clock())
+	return h.Clone(), true
 }
 
 // anyCachedHost reports whether any live host advertises a usable cache.
@@ -430,81 +192,26 @@ func (r *hostRegistry) anyCachedHost() bool {
 	return false
 }
 
-// workerCacheSummary is the fleet-wide cache aggregate for metrics,
-// summed over live hosts so a vanished worker's stale counters do not
-// persist forever. It has no per-host labels.
-type workerCacheSummary struct {
-	Hosts        int
-	EnabledHosts int
-	Entries      int64
-	Bytes        int64
-	Hits         uint64
-	Misses       uint64
-	BytesSaved   uint64
-	Evictions    uint64
-	EvictedBytes uint64
-	Corruptions  uint64
-}
-
-func (r *hostRegistry) cacheSummary() workerCacheSummary {
+func (r *hostRegistry) cacheSummary() fleet.CacheSummary {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var s workerCacheSummary
+	var s fleet.CacheSummary
 	for _, h := range r.hosts {
 		if !r.liveLocked(h) {
 			continue
 		}
-		s.Hosts++
-		if !h.CacheEnabled {
-			continue
-		}
-		s.EnabledHosts++
-		if st := h.CacheStats; st != nil {
-			s.Entries += int64(st.Entries)
-			s.Bytes += st.Bytes
-			s.Hits += st.Hits
-			s.Misses += st.Misses
-			s.BytesSaved += st.BytesSaved
-			s.Evictions += st.Evictions
-			s.EvictedBytes += st.EvictedBytes
-			s.Corruptions += st.Corruptions
-		}
+
+		s.Add(h)
 	}
 	return s
-}
-
-func cloneHost(h *execHost) execHost {
-	c := *h
-	if len(h.CacheDigests) > 0 {
-		c.CacheDigests = append([]string(nil), h.CacheDigests...)
-	}
-	if h.CacheStats != nil {
-		st := *h.CacheStats
-		c.CacheStats = &st
-	}
-	if len(h.DrainCancelledJobs) > 0 {
-		c.DrainCancelledJobs = append([]string(nil), h.DrainCancelledJobs...)
-	}
-	return c
 }
 
 // release frees a job's reserved GPU devices back to its host.
 func (r *hostRegistry) release(name string, gpus []int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(gpus) == 0 {
-		return
-	}
-	b := r.busy[name]
-	if b == nil {
-		return
-	}
-	for _, g := range gpus {
-		delete(b, g)
-	}
-	if len(b) == 0 {
-		delete(r.busy, name)
-	}
+
+	r.busy.Release(name, gpus)
 }
 
 // drop forgets a host (operator deregistration, or a worker that left).
@@ -527,13 +234,12 @@ func (r *hostRegistry) list() []execHost {
 	defer r.mu.Unlock()
 	out := make([]execHost, 0, len(r.hosts))
 	for name, h := range r.hosts {
-		c := cloneHost(h)
+		c := h.Clone()
 		if st := r.drainStateLocked(name); st != nil {
 			applyWorkerDrainStateToHost(&c, st)
 		}
 		if len(h.Gpus) > 0 {
-			c.Gpus = make([]GpuInfo, len(h.Gpus))
-			copy(c.Gpus, h.Gpus)
+
 			for i := range c.Gpus {
 				c.Gpus[i].Busy = r.busy[h.Name][c.Gpus[i].Index]
 			}

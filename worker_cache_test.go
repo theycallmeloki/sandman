@@ -14,6 +14,7 @@ import (
 
 	cachepkg "sandman/internal/cache"
 	"sandman/internal/execution"
+	"sandman/internal/worker"
 )
 
 func testCache(t *testing.T, maxBytes int64) (*cachepkg.Cache, string) {
@@ -41,7 +42,7 @@ func TestWorkerCacheHitAvoidsTransfer(t *testing.T) {
 
 	// Cache-aware shipping with a host that advertised the digest produces
 	// a digest-only reference.
-	host := &execHost{Name: "w", CacheEnabled: true, cacheSet: map[string]struct{}{digest: {}}}
+	host := &execHost{Name: "w", CacheEnabled: true, CacheDigests: []string{digest}}
 	sf := cacheShipFile("f.txt", payload, host, true)
 	if !sf.CacheRef || sf.Digest != digest || len(sf.Data) != 0 {
 		t.Fatalf("cacheShipFile = %+v, want digest-only CacheRef", sf)
@@ -60,7 +61,7 @@ func TestWorkerCacheHitAvoidsTransfer(t *testing.T) {
 
 	httpReq := httptest.NewRequest(http.MethodPost, "/exec", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
-	workerExecHandlerWithCache("worker-1", "", c)(rec, httpReq)
+	workerExecHandler("", worker.Executor{Name: "worker-1", Cache: c})(rec, httpReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("exec status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -98,7 +99,7 @@ func TestWorkerCacheCorruptionMissesAndFallsBack(t *testing.T) {
 		Cname: "sandman-cache-corrupt",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Digest: digest, CacheRef: true}}}},
 	}
-	res := runExecWithCache("worker-1", missReq, c)
+	res := worker.Executor{Name: "worker-1", Cache: c}.Run(context.Background(), missReq, nil)
 	if len(res.MissingInputs) != 1 || res.MissingInputs[0] != digest {
 		t.Fatalf("MissingInputs = %v, want [%s]", res.MissingInputs, digest)
 	}
@@ -111,7 +112,7 @@ func TestWorkerCacheCorruptionMissesAndFallsBack(t *testing.T) {
 
 	// The control plane sees a cache miss through execOnHost and retries
 	// with full bytes, which digest-check and repopulate the cache.
-	srv := httptest.NewServer(workerExecHandlerWithCache("worker-1", "", c))
+	srv := httptest.NewServer(workerExecHandler("", worker.Executor{Name: "worker-1", Cache: c}))
 	defer srv.Close()
 	h := &execHost{Name: "w", Addr: strings.TrimPrefix(srv.URL, "http://")}
 	d := &daemon{}
@@ -147,7 +148,7 @@ func TestWorkerRejectsDigestMismatchOnFullShipment(t *testing.T) {
 			Digest: cachepkg.Digest([]byte("different bytes")),
 		}}}},
 	}
-	res := runExecWithCache("worker-1", req, c)
+	res := worker.Executor{Name: "worker-1", Cache: c}.Run(context.Background(), req, nil)
 	if res.Error == "" || !strings.Contains(res.Error, "digest mismatch") {
 		t.Fatalf("result = %+v, want digest mismatch error", res)
 	}
@@ -162,11 +163,11 @@ func TestWorkerRejectsDigestMismatchOnFullShipment(t *testing.T) {
 // will never send to an uncached worker) fails closed instead of silently
 // materializing an empty file.
 func TestWorkerCacheDisabledBehavior(t *testing.T) {
-	if c, err := openWorkerCache("", 0, 0); c != nil || err != nil {
-		t.Fatalf("openWorkerCache(\"\") = %v, %v; want nil, nil", c, err)
+	if c, err := worker.OpenCache("", 0, 0); c != nil || err != nil {
+		t.Fatalf("worker.OpenCache(\"\") = %v, %v; want nil, nil", c, err)
 	}
 	data := []byte("plain shipment")
-	res := runExecWithCache("worker-1", execution.ExecRequest{
+	res := worker.Executor{Name: "worker-1"}.Run(context.Background(), execution.ExecRequest{
 		Cname: "sandman-no-cache",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Data: data, Digest: cachepkg.Digest(data)}}}},
 	}, nil)
@@ -174,7 +175,7 @@ func TestWorkerCacheDisabledBehavior(t *testing.T) {
 		t.Fatalf("disabled-cache full shipment = %+v", res)
 	}
 	// No cache configured: a reference cannot be resolved; fail closed.
-	res = runExecWithCache("worker-1", execution.ExecRequest{
+	res = worker.Executor{Name: "worker-1"}.Run(context.Background(), execution.ExecRequest{
 		Cname: "sandman-no-cache-ref",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "f.txt", Digest: cachepkg.Digest(data), CacheRef: true}}}},
 	}, nil)

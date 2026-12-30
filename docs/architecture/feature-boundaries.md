@@ -659,7 +659,7 @@ platform-on-call + fleet-on-call + security reviewer
   listed as missing/disabled as applicable; missing metrics are never
   fabricated as healthy zeros
   ([capacity-planning.md](../operations/capacity-planning.md#contract),
-  [capacity.go](../../capacity.go)).
+  [report.go](../../internal/capacity/report.go)).
 - **Opt-in bounded capacity observability** under the declared
   `<state>/capacity/` root: strict schema-version-1 config (history disabled
   by default; bounded sample interval/retention/segment/scope/host limits;
@@ -680,7 +680,7 @@ platform-on-call + fleet-on-call + security reviewer
   interpolate, zero-fill, reuse stale data, or subtract negative slopes to
   assume freed capacity; falling trends never clear a current warning/critical
   ([capacity-planning.md](../operations/capacity-planning.md#contract),
-  [capacity_forecast.go](../../capacity_forecast.go)).
+  [forecast.go](../../internal/capacity/forecast.go)).
 - **Placement policy v2/v3 (opt-in):** v1 remains the default unchanged.
   `placement-policy-v2` requires history and adds a predicted-headroom factor
   with conservative advisory unknown metrics or deterministic strict-mode
@@ -694,7 +694,7 @@ platform-on-call + fleet-on-call + security reviewer
   always dominate; stored decisions record policy version and additive
   evidence; explain renders stored snapshots without re-scoring
   ([worker-placement.md](../operations/worker-placement.md#opt-in-locality-aware-scheduling-and-transfer-cost-model-v3),
-  [capacity_history.go](../../capacity_history.go)).
+  [placement.go](../../internal/capacity/placement.go)).
 - Durable quotas and reservations under `quotas/` enforce admission across
   fleet → workspace → environment → project → pipeline scopes with `refuse` or
   `queue`, releasing on every terminal path and reconciling on restart

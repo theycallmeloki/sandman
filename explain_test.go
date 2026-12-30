@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/peer"
 	"sandman/internal/publication"
 	"sandman/internal/store"
 )
@@ -539,8 +540,8 @@ func TestExplainWorkerCases(t *testing.T) {
 	if _, _, ok := d.hosts.pickAndReserve("gpu", 1); !ok {
 		t.Fatal("could not reserve one GPU for running job fixture")
 	}
-	d.reg = newRegistry(t.TempDir(), "daemon")
-	d.reg.peers["w1"] = &peer{Name: "w1", Version: "0.3.11", Docker: "24.0"}
+	d.reg = peer.NewRegistry(t.TempDir(), "daemon")
+	d.reg.MergeSync("w1", "127.0.0.1:4242", "24.0", "worker", "0.3.11")
 	nowT := time.Now().UTC()
 	explainTestSaveJob(t, d, &jobRec{
 		ID: "j-run", Pipeline: "gp", State: stateRunning,

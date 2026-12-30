@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,8 +15,10 @@ import (
 
 	"sandman/client"
 	cachepkg "sandman/internal/cache"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
 	"sandman/internal/store"
+	"sandman/internal/worker"
 )
 
 func TestSideEffectPolicyUnsafeCombinationsRejectedStructured(t *testing.T) {
@@ -169,10 +172,10 @@ func TestHistoricalDedupSkipRequiresCompleteIdentityAndAvailableBlobs(t *testing
 		t.Fatalf("base identity incomplete: %+v", base)
 	}
 	st := datumState{Hash: "h1", Outcome: stateSuccess, Files: []fileRef{{Path: "out.txt", Hash: "blob"}}}
-	st.setExecutionIdentity(base)
+	st.SetExecutionIdentity(base)
 	dedup := map[string]datumState{"d1": st}
 	dt := datum{ID: "d1", Hash: "h1"}
-	if !historicalDedupSkip(dedup, false, dt, base) {
+	if !datumplan.HistoricalHit(dedup, false, dt, base) {
 		t.Fatal("complete matching identity did not hit historical cache")
 	}
 
@@ -193,28 +196,28 @@ func TestHistoricalDedupSkipRequiresCompleteIdentityAndAvailableBlobs(t *testing
 			if want.Complete() {
 				t.Fatalf("%s still reports complete", tc.name)
 			}
-			if historicalDedupSkip(dedup, false, dt, want) {
+			if datumplan.HistoricalHit(dedup, false, dt, want) {
 				t.Fatalf("incomplete requested identity hit cache: %+v", want)
 			}
 			entry := datumState{Hash: "h1", Outcome: stateSuccess}
-			entry.setExecutionIdentity(want)
-			if historicalDedupSkip(map[string]datumState{"d1": entry}, false, dt, base) {
+			entry.SetExecutionIdentity(want)
+			if datumplan.HistoricalHit(map[string]datumState{"d1": entry}, false, dt, base) {
 				t.Fatalf("incomplete cached identity hit complete request: %+v", want)
 			}
-			if historicalDedupSkip(map[string]datumState{"d1": entry}, false, dt, want) {
+			if datumplan.HistoricalHit(map[string]datumState{"d1": entry}, false, dt, want) {
 				t.Fatalf("incomplete matching identities hit cache: %+v", want)
 			}
 		})
 	}
-	if historicalDedupSkip(dedup, true, dt, base) {
+	if datumplan.HistoricalHit(dedup, true, dt, base) {
 		t.Fatal("reprocess used historical cache")
 	}
-	if historicalDedupSkip(dedup, false, datum{ID: "d1", Hash: "h2"}, base) {
+	if datumplan.HistoricalHit(dedup, false, datum{ID: "d1", Hash: "h2"}, base) {
 		t.Fatal("changed datum content used historical cache")
 	}
 	failed := st
 	failed.Outcome = stateFailed
-	if historicalDedupSkip(map[string]datumState{"d1": failed}, false, dt, base) {
+	if datumplan.HistoricalHit(map[string]datumState{"d1": failed}, false, dt, base) {
 		t.Fatal("failed cache entry used historical cache")
 	}
 
@@ -340,7 +343,7 @@ func TestBackfillPlannerTreatsMissingCacheBlobAsMiss(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := datumState{Hash: "h1", Outcome: stateSuccess, Files: []fileRef{{Path: "out.txt", Hash: stored}}}
-	entry.setExecutionIdentity(identity)
+	entry.SetExecutionIdentity(identity)
 	ns := dedupNamespaceForJob(rec)
 	if ns != "backfill-bf-cache" {
 		t.Fatalf("backfill cache namespace = %q", ns)
@@ -563,7 +566,7 @@ func TestHistoricalCacheRetentionEvictionAndRestartSafety(t *testing.T) {
 	if got := d.loadDedupNamespace("pipe", "replay-orig-1"); len(got) != 0 {
 		t.Fatalf("evicted replay namespace loaded stale entries: %+v", got)
 	}
-	if historicalDedupSkip(d.loadDedupNamespace("pipe", "replay-orig-1"), false, datum{ID: "d1", Hash: "h1"},
+	if datumplan.HistoricalHit(d.loadDedupNamespace("pipe", "replay-orig-1"), false, datum{ID: "d1", Hash: "h1"},
 		client.ExecutionIdentity{PipelineVersion: 1, SpecCommit: "s", TransformHash: "t", ImageDigest: "sha256:" + strings.Repeat("a", 64), ExecutionConfigHash: "c"}) {
 		t.Fatal("evicted cache entry produced a skip")
 	}
@@ -638,7 +641,7 @@ func TestWorkerCacheEvictionRestoreAndRevisionSafety(t *testing.T) {
 		Cname: "evicted-rev1-ref",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "in.txt", Digest: d1, CacheRef: true}}}},
 	}
-	miss := runExecWithCache("worker-evic", staleReq, c)
+	miss := worker.Executor{Name: "worker-evic", Cache: c}.Run(context.Background(), staleReq, nil)
 	if len(miss.MissingInputs) != 1 || miss.MissingInputs[0] != d1 || len(miss.Outputs) != 0 {
 		t.Fatalf("evicted cache ref result = %+v, want miss %s", miss, d1)
 	}
@@ -646,7 +649,7 @@ func TestWorkerCacheEvictionRestoreAndRevisionSafety(t *testing.T) {
 		Cname: "restore-rev1",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "in.txt", Data: rev1, Digest: d1}}}},
 	}
-	full := runExecWithCache("worker-evic", fullReq, c)
+	full := worker.Executor{Name: "worker-evic", Cache: c}.Run(context.Background(), fullReq, nil)
 	if full.Error != "" || full.PrimaryCode != 0 || len(full.Outputs) != 1 || !bytes.Equal(full.Outputs[0].Data, rev1) {
 		t.Fatalf("restore rev1 = %+v", full)
 	}

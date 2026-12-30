@@ -82,7 +82,7 @@ func (d *daemon) shipDatumSides(jx *jobExec, dt datum, useCache bool) ([]executi
 // control plane re-ships them in the fallback request only on a miss.
 func streamShipFile(path string, parts []execution.ShipPart, digest string, size int64, host *execHost, useCache bool) execution.ShipFile {
 	sf := execution.ShipFile{Path: path, Digest: digest, Size: size, Parts: parts}
-	if useCache && host != nil && host.hasCachedDigest(digest) {
+	if useCache && host != nil && host.HasCachedDigest(digest) {
 		sf.CacheRef = true
 		sf.Parts = nil
 	}
@@ -172,7 +172,7 @@ func (d *daemon) sideFileShipParts(jx *jobExec, sd datumSide, f string) ([]execu
 func cacheShipFile(path string, data []byte, host *execHost, useCache bool) execution.ShipFile {
 	digest := cache.Digest(data)
 	sf := execution.ShipFile{Path: path, Digest: digest}
-	if useCache && host != nil && host.hasCachedDigest(digest) {
+	if useCache && host != nil && host.HasCachedDigest(digest) {
 		sf.CacheRef = true
 	} else {
 		sf.Data = data

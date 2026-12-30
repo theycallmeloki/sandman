@@ -31,6 +31,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"sandman/internal/retention"
@@ -155,7 +156,7 @@ func (c *logConfig) normalize() {
 }
 
 func (d *daemon) logConfig() logConfig {
-	s := d.ops()
+	s := &d.runtime().logs
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 	if s.logCfg == nil {
@@ -170,7 +171,7 @@ func (d *daemon) logConfig() logConfig {
 // configureLogs mutates this daemon's log configuration (tests and
 // programmatic embedders); nil fields keep their current value.
 func (d *daemon) configureLogs(fn func(*logConfig)) {
-	s := d.ops()
+	s := &d.runtime().logs
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 	if s.logCfg == nil {
@@ -287,7 +288,7 @@ func (d *daemon) maybeSweepLogs() {
 	if cfg.Retention <= 0 {
 		return
 	}
-	s := d.ops()
+	s := &d.runtime().logs
 	s.sweepMu.Lock()
 	if s.swept {
 		s.sweepMu.Unlock()
@@ -539,4 +540,20 @@ func reverseLogEntries(s []logEntry) {
 	for i, j := 0, len(s)-1; i < j; i, j = i+1, j-1 {
 		s[i], s[j] = s[j], s[i]
 	}
+}
+
+type logRuntime struct {
+	cfgMu   sync.Mutex
+	logCfg  *logConfig
+	sweepMu sync.Mutex
+	swept   bool
+}
+
+// timeStart parses a job timestamp, returning zero for missing/invalid.
+func timeStart(s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339Nano, s)
+	return t
 }

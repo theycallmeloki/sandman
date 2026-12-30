@@ -22,7 +22,9 @@ import (
 	"sort"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/jobs"
+	"sandman/internal/quality"
 )
 
 // terminalJobState reports whether a job state is terminal (a manifest is
@@ -91,10 +93,10 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 		}
 	}
 	if rec.QualityContract != nil {
-		m.QualityContract = promotionQualityContract(rec.QualityContract)
+		m.QualityContract = quality.ToPromotionContract(rec.QualityContract)
 	}
 	if rec.Outcome != nil {
-		m.Outcome = cloneJobOutcome(rec.Outcome)
+		m.Outcome = jobs.CloneOutcome(rec.Outcome)
 	}
 
 	// Explicit per-input bindings. Versioned records already carry them;
@@ -135,7 +137,7 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 		Kind:     rec.WorkerKind,
 		Labels:   append([]string(nil), rec.WorkerLabels...),
 	}
-	if m.Worker.Identity == "" && d != nil && !rec.manifestFromDurableOnly {
+	if m.Worker.Identity == "" && d != nil && !rec.ManifestFromDurableOnly {
 		m.Worker.Identity = d.name
 	}
 	if m.Worker.Kind == "" && m.Worker.Identity != "" {
@@ -154,7 +156,7 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	// (names only), and secret bindings are recorded by name only.
 	if tr := rec.Transform; tr != nil {
 		m.Transform = client.ManifestTransform{
-			Hash:               transformHash(tr),
+			Hash:               datumplan.TransformHash(tr),
 			Image:              tr.Image,
 			Cmd:                append([]string(nil), tr.Cmd...),
 			Workdir:            tr.Workdir,
@@ -207,7 +209,7 @@ func (d *daemon) buildJobManifest(rec *jobRec) *client.ReproducibilityManifest {
 	// state); only legacy records with no recorded results fall back to the
 	// live dedup table for backwards-compatible manifest construction.
 	datumDedup := rec.DatumResults
-	if len(datumDedup) == 0 && !jobIsHistoricalRec(rec) && !rec.manifestFromDurableOnly && d != nil && d.state != "" && rec.Pipeline != "" {
+	if len(datumDedup) == 0 && !jobIsHistoricalRec(rec) && !rec.ManifestFromDurableOnly && d != nil && d.state != "" && rec.Pipeline != "" {
 		datumDedup = d.loadDedup(rec.Pipeline)
 	}
 	m.DatumResults = manifestDatumResultsFor(rec, datumDedup)
@@ -309,7 +311,7 @@ func manifestDatumResult(id string, st datumState, outcome, jobOutputCommit stri
 		ProcessTime:             st.ProcessTime,
 		Reason:                  st.Reason,
 	}
-	idn := st.executionIdentity()
+	idn := st.ExecutionIdentity()
 	if idn.PipelineVersion != 0 || idn.SpecCommit != "" || idn.TransformHash != "" ||
 		idn.ImageDigest != "" || idn.ExecutionConfigHash != "" {
 		out.ExecutionIdentity = &idn
@@ -470,8 +472,8 @@ func (d *daemon) resolveJobRec(ref string) (*jobRec, error) {
 	if rec, ok := d.resolveOutputIndexedJob(ref); ok {
 		return rec, nil
 	}
-	if err := d.loadJobIndexReadOnly(); err == nil {
-		for _, id := range d.ops().idx.outputProducerIDsSorted(ref) {
+	if err := d.jobIndex().LoadReadOnly(); err == nil {
+		for _, id := range d.jobIndex().ProducerIDs(ref) {
 			rec, lerr := d.loadJobRec(id)
 			if lerr != nil {
 				continue
@@ -538,4 +540,13 @@ func storeValidJobID(name string) bool {
 		}
 	}
 	return name[0] != '.'
+}
+
+func sortedKeys(m map[string]bool) []string {
+	var ks []string
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
 }

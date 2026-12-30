@@ -346,7 +346,7 @@ func TestPromotionAssessmentModelDispositionPrecedenceAndDeletion(t *testing.T) 
 		if err := os.RemoveAll(f.d.jobDir(job.ID)); err != nil {
 			t.Fatalf("remove job dir: %v", err)
 		}
-		f.d.removeJobIndex(job.ID)
+		f.d.jobIndex().Remove(job.ID)
 		f.d.observeProvenanceJobDeleted(job)
 
 		after := dispositionPlan(t, f.h, source, "data@production")

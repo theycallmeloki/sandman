@@ -88,24 +88,16 @@ func (d *daemon) emitCapacityMetrics(w io.Writer, now time.Time) {
 	unknownForecasts := 0
 	diagnosisFindings := 0
 	if m, err := d.capacityManager(); err == nil {
-		m.mu.Lock()
-		cfg := cloneCapacityConfig(m.cfg)
-		st := m.state
-		dir := m.segmentsDir()
-		m.mu.Unlock()
-		if cfg.History.Enabled {
+		diag := m.Diagnostics(now)
+		if diag.Enabled {
 			enabled = 1
 		}
-		samples = st.SamplesTotal
-		dropped = st.DroppedSamples
-		if t, ok := parseHealthTime(st.LastSuccessAt); ok {
+		samples = diag.SamplesTotal
+		dropped = diag.DroppedTotal
+		if t, ok := parseHealthTime(diag.LastSampleAt); ok {
 			lastSuccess = float64(t.Unix())
 		}
-		if segs, err := listCapacitySegments(dir); err == nil {
-			for _, s := range segs {
-				bytes += s.size
-			}
-		}
+		bytes = m.HistoryBytes()
 	}
 	if rep, err := d.capacityReport(now); err == nil {
 		if rep.History.Known {

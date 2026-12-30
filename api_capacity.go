@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/capacity"
 )
 
 func (d *daemon) registerCapacityRoutes(mux *http.ServeMux) {
@@ -46,7 +47,7 @@ func (d *daemon) capacityConfigPutH(w http.ResponseWriter, r *http.Request) erro
 	if len(bytes.TrimSpace(body)) == 0 {
 		return &apiStatusError{status: http.StatusBadRequest, code: "capacity_config_invalid", msg: "capacity config body is empty"}
 	}
-	cfg, _, err := decodeStrictCapacityConfig(body)
+	cfg, _, err := capacity.DecodeConfig(body)
 	if err != nil {
 		return &apiStatusError{status: http.StatusBadRequest, code: "capacity_config_invalid", msg: err.Error()}
 	}
@@ -93,14 +94,25 @@ func mapCapacityError(err error) error {
 	if err == nil {
 		return nil
 	}
+	var issue *capacity.Error
+	if errors.As(err, &issue) {
+		status := http.StatusInternalServerError
+		switch issue.Code {
+		case "capacity_history_disabled":
+			status = http.StatusBadRequest
+		case "capacity_history_sample_in_progress":
+			status = http.StatusConflict
+		}
+		return &apiStatusError{status: status, code: issue.Code, msg: issue.Message}
+	}
 	var statusErr *apiStatusError
 	if errors.As(err, &statusErr) {
 		return statusErr
 	}
-	if errors.Is(err, errCapacityInvalidFilter) {
+	if errors.Is(err, capacity.ErrInvalidFilter) {
 		return &apiStatusError{status: http.StatusBadRequest, code: "capacity_history_invalid_filter", msg: err.Error()}
 	}
-	if errors.Is(err, errCapacityNewerVersion) {
+	if errors.Is(err, capacity.ErrNewerVersion) {
 		return &apiStatusError{status: http.StatusInternalServerError, code: "capacity_history_incompatible", msg: err.Error()}
 	}
 	return &apiStatusError{status: http.StatusInternalServerError, code: "capacity_history_read_failed", msg: err.Error()}

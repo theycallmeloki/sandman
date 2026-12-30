@@ -4,7 +4,7 @@ Status: Stable — current schema version 1 contract, implemented. Read-only end
 `/overview`, `/files`, `/changed-files`, `/quality`, `/consumers`, `/history`
 (`api_dataset_pages.go`, `client/dataset_pages.go`) and bounded `/file`
 preview/metadata for text, Markdown, CSV/TSV, JSON/JSONL, images, PDF,
-Parquet, and manifests (`api_dataset_preview.go`, `client/dataset_preview.go`).
+Parquet, and manifests (`internal/dataset/preview.go`, `client/dataset_preview.go`).
 The routed `web/views/Dataset.js` page implements the Investigation, Browse,
 Preview, Compare, Lineage, Quality, History, Consumers, Promote, and Rollback
 tabs with hash query state (`web/dataset.js`); the Console's primary `#/investigate`

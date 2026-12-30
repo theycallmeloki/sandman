@@ -7,24 +7,23 @@ package main
 // mutating control-plane state. See docs/guides/dataset-analysis.md.
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/dataset"
+	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/provenance"
+	"sandman/internal/revision"
 	"sandman/internal/store"
 )
 
 const (
-	datasetDefaultDiffLimit  = 200
-	datasetMaxDiffLimit      = 1000
 	datasetDefaultFilesLimit = 200
 	datasetMaxFilesLimit     = 1000
 	datasetDefaultJobsLimit  = 100
@@ -35,48 +34,23 @@ const (
 
 // registerDatasetRoutes wires the read-only dataset analysis endpoints.
 func (d *daemon) registerDatasetRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/datasets/diff", d.instrument("datasets.diff", hErr(d.datasetDiffH)))
+	mux.HandleFunc("GET /api/v1/datasets/diff", d.instrument("datasets.diff", hErr(datasetQuery(d.datasets().DiffQuery))))
 	mux.HandleFunc("GET /api/v1/datasets/lineage", d.instrument("datasets.lineage", hErr(d.datasetLineageH)))
 	mux.HandleFunc("GET /api/v1/datasets/impact", d.instrument("datasets.impact", hErr(d.datasetImpactH)))
 }
 
-func (d *daemon) datasetDiffH(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	fromRepo := strings.TrimSpace(q.Get("fromRepo"))
-	fromRef := strings.TrimSpace(q.Get("fromRef"))
-	toRepo := strings.TrimSpace(q.Get("toRepo"))
-	toRef := strings.TrimSpace(q.Get("toRef"))
-	if fromRepo == "" || fromRef == "" {
-		return fmt.Errorf("fromRepo and fromRef are required")
-	}
-	if toRepo == "" || toRef == "" {
-		return fmt.Errorf("toRepo and toRef are required")
-	}
-	limit, err := datasetQueryLimit(q, "limit", datasetDefaultDiffLimit, datasetMaxDiffLimit)
-	if err != nil {
-		return err
-	}
-	offset, err := datasetQueryOffset(q, "offset")
-	if err != nil {
-		return err
-	}
-	recordReq, recordRequested, err := parseRecordDiffQuery(q)
-	if err != nil {
-		return err
-	}
-	out, err := d.datasetDiff(fromRepo, fromRef, toRepo, toRef, limit, offset)
-	if err != nil {
-		return err
-	}
-	if recordRequested {
-		rd, err := d.recordDiffForCommits(out.From.Repo, out.From.Commit, out.To.Repo, out.To.Commit, recordReq)
+func (d *daemon) datasets() dataset.Reader { return dataset.Reader{Store: d.store} }
+
+// datasetQuery keeps JSON encoding and error classification at the HTTP boundary.
+func datasetQuery[T any](read func(url.Values) (T, error)) handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		out, err := read(r.URL.Query())
 		if err != nil {
 			return err
 		}
-		out.RecordDiff = &rd
+		writeJSON(w, out)
+		return nil
 	}
-	writeJSON(w, out)
-	return nil
 }
 
 func (d *daemon) datasetLineageH(w http.ResponseWriter, r *http.Request) error {
@@ -86,7 +60,7 @@ func (d *daemon) datasetLineageH(w http.ResponseWriter, r *http.Request) error {
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	filesLimit, err := datasetQueryLimit(q, "filesLimit", datasetDefaultFilesLimit, datasetMaxFilesLimit)
+	filesLimit, err := dataset.QueryLimit(q, "filesLimit", datasetDefaultFilesLimit, datasetMaxFilesLimit)
 	if err != nil {
 		return err
 	}
@@ -105,7 +79,7 @@ func (d *daemon) datasetImpactH(w http.ResponseWriter, r *http.Request) error {
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	jobsLimit, err := datasetQueryLimit(q, "jobsLimit", datasetDefaultJobsLimit, datasetMaxJobsLimit)
+	jobsLimit, err := dataset.QueryLimit(q, "jobsLimit", datasetDefaultJobsLimit, datasetMaxJobsLimit)
 	if err != nil {
 		return err
 	}
@@ -126,233 +100,6 @@ func (d *daemon) loadCommitWithHint(repoHint, commitID string) (*store.CommitRec
 		}
 	}
 	return d.store.LoadCommitByID(commitID)
-}
-
-func datasetQueryInt(values url.Values, key string, def int) (int, error) {
-	raw := strings.TrimSpace(values.Get(key))
-	if raw == "" {
-		return def, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return 0, fmt.Errorf("%s must be an integer", key)
-	}
-	return n, nil
-}
-
-func datasetQueryLimit(values url.Values, key string, def, maximum int) (int, error) {
-	n, err := datasetQueryInt(values, key, def)
-	if err != nil {
-		return 0, err
-	}
-	if n < 0 {
-		return 0, fmt.Errorf("%s must not be negative", key)
-	}
-	if n == 0 {
-		n = def
-	}
-	if n > maximum {
-		n = maximum
-	}
-	return n, nil
-}
-
-func datasetQueryOffset(values url.Values, key string) (int, error) {
-	n, err := datasetQueryInt(values, key, 0)
-	if err != nil {
-		return 0, err
-	}
-	if n < 0 {
-		return 0, fmt.Errorf("%s must not be negative", key)
-	}
-	return n, nil
-}
-
-// datasetResolvedRevision is a resolved revision reference together with
-// the authoritative commit record.
-type datasetResolvedRevision struct {
-	Ref client.DatasetRevisionRef
-	Rec *store.CommitRec
-}
-
-func datasetEffectiveBranch(branch string) string {
-	if branch == "" {
-		return store.DefaultBranch
-	}
-	return branch
-}
-
-// resolveDatasetRevision resolves `repo@ref` with deterministic precedence:
-// a commit-id ref must address that commit in the repo (never a phantom
-// branch); otherwise an existing branch head wins; otherwise a tag named
-// `<repo>@<ref>` (then `<ref>`) whose payload is a commit id in the repo
-// resolves it. A tag payload that is not a commit id, or names a commit in
-// another repo, is an explicit error rather than a silent fallback.
-func (d *daemon) resolveDatasetRevision(repo, ref string) (datasetResolvedRevision, error) {
-	repo = strings.TrimSpace(repo)
-	ref = strings.TrimSpace(ref)
-	if repo == "" {
-		return datasetResolvedRevision{}, fmt.Errorf("repository is required")
-	}
-	if ref == "" {
-		return datasetResolvedRevision{}, fmt.Errorf("revision reference is required")
-	}
-	if !store.ValidName(repo) {
-		return datasetResolvedRevision{}, fmt.Errorf("invalid repo name %q", repo)
-	}
-	if _, err := d.store.BranchRefs(repo); err != nil {
-		return datasetResolvedRevision{}, err
-	}
-	if store.IsCommitID(ref) {
-		rec, err := d.store.LoadCommit(repo, ref)
-		if err != nil {
-			return datasetResolvedRevision{}, notFound("commit %q not found in repo %q", ref, repo)
-		}
-		return datasetResolvedRevision{
-			Ref: client.DatasetRevisionRef{
-				Repo: repo, Ref: ref, Kind: "commit", Commit: rec.ID,
-				Branch: datasetEffectiveBranch(rec.Branch),
-			},
-			Rec: rec,
-		}, nil
-	}
-	if head, err := d.store.BranchHead(repo, ref); err == nil && head != "" {
-		rec, lerr := d.store.LoadCommit(repo, head)
-		if lerr != nil {
-			return datasetResolvedRevision{}, internal("branch %q head commit %q could not be read", ref, head)
-		}
-		return datasetResolvedRevision{
-			Ref: client.DatasetRevisionRef{
-				Repo: repo, Ref: ref, Kind: "branch", Commit: rec.ID,
-				Branch: ref,
-			},
-			Rec: rec,
-		}, nil
-	}
-	for _, tag := range []string{repo + "@" + ref, ref} {
-		data, terr := d.store.GetTag(tag)
-		if terr != nil {
-			if errors.Is(terr, store.ErrNotFound) {
-				continue
-			}
-			continue
-		}
-		payload := strings.TrimSpace(string(data))
-		if !store.IsCommitID(payload) {
-			return datasetResolvedRevision{}, fmt.Errorf("tag %q does not reference a commit in repo %q: tag payload must be a commit id", tag, repo)
-		}
-		rec, lerr := d.store.LoadCommit(repo, payload)
-		if lerr != nil {
-			return datasetResolvedRevision{}, notFound("tag %q references commit %q which is not in repo %q", tag, payload, repo)
-		}
-		return datasetResolvedRevision{
-			Ref: client.DatasetRevisionRef{
-				Repo: repo, Ref: ref, Kind: "tag", Commit: rec.ID,
-				Branch: datasetEffectiveBranch(rec.Branch), Tag: tag,
-			},
-			Rec: rec,
-		}, nil
-	}
-	return datasetResolvedRevision{}, notFound("revision %q not found in repo %q (no commit id, branch, or tag resolves it)", ref, repo)
-}
-
-// ---- diff ----
-
-func (d *daemon) datasetDiff(fromRepo, fromRef, toRepo, toRef string, limit, offset int) (client.DatasetDiff, error) {
-	from, err := d.resolveDatasetRevision(fromRepo, fromRef)
-	if err != nil {
-		return client.DatasetDiff{}, err
-	}
-	to, err := d.resolveDatasetRevision(toRepo, toRef)
-	if err != nil {
-		return client.DatasetDiff{}, err
-	}
-	fromFiles, err := d.store.ListFilesAt(from.Rec)
-	if err != nil {
-		return client.DatasetDiff{}, err
-	}
-	toFiles, err := d.store.ListFilesAt(to.Rec)
-	if err != nil {
-		return client.DatasetDiff{}, err
-	}
-	out := client.DatasetDiff{
-		SchemaVersion:   client.DatasetAnalysisSchemaVersion,
-		From:            from.Ref,
-		To:              to.Ref,
-		RenameDetection: "none",
-		Changes:         []client.DatasetDiffChange{},
-		Limit:           limit,
-		Offset:          offset,
-	}
-	page := make([]client.DatasetDiffChange, 0, min(limit, 64))
-	changeIndex := 0
-	emit := func(ch client.DatasetDiffChange) {
-		switch ch.Status {
-		case "added":
-			out.Summary.Added++
-			if ch.NewSize != nil {
-				out.Summary.AddedBytes += *ch.NewSize
-			}
-		case "modified":
-			out.Summary.Modified++
-			if ch.OldSize != nil {
-				out.Summary.ModifiedOldBytes += *ch.OldSize
-			}
-			if ch.NewSize != nil {
-				out.Summary.ModifiedNewBytes += *ch.NewSize
-			}
-		case "deleted":
-			out.Summary.Deleted++
-			if ch.OldSize != nil {
-				out.Summary.DeletedBytes += *ch.OldSize
-			}
-		}
-		out.Summary.TotalChanges++
-		idx := changeIndex
-		changeIndex++
-		if idx >= offset && len(page) < limit {
-			page = append(page, ch)
-		}
-	}
-	i, j := 0, 0
-	for i < len(fromFiles) || j < len(toFiles) {
-		switch {
-		case j >= len(toFiles) || (i < len(fromFiles) && fromFiles[i].Path < toFiles[j].Path):
-			f := fromFiles[i]
-			i++
-			size := f.Size
-			emit(client.DatasetDiffChange{Path: f.Path, Status: "deleted", OldHash: f.Hash, OldSize: &size})
-		case i >= len(fromFiles) || toFiles[j].Path < fromFiles[i].Path:
-			f := toFiles[j]
-			j++
-			size := f.Size
-			emit(client.DatasetDiffChange{Path: f.Path, Status: "added", NewHash: f.Hash, NewSize: &size})
-		default:
-			oldF := fromFiles[i]
-			newF := toFiles[j]
-			i++
-			j++
-			if oldF.Hash == newF.Hash && oldF.Size == newF.Size {
-				out.Summary.Unchanged++
-				continue
-			}
-			oldSize := oldF.Size
-			newSize := newF.Size
-			emit(client.DatasetDiffChange{
-				Path: oldF.Path, Status: "modified",
-				OldHash: oldF.Hash, OldSize: &oldSize,
-				NewHash: newF.Hash, NewSize: &newSize,
-			})
-		}
-	}
-	out.Changes = page
-	out.Total = out.Summary.TotalChanges
-	if offset+len(page) < out.Total {
-		out.HasMore = true
-		next := offset + len(page)
-		out.NextOffset = &next
-	}
-	return out, nil
 }
 
 // ---- lineage ----
@@ -389,8 +136,8 @@ func (l *lineageJobLookup) indexedProducerIDs(commitID string) []string {
 			add(id)
 		}
 	}
-	if err := l.d.loadJobIndexReadOnly(); err == nil {
-		for _, id := range l.d.ops().idx.outputProducerIDsSorted(commitID) {
+	if err := l.d.jobIndex().LoadReadOnly(); err == nil {
+		for _, id := range l.d.jobIndex().ProducerIDs(commitID) {
 			add(id)
 		}
 	}
@@ -419,7 +166,7 @@ func (l *lineageJobLookup) rememberCorrupt(commitID string, cp provenance.Corrup
 // out-of-band records). A missing durable index is treated as stale so the
 // caller's explicit fallback can populate it.
 func (d *daemon) jobIndexMayMissOutOfBandRecord() bool {
-	idxInfo, err := os.Stat(d.jobIndexPath())
+	idxInfo, err := os.Stat(d.jobIndex().Path())
 	if err != nil {
 		return true
 	}
@@ -652,7 +399,7 @@ func lineageJobFromRec(rec *jobRec) client.LineageJob {
 }
 
 func (d *daemon) datasetLineage(repo, ref string, filesLimit int) (client.DatasetLineage, error) {
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.DatasetLineage{}, err
 	}
@@ -863,7 +610,7 @@ func sortedStringSet(m map[string]struct{}) []string {
 }
 
 func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetImpact, error) {
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.DatasetImpact{}, err
 	}
@@ -874,7 +621,7 @@ func (d *daemon) datasetImpact(repo, ref string, jobsLimit int) (client.DatasetI
 // revision so the unified comparison can keep the caller's effective branch
 // without re-resolving a pinned commit id. Existing endpoint semantics are
 // unchanged through datasetImpact.
-func (d *daemon) datasetImpactForResolved(resolved datasetResolvedRevision, jobsLimit int) (client.DatasetImpact, error) {
+func (d *daemon) datasetImpactForResolved(resolved revision.ResolvedRevision, jobsLimit int) (client.DatasetImpact, error) {
 	if err := d.ensurePipelineInputIndex(); err != nil {
 		return client.DatasetImpact{}, err
 	}
@@ -1048,7 +795,7 @@ func (d *daemon) datasetImpactForResolved(resolved datasetResolvedRevision, jobs
 	}
 	inputJobsByPipeline := map[string][]client.Job{}
 	if resolved.Ref.Commit != "" {
-		page, qerr := d.queryJobs(jobQuery{InputCommits: []string{resolved.Ref.Commit}, Limit: 0})
+		page, qerr := d.jobIndex().List(jobindex.Query{InputCommits: []string{resolved.Ref.Commit}, Limit: 0})
 		if qerr != nil {
 			return client.DatasetImpact{}, qerr
 		}
@@ -1093,7 +840,7 @@ func (d *daemon) datasetImpactForResolved(resolved datasetResolvedRevision, jobs
 			}
 			return fmt.Sprint(bindings[i].Path) < fmt.Sprint(bindings[j].Path)
 		})
-		activePage, qerr := d.queryJobs(jobQuery{
+		activePage, qerr := d.jobIndex().List(jobindex.Query{
 			Pipeline: e.name,
 			States:   []string{stateQueued, stateRunning},
 			Limit:    0,

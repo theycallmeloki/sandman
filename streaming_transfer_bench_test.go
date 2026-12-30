@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"sandman/internal/execution"
+	"sandman/internal/worker"
 )
 
 // benchmarkStreamBytes returns the fixture size; default 64 MiB so an
@@ -40,12 +41,12 @@ type benchPatternFetcher struct {
 	parts map[string]benchPatternPart
 }
 
-func (f *benchPatternFetcher) fetchPart(_ context.Context, digest string, w io.Writer) error {
+func (f *benchPatternFetcher) FetchPart(_ context.Context, digest string, w io.Writer) error {
 	part, ok := f.parts[digest]
 	if !ok {
 		return fmt.Errorf("benchmark part %s not found", digest)
 	}
-	buf := make([]byte, inputStreamBufferSize)
+	buf := make([]byte, worker.InputBufferSize)
 	for off := int64(0); off < part.size; {
 		n := int64(len(buf))
 		if part.size-off < n {
@@ -63,7 +64,7 @@ func (f *benchPatternFetcher) fetchPart(_ context.Context, digest string, w io.W
 }
 
 func benchWritePattern(h io.Writer, start, size int64) error {
-	buf := make([]byte, inputStreamBufferSize)
+	buf := make([]byte, worker.InputBufferSize)
 	for off := int64(0); off < size; {
 		n := int64(len(buf))
 		if size-off < n {
@@ -134,12 +135,12 @@ func BenchmarkStreamingWorkerMaterialization(b *testing.B) {
 		runtime.ReadMemStats(&before)
 		ioBefore := readProcStatusKB("VmHWM")
 		start := time.Now()
-		missing, err := materializeShippedFile(dst, execution.ShipFile{
+		missing, err := worker.MaterializeFile(dst, execution.ShipFile{
 			Path:   "input.bin",
 			Digest: fullDigest,
 			Size:   total,
 			Parts:  parts,
-		}, materializeOptions{fetcher: fetcher, nodeName: "bench-worker"})
+		}, worker.InputOptions{Fetcher: fetcher, NodeName: "bench-worker"})
 		elapsed := time.Since(start)
 		if err != nil || missing {
 			b.Fatalf("materialize: missing=%t err=%v", missing, err)

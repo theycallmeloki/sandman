@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/capacity"
 	"sandman/internal/placement"
 )
 
@@ -544,7 +545,7 @@ func placementV2History(at time.Time, cpuByHost map[string][3]int) []placement.H
 }
 
 func TestPlacementHistoryConversionFromCapacitySample(t *testing.T) {
-	now := forecastTestNow()
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	sample := client.CapacitySample{
 		SchemaVersion: 1, CollectedAt: now.UTC().Format(time.RFC3339Nano),
 		Measurement: client.CapacityMeasurementMeasured,
@@ -557,7 +558,7 @@ func TestPlacementHistoryConversionFromCapacitySample(t *testing.T) {
 			Name: "host-stale", Live: false, CPUCapacityMillis: 4000, ReservedCPUMillis: 1000,
 		}},
 	}
-	samples := placementHistoryFromCapacitySamples([]client.CapacitySample{sample})
+	samples := capacity.PlacementHistory([]client.CapacitySample{sample})
 	if len(samples) != 1 || len(samples[0].Hosts) != 2 {
 		t.Fatalf("converted samples = %+v", samples)
 	}

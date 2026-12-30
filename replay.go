@@ -34,6 +34,7 @@ import (
 	"sync"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
 	"sandman/internal/runner"
 )
@@ -418,7 +419,7 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 	// Verify the archived version's transform matches the job's immutable
 	// snapshot when both are present; a mismatch is an explicit error.
 	if orig.Transform != nil && versionRec.Pipeline.Transform != nil &&
-		transformHash(orig.Transform) != transformHash(versionRec.Pipeline.Transform) {
+		datumplan.TransformHash(orig.Transform) != datumplan.TransformHash(versionRec.Pipeline.Transform) {
 		return result, fmt.Errorf("pipeline %q recorded version %d transform does not match job %s's execution snapshot", orig.Pipeline, orig.Version, orig.ID)
 	}
 	baseTransform := orig.Transform
@@ -447,7 +448,7 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 
 	// Recorded execution identity: pipeline version/spec commit, recorded
 	// transform identity, immutable image digest, and execution config.
-	identity, err := replayIdentityForOriginal(orig, versionRec, baseTransform, digest)
+	identity, err := datumplan.ReplayIdentity(orig, versionRec.Pipeline, versionRec.SpecCommit, baseTransform, digest)
 	if err != nil {
 		return result, err
 	}
@@ -541,7 +542,7 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 			default:
 				continue
 			}
-			_, out, cerr := carriedReplayDatumResult(orig, identity, id)
+			_, out, cerr := datumplan.CarryResult(orig, identity, id)
 			if cerr != nil {
 				unverified++
 				reasons = append(reasons, fmt.Sprintf("datum %s: %v", id, cerr))
@@ -674,7 +675,7 @@ func (d *daemon) replayJob(ref string, failedOnly bool) (client.ReplayResult, er
 	if len(rrec.Attempts) > 0 {
 		result.Attempt = len(rrec.Attempts) + 1
 	}
-	snapshot := rrec.job()
+	snapshot := rrec.Listing()
 	d.spawnJob(&pl, heads, "", id, rrec)
 	result.State = snapshot.State
 	result.Pipeline = snapshot.Pipeline

@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"sandman/client"
+	"sandman/internal/jobs"
+	jobrecord "sandman/internal/jobs/record"
 )
 
 const (
@@ -127,7 +129,7 @@ func recoveryUniqueDatumCount(rec *jobRec) int {
 }
 
 func recoveryCounts(rec *jobRec) client.RecoveryCounts {
-	pc := promotionDatumCounts(rec)
+	pc := jobrecord.PromotionDatumCounts(rec)
 	processed, recovered, failed, skipped := pc.Processed, pc.Recovered, pc.Failed, pc.Skipped
 	if processed < 0 {
 		processed = 0
@@ -169,8 +171,8 @@ func recoveryJobOutcome(rec *jobRec) *client.JobOutcome {
 		return nil
 	}
 	cp := *rec
-	finalizeJobOutcome(&cp)
-	return cloneJobOutcome(cp.Outcome)
+	jobrecord.FinalizeOutcome(&cp)
+	return jobs.CloneOutcome(cp.Outcome)
 }
 
 func recoveryBoundWithEllipsis(s string, max int) string {
@@ -909,7 +911,7 @@ func buildRecoverySummary(ev recoveryEvidence) *client.RecoverySummary {
 	}
 	rec := ev.rec
 	counts := recoveryCounts(rec)
-	partial := promotionProducerPartialOutput(rec)
+	partial := jobrecord.PartialOutput(rec)
 	outcome := recoveryJobOutcome(rec)
 	category, categorySource := recoveryFailureCategory(rec, counts, ev.assessment)
 	qualityRejected := recoveryQualityRejected(rec, ev.assessment)

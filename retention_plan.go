@@ -20,21 +20,17 @@ import (
 // retention package's narrow JobSource surface.
 type daemonJobSource struct{ d *daemon }
 
-func (s daemonJobSource) Prepare() error { return s.d.ensureJobIndex() }
+func (s daemonJobSource) Prepare() error { return s.d.jobIndex().Ensure() }
 
 func (s daemonJobSource) Batch(after string, limit int) ([]client.Job, string, error) {
-	return s.d.jobIndexBatch(after, limit)
+	return s.d.jobIndex().Batch(after, limit)
 }
 
 func (s daemonJobSource) Lookup(id string) (client.Job, bool, error) {
-	if err := s.d.ensureJobIndex(); err != nil {
+	if err := s.d.jobIndex().Ensure(); err != nil {
 		return client.Job{}, false, err
 	}
-	st := s.d.ops()
-	idx := &st.idx
-	idx.mu.RLock()
-	j, ok := idx.entries[id]
-	idx.mu.RUnlock()
+	j, ok := s.d.jobIndex().Lookup(id)
 	return j, ok, nil
 }
 
@@ -67,7 +63,7 @@ func (d *daemon) retentionPolicy() retention.Policy {
 // live-safety counts into internal/retention. The package owns all selection
 // and execution; the daemon only supplies views and per-daemon locks.
 func (d *daemon) retentionEngine() *retention.Engine {
-	s := d.ops()
+	s := &d.runtime().logs
 	base := d.retentionPolicy()
 	eng := &retention.Engine{
 		StateDir:          d.state,
@@ -95,7 +91,7 @@ func (d *daemon) retentionEngine() *retention.Engine {
 }
 
 func (d *daemon) blobGCGuard() error {
-	if j, ok, err := d.jobIndexFindState(stateRunning, stateQueued); err != nil {
+	if j, ok, err := d.jobIndex().FindState(stateRunning, stateQueued); err != nil {
 		return err
 	} else if ok {
 		return fmt.Errorf("cannot collect garbage while job %s (pipeline %s) is running", j.ID, j.Pipeline)

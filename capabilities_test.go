@@ -132,7 +132,7 @@ func TestCapabilitiesEndpointAdvertisesProtocolAndFeatures(t *testing.T) {
 	defer func() { Version = oldVersion }()
 	d := &daemon{hosts: newHostRegistry(time.Minute)}
 	mux := http.NewServeMux()
-	d.registerCapabilityRoutes(mux)
+	d.registerStatusRoutes(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil))
 	if rec.Code != http.StatusOK {

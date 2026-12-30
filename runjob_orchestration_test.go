@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/store"
 )
 
@@ -510,7 +511,7 @@ func TestRunJobOrchestrationDedupPlanDrivesDispatchAndCounts(t *testing.T) {
 	orch.dedup = stubDedupPlanner{
 		plan: &dedupPlan{
 			Table: map[string]datumState{
-				"skipped": {Outcome: stateSuccess, Hash: "h0", TransformHash: transformHash(pl.Pipeline.Transform)},
+				"skipped": {Outcome: stateSuccess, Hash: "h0", TransformHash: datumplan.TransformHash(pl.Pipeline.Transform)},
 				"todo":    {Outcome: stateSuccess, Hash: "h1"},
 			},
 			Todo:    []datum{{ID: "todo", Hash: "h1"}},

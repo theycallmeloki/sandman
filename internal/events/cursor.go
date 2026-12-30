@@ -284,11 +284,11 @@ func ReadPage(l *Log, opts ReadOptions) (Page, error) {
 	if l == nil {
 		return Page{}, fmt.Errorf("events: nil log")
 	}
-	meta, err := l.Meta()
+	meta, all, err := l.Snapshot()
 	if err != nil {
 		return Page{}, err
 	}
-	all := l.Events()
+
 	limit := opts.Limit
 	if limit == 0 {
 		limit = 100

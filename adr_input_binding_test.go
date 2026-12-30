@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/store"
 )
 
@@ -270,7 +271,7 @@ func TestADRReplayPinsRecordedIdentityAndPreservesOriginalManifest(t *testing.T)
 	if err != nil {
 		t.Fatalf("replayPipelineVersion: %v", err)
 	}
-	if versionRec.Version != 1 || transformHash(versionRec.Pipeline.Transform) != transformHash(pl1.Pipeline.Transform) {
+	if versionRec.Version != 1 || datumplan.TransformHash(versionRec.Pipeline.Transform) != datumplan.TransformHash(pl1.Pipeline.Transform) {
 		t.Fatalf("replay pipeline version = v%d transform %+v, want archived v1", versionRec.Version, versionRec.Pipeline.Transform)
 	}
 	// Image digest is pinned, never a tag/latest fallback.

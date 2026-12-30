@@ -11,6 +11,7 @@ import (
 	"sandman/client"
 	"sandman/internal/placement"
 	"sandman/internal/store"
+	"sandman/internal/worker/drain"
 )
 
 type workerDrainTestRunner struct{}
@@ -222,7 +223,7 @@ func TestWorkerDrainPersistsAcrossRestart(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("drain state file missing at %s: %v", path, err)
 	}
-	var persisted workerDrainFile
+	var persisted drain.File
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +231,7 @@ func TestWorkerDrainPersistsAcrossRestart(t *testing.T) {
 	if err := json.Unmarshal(b, &persisted); err != nil {
 		t.Fatalf("decode drain state: %v", err)
 	}
-	if persisted.SchemaVersion != workerDrainStateSchema || len(persisted.Drains) != 1 ||
+	if persisted.SchemaVersion != drain.SchemaVersion || len(persisted.Drains) != 1 ||
 		persisted.Drains[0].Host != "worker-a" || persisted.Drains[0].Reason != "upgrade" {
 		t.Fatalf("persisted drain state = %+v", persisted)
 	}

@@ -32,6 +32,29 @@ func TestTwoDaemonsRuntimeStateIsolated(t *testing.T) {
 	a := newIsolationDaemon(t, "iso-a")
 	b := newIsolationDaemon(t, "iso-b")
 
+	a.jobIndex().Put(client.Job{ID: "iso-job", State: "running"})
+	if err := b.jobIndex().Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.jobIndex().Lookup("iso-job"); ok {
+		t.Fatal("job leaked to sibling")
+	}
+	if a.jobGate("iso").Gate == b.jobGate("iso").Gate {
+		t.Fatal("pipeline gates shared between daemons")
+	}
+	if a.provIndex().idx == b.provIndex().idx || a.uploadManager() == b.uploadManager() || a.backupScheduler() == b.backupScheduler() {
+		t.Fatal("shared provenance, upload, or backup state")
+	}
+	a.setBackupCaptureHooks(backupCaptureHooks{beforeStore: func() {}})
+	if b.backupCaptureHooks().beforeStore != nil {
+		t.Fatal("backup capture hook leaked to sibling")
+	}
+	original := b.logConfig()
+	a.configureLogs(func(cfg *logConfig) { cfg.MaxBackups = original.MaxBackups + 1 })
+	if b.logConfig() != original {
+		t.Fatal("log settings leaked to sibling")
+	}
+
 	// Fault seams: arming one daemon must not arm its sibling.
 	a.runtime().publicationFault = func(string, client.Commit) error { return errIsolationInjected }
 	a.runtime().transactionFault = func(string) error { return errIsolationInjected }

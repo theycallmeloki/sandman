@@ -155,7 +155,7 @@ func (d *daemon) runStartupRecovery() {
 			d.loadProvenanceIndexAtStartup()
 		},
 		RestoreBackground: func() {
-			d.jobRecovery().RespawnBackgroundJobs()
+			d.respawnBackgroundJobs()
 			d.resumeBackfills()
 			d.restartCronTickers()
 		},

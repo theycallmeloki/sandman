@@ -24,6 +24,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/contracts"
+	"sandman/internal/dataset"
 	"sandman/internal/project"
 	"sandman/internal/quality"
 )
@@ -112,7 +113,7 @@ func (d *daemon) contractQualityBaselineRevision(pl pipelineRec, rec *jobRec, pa
 	return &contracts.BaselineRevision{
 		Revision: client.DatasetRevisionRef{
 			Repo: pl.Pipeline.Name, Ref: parent.ID, Kind: "commit",
-			Commit: parent.ID, Branch: datasetEffectiveBranch(parent.Branch),
+			Commit: parent.ID, Branch: dataset.EffectiveBranch(parent.Branch),
 		},
 		CommitTime: commitTime,
 		Files:      files,
@@ -193,7 +194,7 @@ func (d *daemon) attachJobDatasetContract(ctx context.Context, pl pipelineRec, r
 	}
 	rev := client.DatasetRevisionRef{
 		Repo: pl.Pipeline.Name, Ref: revisionCommit, Kind: "commit",
-		Commit: revisionCommit, Branch: datasetEffectiveBranch(branch),
+		Commit: revisionCommit, Branch: dataset.EffectiveBranch(branch),
 	}
 	var commitTime time.Time
 	if d.store != nil && validContractCommitID(outputCommit) {

@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/dataset"
+	datumplan "sandman/internal/datum"
+	"sandman/internal/revision"
 	"sandman/internal/store"
 )
 
@@ -49,11 +52,11 @@ func (d *daemon) datasetTraceH(w http.ResponseWriter, r *http.Request) error {
 	if strings.TrimSpace(rawPath) == "" {
 		return fmt.Errorf("path is required")
 	}
-	logsLimit, err := datasetQueryLimit(q, "logsLimit", traceDefaultLogsLimit, traceMaxLogsLimit)
+	logsLimit, err := dataset.QueryLimit(q, "logsLimit", traceDefaultLogsLimit, traceMaxLogsLimit)
 	if err != nil {
 		return err
 	}
-	versionsLimit, err := datasetQueryLimit(q, "versionsLimit", traceDefaultVersionsLimit, traceMaxVersionsLimit)
+	versionsLimit, err := dataset.QueryLimit(q, "versionsLimit", traceDefaultVersionsLimit, traceMaxVersionsLimit)
 	if err != nil {
 		return err
 	}
@@ -63,31 +66,6 @@ func (d *daemon) datasetTraceH(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, out)
 	return nil
-}
-
-// normalizeTracePath validates a trace path and accepts one leading slash as
-// the reference separator (matching `sandman fetch`). Traversal, absolute
-// spellings, empty segments, backslashes, and NUL bytes are refused.
-func normalizeTracePath(raw string) (string, error) {
-	if raw == "" {
-		return "", fmt.Errorf("path is empty")
-	}
-	if strings.ContainsAny(raw, "\x00\\") {
-		return "", fmt.Errorf("invalid path %q: contains an unsupported character", raw)
-	}
-	p := strings.TrimPrefix(raw, "/")
-	if p == "" {
-		return "", fmt.Errorf("path is empty")
-	}
-	if strings.HasPrefix(p, "/") {
-		return "", fmt.Errorf("invalid path %q: path must be relative", raw)
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return "", fmt.Errorf("invalid path %q: %q segment is not allowed", raw, seg)
-		}
-	}
-	return p, nil
 }
 
 func traceClampLimit(n, def, maximum int) int {
@@ -101,13 +79,13 @@ func traceClampLimit(n, def, maximum int) int {
 }
 
 func (d *daemon) datasetTrace(repo, ref, rawPath string, logsLimit, versionsLimit int) (client.DatasetTrace, error) {
-	path, err := normalizeTracePath(rawPath)
+	path, err := dataset.NormalizePath(rawPath)
 	if err != nil {
 		return client.DatasetTrace{}, err
 	}
 	logsLimit = traceClampLimit(logsLimit, traceDefaultLogsLimit, traceMaxLogsLimit)
 	versionsLimit = traceClampLimit(versionsLimit, traceDefaultVersionsLimit, traceMaxVersionsLimit)
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.DatasetTrace{}, err
 	}
@@ -344,7 +322,7 @@ func traceTransformFrom(tr *client.Transform) *client.ManifestTransform {
 		return nil
 	}
 	mt := &client.ManifestTransform{
-		Hash:               transformHash(tr),
+		Hash:               datumplan.TransformHash(tr),
 		Image:              tr.Image,
 		Cmd:                append([]string{}, tr.Cmd...),
 		Workdir:            tr.Workdir,
@@ -487,7 +465,7 @@ func (d *daemon) traceLogs(rec *jobRec, logsLimit int, addGap func(code, subject
 	return out
 }
 
-func (d *daemon) traceEarlierVersions(resolved datasetResolvedRevision, path, targetHash string, targetPresent bool, limit int, addGap func(code, subject, message string)) ([]client.TraceVersion, bool, bool) {
+func (d *daemon) traceEarlierVersions(resolved revision.ResolvedRevision, path, targetHash string, targetPresent bool, limit int, addGap func(code, subject, message string)) ([]client.TraceVersion, bool, bool) {
 	out := []client.TraceVersion{}
 	currentHash := targetHash
 	if !targetPresent {

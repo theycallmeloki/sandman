@@ -97,7 +97,7 @@ func benchmarkOperationsProvenance(b *testing.B) {
 	state := benchTempDir(b)
 	fixture := idxBenchGenerateRevisions(b, state, n)
 	d := newBenchDaemon(state)
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	buildStart := time.Now()
@@ -874,7 +874,7 @@ func benchmarkOperationsDatasetExplorer(b *testing.B) {
 	if err := d.rebuildPipelineInputIndex(); err != nil {
 		b.Fatalf("build pipeline input index: %v", err)
 	}
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	if _, err := d.rebuildProvenanceIndex(); err != nil {
@@ -1122,7 +1122,7 @@ func benchmarkOperationsUsage(b *testing.B) {
 	state := benchTempDir(b)
 	fixture, missing := operationsBenchGenerateUsage(b, state, jobs)
 	d := newBenchDaemon(state)
-	if err := d.ensureJobIndex(); err != nil {
+	if err := d.jobIndex().Ensure(); err != nil {
 		b.Fatalf("build job index: %v", err)
 	}
 	handler := d.apiHandler()

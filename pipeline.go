@@ -23,6 +23,7 @@ import (
 	"sandman/client"
 	"sandman/internal/contextpack"
 	"sandman/internal/execution"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/scheduler"
 	"sandman/internal/store"
 )
@@ -953,7 +954,7 @@ func (d *daemon) runPipeline(name string, provenance []string, jobID string) (cl
 	// so reading it after the spawn races with that write. The snapshot is
 	// also the more honest answer -- it is the job as returned to the caller,
 	// not a state the job goroutine may have moved on from.
-	snapshot := jr.job()
+	snapshot := jr.Listing()
 	d.spawnJob(rec, heads, "", id, jr)
 	return snapshot, nil
 }
@@ -1595,7 +1596,7 @@ func (rec *pipelineRec) info() client.PipelineInfo {
 		Placement:    rec.Pipeline.Placement,
 		Requires:     rec.Pipeline.Requires,
 		Quality:      rec.Pipeline.Quality,
-		LastQuality:  cloneJobQuality(rec.LastQuality),
+		LastQuality:  jobrecord.CloneQuality(rec.LastQuality),
 		Usage:        clonePipelineUsage(rec.Usage),
 	}
 }
@@ -1675,7 +1676,7 @@ func (d *daemon) deletePipeline(name string, force, keepRepo bool) error {
 			// explicitly.
 			d.activeJobs().Remove(j.ID)
 			d.outputJobs().Remove(j.ID)
-			d.removeJobIndex(j.ID)
+			d.jobIndex().Remove(j.ID)
 		}
 	}
 	os.Remove(d.pipelinePath(name))

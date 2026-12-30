@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/store"
 )
 
@@ -185,7 +186,7 @@ func TestComputeJobUsageGPUAttribution(t *testing.T) {
 		},
 		DatumStates: map[string]string{"d1": stateSuccess},
 	}
-	u := computeJobUsage(rec)
+	u := jobrecord.ComputeUsage(rec)
 	if u == nil {
 		t.Fatal("usage missing")
 	}

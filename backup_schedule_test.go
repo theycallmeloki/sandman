@@ -115,7 +115,7 @@ func TestBackupScheduleConfigValidationAPI(t *testing.T) {
 	if st.Config != backup.DefaultScheduleConfig() {
 		t.Fatalf("initial config = %+v, want default %+v", st.Config, backup.DefaultScheduleConfig())
 	}
-	if st.Alert.Code != backupScheduleAlertCode || st.Alert.Status != client.AlertStatusHealthy {
+	if st.Alert.Code != "backup_schedule" || st.Alert.Status != client.AlertStatusHealthy {
 		t.Fatalf("initial alert = %+v", st.Alert)
 	}
 	if st.Runs == nil || st.Artifacts == nil {
@@ -131,7 +131,7 @@ func TestBackupScheduleConfigValidationAPI(t *testing.T) {
 	if updated.Config != want {
 		t.Fatalf("updated config = %+v, want %+v", updated.Config, want)
 	}
-	cfgPath := filepath.Join(state, stateinventory.RootBackups, backupScheduleConfigFileName)
+	cfgPath := filepath.Join(state, stateinventory.RootBackups, "config.json")
 	if fi, err := os.Stat(cfgPath); err != nil {
 		t.Fatalf("config file: %v", err)
 	} else if got := fi.Mode().Perm(); got != 0o600 {
@@ -261,10 +261,10 @@ func TestBackupScheduleRunRetentionVerifyAndStatus(t *testing.T) {
 	if _, err := os.Stat(notePath); err != nil {
 		t.Fatalf("retention removed non-artifact file: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(backupsDir, backupScheduleConfigFileName)); err != nil {
+	if _, err := os.Stat(filepath.Join(backupsDir, "config.json")); err != nil {
 		t.Fatalf("retention removed config: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(backupsDir, backupScheduleStateFileName)); err != nil {
+	if _, err := os.Stat(filepath.Join(backupsDir, "state.json")); err != nil {
 		t.Fatalf("retention removed state: %v", err)
 	}
 
@@ -429,14 +429,10 @@ func TestBackupScheduleConcurrentRunPrevention(t *testing.T) {
 	if firstRes.Status != backupRunStatusSuccess {
 		t.Fatalf("first run result = %+v", firstRes)
 	}
-	artifacts, err := d.listBackupScheduleArtifacts()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(artifacts) != 1 {
-		t.Fatalf("artifacts after concurrent calls = %+v, want exactly 1", artifacts)
-	}
 	st, _ = getScheduleStatus(t, h)
+	if len(st.Artifacts) != 1 {
+		t.Fatalf("artifacts after concurrent calls = %+v, want exactly 1", st.Artifacts)
+	}
 	if st.Running {
 		t.Fatal("status still running after completion")
 	}
@@ -463,7 +459,7 @@ func TestBackupScheduleIdempotentRestartAndResume(t *testing.T) {
 	}
 
 	// Simulate the daemon being down past a due run: persist a due NextRunAt.
-	statePath := filepath.Join(state, stateinventory.RootBackups, backupScheduleStateFileName)
+	statePath := filepath.Join(state, stateinventory.RootBackups, "state.json")
 	rewriteNextRun := func(past time.Time) {
 		t.Helper()
 		b, err := os.ReadFile(statePath)
@@ -518,7 +514,7 @@ func TestBackupScheduleIdempotentRestartAndResume(t *testing.T) {
 	if st.LastRunTrigger != backupRunTriggerScheduled || st.NextRunAt == "" {
 		t.Fatalf("scheduled status = %+v", st)
 	}
-	if next, ok := parseBackupScheduleTime(st.NextRunAt); !ok || !next.After(time.Now().UTC()) {
+	if next, err := time.Parse(time.RFC3339Nano, st.NextRunAt); err != nil || !next.After(time.Now().UTC()) {
 		t.Fatalf("nextRunAt = %q, want future", st.NextRunAt)
 	}
 	// No duplicate tick from the second idempotent start call.
@@ -623,7 +619,7 @@ func TestBackupScheduleRedactionAuditAndStateInventory(t *testing.T) {
 	}
 	listedConfig := false
 	for path := range files {
-		if path == stateinventory.RootBackups+"/"+backupScheduleConfigFileName {
+		if path == stateinventory.RootBackups+"/config.json" {
 			listedConfig = true
 		}
 		if strings.HasPrefix(path, stateinventory.RootBackups+"/") && strings.HasSuffix(path, ".tar.gz") {
@@ -677,7 +673,7 @@ func TestBackupScheduleCorruptStateAndConfigRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Corrupt observation state is logged and safely treated as empty.
-	if err := os.WriteFile(filepath.Join(backupsDir, backupScheduleStateFileName), []byte("{corrupt"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(backupsDir, "state.json"), []byte("{corrupt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	st, _ := getScheduleStatus(t, h)
@@ -686,7 +682,7 @@ func TestBackupScheduleCorruptStateAndConfigRecovery(t *testing.T) {
 	}
 	// Corrupt config fails closed with a generic error and no path leak, and
 	// a valid PUT repairs it.
-	if err := os.WriteFile(filepath.Join(backupsDir, backupScheduleConfigFileName), []byte("{corrupt"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(backupsDir, "config.json"), []byte("{corrupt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rec, body := scheduleRequest(t, h, http.MethodGet, "/api/v1/backup/schedule/status", nil)

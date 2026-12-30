@@ -172,7 +172,7 @@ func (d *daemon) deleteCommit(ref string) error {
 		os.RemoveAll(d.jobDir(j.ID))
 		d.deleteJobArtifacts(j.ID)
 		d.removeJobLogs(j.ID)
-		d.removeJobIndex(j.ID)
+		d.jobIndex().Remove(j.ID)
 		d.activeJobs().Remove(j.ID)
 		d.outputJobs().Remove(j.ID)
 	}

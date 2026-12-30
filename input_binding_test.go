@@ -61,12 +61,12 @@ func ibHoldGate(t *testing.T, d *daemon, pipeline string) func() {
 	t.Helper()
 	g := d.jobGate(pipeline)
 	holder := &runningJob{cancelCh: make(chan struct{})}
-	if !g.enter(holder) {
+	if !g.Enter(holder) {
 		t.Fatal("could not hold pipeline gate")
 	}
 	var once sync.Once
 	return func() {
-		once.Do(func() { g.release() })
+		once.Do(func() { g.Release() })
 	}
 }
 

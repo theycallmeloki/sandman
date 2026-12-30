@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/revision"
 	"sandman/internal/store"
 )
 
@@ -12,11 +13,11 @@ func TestJourneyResolvedContextInvariants(t *testing.T) {
 	baseRec := &store.CommitRec{ID: "1111111111111111", Repo: "data", Branch: "master"}
 	ctx := journeyResolvedContext{
 		Requested: journeyRequestedRef{Repo: "data", Ref: "master", Base: "basebranch", Destination: "data@prod"},
-		Subject: datasetResolvedRevision{
+		Subject: revision.ResolvedRevision{
 			Ref: client.DatasetRevisionRef{Repo: "data", Ref: "master", Kind: "branch", Commit: subjectRec.ID, Branch: "master"},
 			Rec: subjectRec,
 		},
-		Base: &datasetResolvedRevision{
+		Base: &revision.ResolvedRevision{
 			Ref: client.DatasetRevisionRef{Repo: "data", Ref: "basebranch", Kind: "branch", Commit: baseRec.ID, Branch: "basebranch"},
 			Rec: baseRec,
 		},

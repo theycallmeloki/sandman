@@ -266,8 +266,8 @@ func TestJobStoreRejectsInvalidPlanAndIsolatesHistoricalFailure(t *testing.T) {
 	if good.DatumResults["d2"].OutputCommit != "carried-proof" {
 		t.Fatalf("saveJob overwrote carried datum output commit: %+v", good.DatumResults["d2"])
 	}
-	if _, err := os.Stat(filepath.Join(d.jobDir(good.ID), "job.json.tmp")); !os.IsNotExist(err) {
-		t.Fatalf("atomic save left a temp file: %v", err)
+	if files, err := filepath.Glob(filepath.Join(d.jobDir(good.ID), "job.json*.tmp")); err != nil || len(files) != 0 {
+		t.Fatalf("unexpected staging files %v, err %v", files, err)
 	}
 	loaded, err := d.loadJobRec(good.ID)
 	if err != nil {

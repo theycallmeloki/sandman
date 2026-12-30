@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
 )
 
@@ -36,7 +37,7 @@ func (d *daemon) incrementalExecutionIdentity(rec *jobRec, pl *pipelineRec) clie
 		if rec.ImageDigest != nil {
 			id.ImageDigest = strings.TrimSpace(*rec.ImageDigest)
 		}
-		id.TransformHash = transformHash(rec.Transform)
+		id.TransformHash = datumplan.TransformHash(rec.Transform)
 	}
 	return client.IncrementalExecutionIdentity{
 		PipelineVersion: id.PipelineVersion,
@@ -87,7 +88,7 @@ func incrementalDatumStateView(st datumState) execution.IncrementalDatumState {
 		OutputCommit:            st.OutputCommit,
 		CarriedFromJob:          st.CarriedFromJob,
 		CarriedFromOutputCommit: st.CarriedFromOutputCommit,
-		ExecutionIdentity:       st.executionIdentity(),
+		ExecutionIdentity:       st.ExecutionIdentity(),
 		BlobHashes:              blobs,
 		CacheDecision:           incrementalCacheDecisionView(st.CacheDecision),
 	}

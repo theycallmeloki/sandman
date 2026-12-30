@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/dataset"
 	"sandman/internal/promotion"
 	"sandman/internal/revision"
 )
@@ -34,7 +35,7 @@ func firstNonEmptyString(values ...string) string {
 type journeyState struct {
 	d         *daemon
 	ctx       journeyResolvedContext
-	resolved  datasetResolvedRevision
+	resolved  revision.ResolvedRevision
 	limits    journeyLimits
 	requested journeyRequestedRef
 
@@ -181,8 +182,8 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 	// pinned; the test hook may advance a branch here without mixing facts.
 	d.callJourneyStageHook("resolved")
 	if resolved.Ref.Kind == "branch" {
-		s.subjectHeadTracker = newJourneyHeadTracker(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch), resolved.Ref.Commit)
-		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+		s.subjectHeadTracker = newJourneyHeadTracker(resolved.Ref.Repo, dataset.EffectiveBranch(resolved.Ref.Branch), resolved.Ref.Commit)
+		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, dataset.EffectiveBranch(resolved.Ref.Branch)))
 	}
 
 	// Producer provenance is resolved once and shared by the quality
@@ -216,7 +217,7 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 		destRaw = overview.Promotion.Destination
 	}
 	if destRaw == "" {
-		destRaw = resolved.Ref.Repo + "@" + datasetEffectiveBranch(resolved.Ref.Branch)
+		destRaw = resolved.Ref.Repo + "@" + dataset.EffectiveBranch(resolved.Ref.Branch)
 	}
 	destResolution, derr := d.resolveJourneyDestination(resolved.Ref, destRaw, p.destinationCommit)
 	if derr != nil {
@@ -382,7 +383,7 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 		s.destHeadTracker.observe(d.observeJourneyHead(s.dest.Repo, s.dest.Branch))
 	}
 	if s.subjectHeadTracker != nil {
-		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+		s.subjectHeadTracker.observe(d.observeJourneyHead(resolved.Ref.Repo, dataset.EffectiveBranch(resolved.Ref.Branch)))
 	}
 	return s, nil
 }
@@ -414,14 +415,14 @@ func (s *journeyState) verifiedDeletedProducer(focusJob string) (client.Promotio
 
 // journeyRevisionOnlyRoute is the focus-free recovery route for the resolved
 // subject commit.
-func journeyRevisionOnlyRoute(resolved datasetResolvedRevision) string {
+func journeyRevisionOnlyRoute(resolved revision.ResolvedRevision) string {
 	return "#/investigate/" + url.PathEscape(resolved.Ref.Repo) + "/" + url.PathEscape(resolved.Ref.Commit)
 }
 
 // journeyFocusRejection returns an actionable focus validation error carrying
 // the revision-only recovery link in both the message and the stable
 // recoveryLink error field.
-func journeyFocusRejection(resolved datasetResolvedRevision, code, msg string) error {
+func journeyFocusRejection(resolved revision.ResolvedRevision, code, msg string) error {
 	link := journeyRevisionOnlyRoute(resolved)
 	return &apiStatusError{
 		status:       http.StatusBadRequest,
@@ -1062,7 +1063,7 @@ func (s *journeyState) recoveryStage() client.DatasetJourneyStage {
 func (s *journeyState) observeJourneyHeads(out *client.DatasetJourney) {
 	resolved := s.resolved
 	if s.subjectHeadTracker != nil {
-		s.subjectHeadTracker.observe(s.d.observeJourneyHead(resolved.Ref.Repo, datasetEffectiveBranch(resolved.Ref.Branch)))
+		s.subjectHeadTracker.observe(s.d.observeJourneyHead(resolved.Ref.Repo, dataset.EffectiveBranch(resolved.Ref.Branch)))
 	}
 	if s.destHeadTracker != nil {
 		s.destHeadTracker.observe(s.d.observeJourneyHead(s.dest.Repo, s.dest.Branch))

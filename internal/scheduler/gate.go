@@ -105,3 +105,22 @@ func (g *Gate) Release() {
 	}
 	g.held = false
 }
+
+// PipelineGates assigns one FIFO gate per pipeline within a daemon.
+// The zero value is ready to use.
+type PipelineGates struct {
+	mu    sync.Mutex
+	gates map[string]*Gate
+}
+
+func (g *PipelineGates) For(pipeline string) *Gate {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.gates == nil {
+		g.gates = make(map[string]*Gate)
+	}
+	if g.gates[pipeline] == nil {
+		g.gates[pipeline] = new(Gate)
+	}
+	return g.gates[pipeline]
+}

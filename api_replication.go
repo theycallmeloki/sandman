@@ -14,16 +14,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"sandman/client"
-	"sandman/internal/events"
+	"sandman/internal/events/payload"
 	"sandman/internal/replication"
 )
 
@@ -81,45 +79,7 @@ func (d *daemon) replicationAdmissionCheck() error {
 }
 
 func (d *daemon) emitReplicationEvent(kind string, fields map[string]any) {
-	if d == nil || d.state == "" {
-		return
-	}
-	subjectID := stringField(fields, "linkId")
-	if subjectID == "" {
-		subjectID = stringField(fields, "importId")
-	}
-	if subjectID == "" {
-		subjectID = "replication"
-	}
-	subj := events.Subject{
-		Kind:   "replication",
-		ID:     subjectID,
-		Repo:   stringField(fields, "repo"),
-		Commit: stringField(fields, "commit"),
-	}
-	data := map[string]any{}
-	for k, v := range fields {
-		data[k] = v
-	}
-	key := fmt.Sprintf("%s:%s:%v:%v", kind, stringField(fields, "linkId"), fields["sequence"], stringField(fields, "importId"))
-	if d.eventSeen(kind, subj, key) {
-		return
-	}
-	d.emitEventBestEffort(events.Emission{
-		Type:           kind,
-		TypeVersion:    1,
-		OccurredAt:     time.Now().UTC(),
-		Subject:        subj,
-		Data:           data,
-		IdempotencyKey: key,
-	})
-}
-
-func stringField(m map[string]any, key string) string {
-	if v, ok := m[key].(string); ok {
-		return v
-	}
-	return ""
+	d.emitTransition(payload.Replication(kind, fields))
 }
 
 func (d *daemon) registerReplicationRoutes(mux *http.ServeMux) {

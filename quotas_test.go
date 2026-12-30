@@ -16,7 +16,13 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	"sandman/internal/quota"
 	"sandman/internal/store"
+)
+
+const (
+	quotaAdmissionRefuse = quota.Refuse
+	quotaAdmissionQueue  = quota.Queue
 )
 
 func newQuotaTestDaemon(state string) *daemon {
@@ -160,17 +166,6 @@ func TestQuotaAdmissionRefusalQueueOverridesAndRestartAccounting(t *testing.T) {
 	if _, err := d.setQuotaConfig(cfg); err != nil {
 		t.Fatalf("set config: %v", err)
 	}
-	m, err := d.quotaManager()
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.mu.Lock()
-	eff, ok := m.effectiveLimitsLocked("pipeline", "pipe-a")
-	m.mu.Unlock()
-	if !ok || eff.Concurrency != 2 || eff.Admission != quotaAdmissionQueue {
-		t.Fatalf("effective limits = %+v ok=%v", eff, ok)
-	}
-
 	rec1, rj1 := quotaTestRec("pipe-a", "job-1")
 	rec2, rj2 := quotaTestRec("pipe-a", "job-2")
 	rec3, rj3 := quotaTestRec("pipe-a", "job-3")
@@ -305,7 +300,7 @@ func TestQuotaConcurrentAdmissionsWithoutLeaks(t *testing.T) {
 				return
 			}
 			if dec.Status != "admitted" {
-				errs <- &quotaExceededError{Decision: dec}
+				errs <- &quota.ExceededError{Decision: dec}
 				return
 			}
 			cur := active.Add(1)
@@ -339,7 +334,9 @@ func TestQuotaConcurrentAdmissionsWithoutLeaks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var persisted quotaStateFile
+	var persisted struct {
+		Active map[string]client.QuotaActiveJob `json:"active"`
+	}
 	if err := json.Unmarshal(raw, &persisted); err != nil || len(persisted.Active) != 0 {
 		t.Fatalf("persisted state leak: %+v err=%v raw=%s", persisted, err, raw)
 	}

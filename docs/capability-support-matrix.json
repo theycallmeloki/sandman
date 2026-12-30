@@ -1723,8 +1723,8 @@
         "qualificationFeatureRefs": [],
         "evidence": [
           {"id": "capacity-api-test", "kind": "test", "path": "capacity_test.go", "name": "TestCapacityAPIReportJSONContract", "command": "go test -count=1 -run '^TestCapacityAPIReportJSONContract$' ."},
-          {"id": "capacity-history-test", "kind": "test", "path": "capacity_history_test.go", "name": "TestCapacityHistorySamplingBoundsQueryAndRecovery", "command": "go test -count=1 -run '^TestCapacityHistorySamplingBoundsQueryAndRecovery$' ."},
-          {"id": "capacity-forecast-test", "kind": "test", "path": "capacity_forecast_test.go", "name": "TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds", "command": "go test -count=1 -run '^TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds$' ."},
+          {"id": "capacity-history-test", "kind": "test", "path": "capacity_test.go", "name": "TestCapacityHistorySamplingBoundsQueryAndRecovery", "command": "go test -count=1 -run '^TestCapacityHistorySamplingBoundsQueryAndRecovery$' ."},
+          {"id": "capacity-forecast-test", "kind": "test", "path": "internal/capacity/forecast_test.go", "name": "TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds", "command": "go test -count=1 -run '^TestCapacityDiagnosisFindingsEvidenceOrderingAndBounds$' ./internal/capacity"},
           {"id": "capacity-doc", "kind": "doc", "path": "docs/operations/capacity-planning.md"}
         ]
       },

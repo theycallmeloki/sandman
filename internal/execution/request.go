@@ -55,9 +55,9 @@ func sideKey(s client.Input) string {
 	return s.Repo
 }
 
-// unionBranchKey names the view key of one union branch: the branch's name
+// UnionBranchKey names the view key of one union branch: the branch's name
 // (or repo) plus its branch, so two branches of one repo stay distinct.
-func unionBranchKey(b client.Input) string {
+func UnionBranchKey(b client.Input) string {
 	n := b.Name
 	if n == "" {
 		n = b.Repo
@@ -99,7 +99,7 @@ func InputLeaves(in *client.Input) []Leaf {
 			return
 		case len(node.Union) > 0:
 			for i := range node.Union {
-				walk(&node.Union[i], childPath(i), unionBranchKey(node.Union[i]))
+				walk(&node.Union[i], childPath(i), UnionBranchKey(node.Union[i]))
 			}
 			return
 		}

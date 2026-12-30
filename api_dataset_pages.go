@@ -5,15 +5,6 @@ package main
 // is a GET that derives its document from existing control-plane evidence and
 // writes nothing. See docs/reference/dataset-page-api.md for the wire contract.
 //
-// Registration (parent wiring): call d.registerDatasetPageRoutes(mux) from
-// apiHandler (api.go) after d.registerDatasetRoutes(mux):
-//
-//	mux.HandleFunc("GET /api/v1/datasets/overview", d.instrument("datasets.overview", hErr(d.datasetOverviewH)))
-//	mux.HandleFunc("GET /api/v1/datasets/files", d.instrument("datasets.files", hErr(d.datasetFilesH)))
-//	mux.HandleFunc("GET /api/v1/datasets/changed-files", d.instrument("datasets.changedFiles", hErr(d.datasetChangedFilesH)))
-//	mux.HandleFunc("GET /api/v1/datasets/quality", d.instrument("datasets.quality", hErr(d.datasetQualityH)))
-//	mux.HandleFunc("GET /api/v1/datasets/consumers", d.instrument("datasets.consumers", hErr(d.datasetConsumersH)))
-
 import (
 	"errors"
 	"fmt"
@@ -24,6 +15,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/contracts"
+	"sandman/internal/dataset"
 	"sandman/internal/promotion"
 	"sandman/internal/quality"
 	"sandman/internal/revision"
@@ -59,6 +51,9 @@ const (
 // registerDatasetPageRoutes wires the read-only dataset page endpoints. The
 // parent must call this once from apiHandler after registerDatasetRoutes.
 func (d *daemon) registerDatasetPageRoutes(mux *http.ServeMux) {
+	reader := d.datasets()
+	mux.HandleFunc("GET /api/v1/datasets/file", d.instrument("datasets.file", hErr(datasetQuery(reader.Preview))))
+	mux.HandleFunc("GET /api/v1/datasets/profile", d.instrument("datasets.profile", hErr(datasetQuery(reader.Profile))))
 	mux.HandleFunc("GET /api/v1/datasets/overview", d.instrument("datasets.overview", hErr(d.datasetOverviewH)))
 	mux.HandleFunc("GET /api/v1/datasets/files", d.instrument("datasets.files", hErr(d.datasetFilesH)))
 	mux.HandleFunc("GET /api/v1/datasets/changed-files", d.instrument("datasets.changedFiles", hErr(d.datasetChangedFilesH)))
@@ -145,11 +140,11 @@ func (d *daemon) datasetOverviewH(w http.ResponseWriter, r *http.Request) error 
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	jobsLimit, err := datasetQueryLimit(q, "jobsLimit", datasetOverviewDefaultJobsLimit, datasetOverviewMaxJobsLimit)
+	jobsLimit, err := dataset.QueryLimit(q, "jobsLimit", datasetOverviewDefaultJobsLimit, datasetOverviewMaxJobsLimit)
 	if err != nil {
 		return err
 	}
-	evaluationsLimit, err := datasetQueryLimit(q, "evaluationsLimit", datasetOverviewDefaultEvaluationsLimit, datasetOverviewMaxEvaluationsLimit)
+	evaluationsLimit, err := dataset.QueryLimit(q, "evaluationsLimit", datasetOverviewDefaultEvaluationsLimit, datasetOverviewMaxEvaluationsLimit)
 	if err != nil {
 		return err
 	}
@@ -162,7 +157,7 @@ func (d *daemon) datasetOverviewH(w http.ResponseWriter, r *http.Request) error 
 }
 
 func (d *daemon) datasetOverview(repo, ref, baseRaw string, jobsLimit, evaluationsLimit int) (client.DatasetOverview, error) {
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.DatasetOverview{}, err
 	}
@@ -170,13 +165,13 @@ func (d *daemon) datasetOverview(repo, ref, baseRaw string, jobsLimit, evaluatio
 	if berr != nil {
 		return client.DatasetOverview{}, berr
 	}
-	var base *datasetResolvedRevision
+	var base *revision.ResolvedRevision
 	if hasBase {
 		rec, lerr := d.store.LoadCommit(resolved.Ref.Repo, baseRef.Commit)
 		if lerr != nil {
 			return client.DatasetOverview{}, internal("base commit %q could not be read: %v", baseRef.Commit, lerr)
 		}
-		base = &datasetResolvedRevision{Ref: baseRef, Rec: rec}
+		base = &revision.ResolvedRevision{Ref: baseRef, Rec: rec}
 	}
 	return d.datasetOverviewForResolved(resolved, base, jobsLimit, evaluationsLimit)
 }
@@ -184,7 +179,7 @@ func (d *daemon) datasetOverview(repo, ref, baseRaw string, jobsLimit, evaluatio
 // datasetOverviewForResolved builds the overview from an already resolved
 // subject and base snapshot. It never re-resolves a branch ref, so branch
 // advancement during one request cannot mix file/diff/quality revisions.
-func (d *daemon) datasetOverviewForResolved(resolved datasetResolvedRevision, base *datasetResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetOverview, error) {
+func (d *daemon) datasetOverviewForResolved(resolved revision.ResolvedRevision, base *revision.ResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetOverview, error) {
 	qdoc, producerTotal, qerr := d.datasetQualityForResolved(resolved, jobsLimit, evaluationsLimit)
 	return d.datasetOverviewWithResolvedQuality(resolved, base, qdoc, producerTotal, qerr)
 }
@@ -193,7 +188,7 @@ func (d *daemon) datasetOverviewForResolved(resolved datasetResolvedRevision, ba
 // resolved subject/base snapshot and a quality document resolved once by the
 // caller, so investigation aggregation does not re-resolve provenance or
 // quality evidence.
-func (d *daemon) datasetOverviewWithResolvedQuality(resolved datasetResolvedRevision, base *datasetResolvedRevision, qdoc client.DatasetQuality, producerTotal int, qerr error) (client.DatasetOverview, error) {
+func (d *daemon) datasetOverviewWithResolvedQuality(resolved revision.ResolvedRevision, base *revision.ResolvedRevision, qdoc client.DatasetQuality, producerTotal int, qerr error) (client.DatasetOverview, error) {
 	out := client.DatasetOverview{
 		SchemaVersion: client.DatasetPageSchemaVersion,
 		Revision:      resolved.Ref,
@@ -203,7 +198,7 @@ func (d *daemon) datasetOverviewWithResolvedQuality(resolved datasetResolvedRevi
 			Gaps:      []client.DatasetGap{},
 		},
 		Promotion: client.DatasetOverviewPromotion{
-			Destination: resolved.Ref.Repo + "@" + datasetEffectiveBranch(resolved.Ref.Branch),
+			Destination: resolved.Ref.Repo + "@" + dataset.EffectiveBranch(resolved.Ref.Branch),
 		},
 		Gaps: []client.DatasetGap{},
 	}
@@ -232,7 +227,7 @@ func (d *daemon) datasetOverviewWithResolvedQuality(resolved datasetResolvedRevi
 	if base != nil {
 		baseRef := base.Ref
 		out.ChangedFiles.Base = &baseRef
-		diff, derr := d.datasetDiff(resolved.Ref.Repo, base.Ref.Commit, resolved.Ref.Repo, resolved.Ref.Commit, 1, 0)
+		diff, derr := d.datasets().DiffPage(resolved.Ref.Repo, base.Ref.Commit, resolved.Ref.Repo, resolved.Ref.Commit, 1, 0)
 		if derr != nil {
 			addGap("changed_files_unavailable", resolved.Ref.Commit,
 				fmt.Sprintf("changed-files summary is unavailable: %v", derr))
@@ -336,7 +331,7 @@ func datasetOverviewQualityFrom(qdoc client.DatasetQuality, producerTotal int) c
 // datasetResolveBase resolves the explicit same-repo base or the resolved
 // commit's parent. baseForDiff is the ref string passed to the shared diff
 // derivation (the resolved commit id for a parent-derived base).
-func (d *daemon) datasetResolveBase(resolved datasetResolvedRevision, baseRaw string) (client.DatasetRevisionRef, bool, string, string, error) {
+func (d *daemon) datasetResolveBase(resolved revision.ResolvedRevision, baseRaw string) (client.DatasetRevisionRef, bool, string, string, error) {
 	baseRaw = strings.TrimSpace(baseRaw)
 	if baseRaw != "" {
 		repo := resolved.Ref.Repo
@@ -354,7 +349,7 @@ func (d *daemon) datasetResolveBase(resolved datasetResolvedRevision, baseRaw st
 			}
 			ref = parts[1]
 		}
-		baseRes, err := d.resolveDatasetRevision(repo, ref)
+		baseRes, err := d.datasets().ResolveRevision(repo, ref)
 		if err != nil {
 			return client.DatasetRevisionRef{}, false, "", "", err
 		}
@@ -376,13 +371,13 @@ func (d *daemon) datasetResolveBase(resolved datasetResolvedRevision, baseRaw st
 		Ref:    parentID,
 		Kind:   "commit",
 		Commit: parentID,
-		Branch: datasetEffectiveBranch(parentRec.Branch),
+		Branch: dataset.EffectiveBranch(parentRec.Branch),
 	}
 	return base, true, "parent", parentID, nil
 }
 
 func (d *daemon) datasetOverviewPromotion(ref client.DatasetRevisionRef) (client.DatasetOverviewPromotion, []client.DatasetGap, error) {
-	branch := datasetEffectiveBranch(ref.Branch)
+	branch := dataset.EffectiveBranch(ref.Branch)
 	dest := ref.Repo + "@" + branch
 	out := client.DatasetOverviewPromotion{Destination: dest}
 	recs, err := d.allPromotionRecords()
@@ -439,11 +434,11 @@ func (d *daemon) datasetFilesH(w http.ResponseWriter, r *http.Request) error {
 	if sortBy != "path" && sortBy != "size" {
 		return fmt.Errorf("sort must be %q or %q", "path", "size")
 	}
-	limit, err := datasetQueryLimit(q, "limit", datasetFilesDefaultLimit, datasetFilesMaxLimit)
+	limit, err := dataset.QueryLimit(q, "limit", datasetFilesDefaultLimit, datasetFilesMaxLimit)
 	if err != nil {
 		return err
 	}
-	offset, err := datasetQueryOffset(q, "offset")
+	offset, err := dataset.QueryOffset(q, "offset")
 	if err != nil {
 		return err
 	}
@@ -456,7 +451,7 @@ func (d *daemon) datasetFilesH(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (d *daemon) datasetFiles(repo, ref, prefix, sortBy string, limit, offset int) (client.DatasetFiles, error) {
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.DatasetFiles{}, err
 	}
@@ -519,11 +514,11 @@ func (d *daemon) datasetChangedFilesH(w http.ResponseWriter, r *http.Request) er
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	limit, err := datasetQueryLimit(q, "limit", datasetChangedDefaultLimit, datasetChangedMaxLimit)
+	limit, err := dataset.QueryLimit(q, "limit", datasetChangedDefaultLimit, datasetChangedMaxLimit)
 	if err != nil {
 		return err
 	}
-	offset, err := datasetQueryOffset(q, "offset")
+	offset, err := dataset.QueryOffset(q, "offset")
 	if err != nil {
 		return err
 	}
@@ -536,7 +531,7 @@ func (d *daemon) datasetChangedFilesH(w http.ResponseWriter, r *http.Request) er
 }
 
 func (d *daemon) datasetChangedFiles(repo, ref, baseRaw string, limit, offset int) (client.DatasetChangedFiles, error) {
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.DatasetChangedFiles{}, err
 	}
@@ -558,7 +553,7 @@ func (d *daemon) datasetChangedFiles(repo, ref, baseRaw string, limit, offset in
 		return out, nil
 	}
 	out.Base = &baseRef
-	diff, err := d.datasetDiff(resolved.Ref.Repo, baseForDiff, resolved.Ref.Repo, resolved.Ref.Ref, limit, offset)
+	diff, err := d.datasets().DiffPage(resolved.Ref.Repo, baseForDiff, resolved.Ref.Repo, resolved.Ref.Ref, limit, offset)
 	if err != nil {
 		return client.DatasetChangedFiles{}, internal("view_unavailable: changed-files diff could not be resolved: %v", err)
 	}
@@ -587,15 +582,15 @@ func (d *daemon) datasetQualityH(w http.ResponseWriter, r *http.Request) error {
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	jobsLimit, err := datasetQueryLimit(q, "jobsLimit", datasetQualityDefaultJobsLimit, datasetQualityMaxJobsLimit)
+	jobsLimit, err := dataset.QueryLimit(q, "jobsLimit", datasetQualityDefaultJobsLimit, datasetQualityMaxJobsLimit)
 	if err != nil {
 		return err
 	}
-	evaluationsLimit, err := datasetQueryLimit(q, "evaluationsLimit", datasetQualityDefaultEvaluationsLimit, datasetQualityMaxEvaluationsLimit)
+	evaluationsLimit, err := dataset.QueryLimit(q, "evaluationsLimit", datasetQualityDefaultEvaluationsLimit, datasetQualityMaxEvaluationsLimit)
 	if err != nil {
 		return err
 	}
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return err
 	}
@@ -613,7 +608,7 @@ type datasetQualityCheckInfo struct {
 	reason string
 }
 
-func (d *daemon) datasetQualityForResolved(resolved datasetResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetQuality, int, error) {
+func (d *daemon) datasetQualityForResolved(resolved revision.ResolvedRevision, jobsLimit, evaluationsLimit int) (client.DatasetQuality, int, error) {
 	prov, apiErr := d.promotionProvenance(resolved.Rec)
 	if apiErr != nil {
 		return client.DatasetQuality{}, 0, internal("quality provenance could not be resolved: %s", apiErr.message)
@@ -624,7 +619,7 @@ func (d *daemon) datasetQualityForResolved(resolved datasetResolvedRevision, job
 // datasetQualityWithProvenance builds the quality document from provenance
 // already resolved by the caller, so investigation aggregation shares one
 // provenance read across its stages.
-func (d *daemon) datasetQualityWithProvenance(resolved datasetResolvedRevision, prov client.PromotionProvenance, jobsLimit, evaluationsLimit int) (client.DatasetQuality, int, error) {
+func (d *daemon) datasetQualityWithProvenance(resolved revision.ResolvedRevision, prov client.PromotionProvenance, jobsLimit, evaluationsLimit int) (client.DatasetQuality, int, error) {
 	out := client.DatasetQuality{
 		SchemaVersion:       client.DatasetPageSchemaVersion,
 		Revision:            resolved.Ref,
@@ -769,7 +764,7 @@ func (d *daemon) datasetQualityWithProvenance(resolved datasetResolvedRevision, 
 	// revision. Missing evaluation evidence is explicit; nothing is
 	// synthesized as a passing evaluation.
 	if store := d.contractStore(); store != nil {
-		branch := datasetEffectiveBranch(resolved.Ref.Branch)
+		branch := dataset.EffectiveBranch(resolved.Ref.Branch)
 		if bindings, berr := store.BindingsFor(resolved.Ref.Repo, branch, ""); berr == nil {
 			for _, b := range bindings {
 				ref := client.DatasetContractRef{}
@@ -893,7 +888,7 @@ func (d *daemon) datasetConsumersH(w http.ResponseWriter, r *http.Request) error
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	jobsLimit, err := datasetQueryLimit(q, "jobsLimit", datasetConsumersDefaultJobsLimit, datasetConsumersMaxJobsLimit)
+	jobsLimit, err := dataset.QueryLimit(q, "jobsLimit", datasetConsumersDefaultJobsLimit, datasetConsumersMaxJobsLimit)
 	if err != nil {
 		return err
 	}
@@ -931,11 +926,11 @@ func (d *daemon) datasetHistoryH(w http.ResponseWriter, r *http.Request) error {
 	if repo == "" || ref == "" {
 		return fmt.Errorf("repo and ref are required")
 	}
-	limit, err := datasetQueryLimit(q, "limit", datasetHistoryDefaultLimit, datasetHistoryMaxLimit)
+	limit, err := dataset.QueryLimit(q, "limit", datasetHistoryDefaultLimit, datasetHistoryMaxLimit)
 	if err != nil {
 		return err
 	}
-	offset, err := datasetQueryOffset(q, "offset")
+	offset, err := dataset.QueryOffset(q, "offset")
 	if err != nil {
 		return err
 	}
@@ -951,7 +946,7 @@ func (d *daemon) datasetHistoryH(w http.ResponseWriter, r *http.Request) error {
 // cycle guard and a hard ancestor cap. The page is bounded; total is explicit
 // null when the full chain could not be counted within the cap.
 func (d *daemon) datasetHistory(repo, ref string, limit, offset int) (client.DatasetHistory, error) {
-	resolved, err := d.resolveDatasetRevision(repo, ref)
+	resolved, err := d.datasets().ResolveRevision(repo, ref)
 	if err != nil {
 		return client.DatasetHistory{}, err
 	}
@@ -1020,7 +1015,7 @@ func (d *daemon) datasetHistory(repo, ref string, limit, offset int) (client.Dat
 	out := client.DatasetHistory{
 		SchemaVersion: client.DatasetPageSchemaVersion,
 		Repo:          resolved.Ref.Repo,
-		Branch:        datasetEffectiveBranch(resolved.Ref.Branch),
+		Branch:        dataset.EffectiveBranch(resolved.Ref.Branch),
 		Head:          resolved.Ref.Commit,
 		Commits:       page,
 		Limit:         limit,

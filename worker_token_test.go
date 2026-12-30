@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"sandman/internal/execution"
+	"sandman/internal/worker"
 )
 
 const testWorkerToken = "test-worker-token-not-a-secret"
@@ -199,7 +200,7 @@ func TestWorkerExecRequiresWorkerToken(t *testing.T) {
 	t.Setenv("REC", recFile)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
-	h := workerExecHandler("worker-1", testWorkerToken)
+	h := workerExecHandler(testWorkerToken, worker.Executor{Name: "worker-1"})
 
 	rec := postExec(t, h, "")
 	assertWorkerTokenRejected(t, rec, testWorkerToken)
@@ -242,7 +243,7 @@ func TestWorkerExecWorkerTokenDefaultOff(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
-	rec := postExec(t, workerExecHandler("worker-1", ""), "")
+	rec := postExec(t, workerExecHandler("", worker.Executor{Name: "worker-1"}), "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("default-off exec: status %d body %q", rec.Code, rec.Body.String())
 	}

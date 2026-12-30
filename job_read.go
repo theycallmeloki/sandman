@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 )
 
 func (d *daemon) listJobs() ([]client.Job, error) {
@@ -43,7 +45,7 @@ func (d *daemon) requirePipeline(pipeline string) error {
 // Listing jobs for a pipeline that does not exist is an error, not an
 // empty list.
 func (d *daemon) listJobsFiltered(pipeline, outputCommit string, states []string, full bool, history *int, inputCommits []string) ([]client.Job, error) {
-	page, err := d.queryJobs(jobQuery{
+	page, err := d.jobIndex().List(jobindex.Query{
 		Pipeline:     pipeline,
 		OutputCommit: outputCommit,
 		States:       states,
@@ -68,14 +70,14 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 	var rec *jobRec
 	if r, err := d.loadJobRec(id); err == nil {
 		rec = r
-		info = rec.job()
+		info = rec.Listing()
 	}
 	// a job may also be keyed by the output commit it produced
 	if info.ID == "" {
 		if jid, ok := d.outputJobs().Smallest(id); ok {
 			if r, err := d.loadJobRec(jid); err == nil {
 				rec = r
-				info = rec.job()
+				info = rec.Listing()
 			}
 		}
 	}
@@ -173,4 +175,38 @@ func (d *daemon) jobProgress(rec *jobRec, workers []client.WorkerStatus) *client
 		p.AvgProcessTime = sum / float64(n)
 	}
 	return p
+}
+
+func (d *daemon) currentPipelineVersions(only string) map[string]int {
+	out := map[string]int{}
+	if only != "" {
+		rec, err := d.loadPipeline(only)
+		if err == nil {
+			out[only] = rec.Version
+		}
+		return out
+	}
+	dir := filepath.Join(d.state, "pipelines")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		name := strings.TrimSuffix(e.Name(), ".json")
+		rec, err := d.loadPipeline(name)
+		if err == nil {
+			out[name] = rec.Version
+		}
+	}
+	return out
+}
+
+func (d *daemon) jobIndex() *jobindex.Index { return d.runtime().jobIndex }
+
+func (d *daemon) scanJobRecords() (map[string]client.Job, error) {
+	d.runtime().jobHistoryListings.Add(1)
+	return d.jobFiles().Scan()
 }

@@ -497,7 +497,7 @@ func TestProducerDispositionRestartRecoveryIdempotent(t *testing.T) {
 	// The derived index must reflect the newly durable job record on
 	// startup; removing it makes the next query rebuild from authoritative
 	// job records.
-	_ = os.Remove(restarted.jobIndexPath())
+	_ = os.Remove(restarted.jobIndex().Path())
 	restarted.reconcileManagedOutputCommits()
 	opens, err := restarted.loadJobRec(crashRec.ID)
 	if err != nil {

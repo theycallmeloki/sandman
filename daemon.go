@@ -29,6 +29,7 @@ import (
 	"sandman/internal/cli"
 	"sandman/internal/hoststats"
 	"sandman/internal/migrations"
+	"sandman/internal/peer"
 	"sandman/internal/runner"
 	"sandman/internal/store"
 )
@@ -85,7 +86,7 @@ func pruneOrphans(node string) {
 // in-flight work is lost; committed data and pipeline definitions
 // survive.
 type daemon struct {
-	reg     *registry
+	reg     *peer.Registry
 	state   string
 	name    string
 	store   *store.Store
@@ -142,8 +143,8 @@ type daemon struct {
 	running map[string]*runningJob
 
 	// text is the fabric text-protocol backend (NODES/STATS/RUN) served
-	// on the same port as the HTTP API (see textBackend).
-	text textBackend
+	// on the same port as the HTTP API (see peer.Backend).
+	text peer.Backend
 
 	// hosts is the registered execution-host fleet, scheduled on by
 	// placement label. Ephemeral: workers re-register on a heartbeat, so
@@ -254,7 +255,7 @@ func migrateMetadataAtStartup(stateDir string) (*migrations.Result, error) {
 
 func cmdDaemon(args []string) {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
-	port := fs.Int("port", DefaultPort, "TCP listen port")
+	port := fs.Int("port", peer.DefaultPort, "TCP listen port")
 	name := fs.String("name", sanitizeName(hostname()), "advertised instance name")
 	state := fs.String("state", cli.DefaultState(), cli.StateFlagHelp)
 	backend := fs.String("runner", "container", "execution backend: container (default) or process")
@@ -269,7 +270,7 @@ func cmdDaemon(args []string) {
 	noMDNS := fs.Bool("no-mdns", false, "disable mDNS advertisement and browsing")
 	shutdownPolicy := fs.String("shutdown-policy", shutdownPolicyCancel, "graceful shutdown policy: cancel (kill in-flight jobs now) or drain (wait up to -shutdown-timeout)")
 	shutdownTimeout := fs.Duration("shutdown-timeout", 15*time.Second, "graceful shutdown drain/cancel wait before closing the API")
-	if handleLegacyHelp(fs, args) {
+	if cli.HandleLegacyHelp(fs, args) {
 		return
 	}
 	fs.Parse(args)
@@ -302,7 +303,7 @@ func cmdDaemon(args []string) {
 	// tighten secret material written by an earlier release (0755 dir,
 	// 0644 files); a missing store is normal and never fails startup
 	store.HardenSecretStore(*state)
-	d := &daemon{reg: newRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: runner.Container{}, jobRetention: *jobRetention, jobViewRetention: *jobViewRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
+	d := &daemon{reg: peer.NewRegistry(*state, *name), state: *state, name: *name, store: store.New(*state), hosts: newHostRegistry(30 * time.Second), runner: runner.Container{}, jobRetention: *jobRetention, jobViewRetention: *jobViewRetention, running: map[string]*runningJob{}, auth: auth, workerToken: workerTokenFromEnv(), contextPack: *contextPack}
 	// initialize the daemon-owned runtime state before any goroutine can
 	// touch it; directly constructed daemons (tests, helpers) use the same
 	// accessor lazily.
@@ -310,7 +311,7 @@ func cmdDaemon(args []string) {
 	if err := d.validateAuthStartup(); err != nil {
 		log.Fatalf("sandmand: %v", err)
 	}
-	d.text = textBackend{nodeName: *name, handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
+	d.text = peer.Backend{Version: Version, DockerVersion: dockerVersion, Name: *name, Nodes: d.handleNodes, Stats: d.handleStats, Run: d.handleRun}
 	switch auth.effectiveMode() {
 	case client.AuthModeLegacyBasic:
 		log.Printf("sandmand: auth mode legacy-basic (HTTP Basic Auth required for the API, MCP, and dashboard)")
@@ -326,7 +327,7 @@ func cmdDaemon(args []string) {
 	if *backend == "process" {
 		d.runner = &runner.Process{}
 	}
-	if err := d.reg.loadStatic(); err != nil {
+	if err := d.reg.LoadStatic(); err != nil {
 		log.Printf("peers file: %v", err)
 	}
 	// the internal pipeline-specification repository exists for the life
@@ -335,7 +336,7 @@ func cmdDaemon(args []string) {
 		log.Fatalf("sandmand: create spec repo: %v", err)
 	}
 	pruneOrphans(*name)
-	d.jobRecovery().MarkStale() // jobs running in a previous daemon died with it
+	d.markStaleJobsFailed() // jobs running in a previous daemon died with it
 	// One ordered recovery pass: transactions roll back, indexes rebuild
 	// (the subscriber index sees the final fleet), orphan records surface,
 	// background work resumes, operation journals replay, trigger
@@ -357,7 +358,7 @@ func cmdDaemon(args []string) {
 	}
 
 	if !*noMDNS {
-		server, err := advertiseMDNS(*name, *port, "daemon", "")
+		server, err := peer.Advertise(*name, *port, "daemon", "", Version, dockerVersion())
 		if err != nil {
 			log.Printf("mDNS advertise failed (continuing without): %v", err)
 		} else {
@@ -386,15 +387,15 @@ func cmdDaemon(args []string) {
 			if !*noMDNS {
 				ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 				ch := make(chan *zeroconf.ServiceEntry, 64)
-				go browse(ctx, ch)
+				go peer.Browse(ctx, ch)
 				for e := range ch {
-					d.reg.mergeMdns(e)
+					d.reg.MergeMDNS(e)
 				}
 				cancel()
 			}
-			d.reg.loadStatic()
-			d.reg.prune()
-			d.reg.writeSnapshot()
+			_ = d.reg.LoadStatic() // Keep the last known peers if a reload fails.
+			d.reg.Prune()
+			d.reg.WriteSnapshot()
 			d.syncOnce()
 		}
 	})
@@ -473,7 +474,7 @@ func cmdDaemon(args []string) {
 // learned by any daemon propagates fleet-wide within a few ticks, even when
 // the kernel's shared-5353 multicast hashing starves a specific peer pair.
 func (d *daemon) syncOnce() {
-	peers := d.reg.list()
+	peers := d.reg.List()
 	if len(peers) == 0 {
 		return
 	}
@@ -490,22 +491,22 @@ func (d *daemon) syncOnce() {
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
-	if writeLine(w, "HELLO", ProtoVersion) != nil {
+	if peer.WriteLine(w, "HELLO", peer.ProtoVersion) != nil {
 		return
 	}
-	if ok, err := readLine(r); err != nil || len(ok) == 0 || ok[0] != "OK" {
+	if ok, err := peer.ReadLine(r); err != nil || len(ok) == 0 || ok[0] != "OK" {
 		return
 	}
-	if writeLine(w, "NODES") != nil {
+	if peer.WriteLine(w, "NODES") != nil {
 		return
 	}
-	head, err := readLine(r)
+	head, err := peer.ReadLine(r)
 	if err != nil || len(head) != 2 || head[0] != "NODES" {
 		return
 	}
 	n, _ := strconv.Atoi(head[1])
 	for i := 0; i < n; i++ {
-		tok, err := readLine(r)
+		tok, err := peer.ReadLine(r)
 		if err != nil {
 			return
 		}
@@ -524,15 +525,15 @@ func (d *daemon) syncOnce() {
 		if len(tok) > 6 {
 			ver = tok[6]
 		}
-		d.reg.mergeSync(tok[1], tok[2], docker, role, ver)
+		d.reg.MergeSync(tok[1], tok[2], docker, role, ver)
 	}
 }
 
 func (d *daemon) handleNodes(w *bufio.Writer) {
-	d.reg.loadStatic()
-	d.reg.prune()
-	peers := d.reg.list()
-	if err := writeLine(w, "NODES", strconv.Itoa(len(peers))); err != nil {
+	_ = d.reg.LoadStatic() // Keep the last known peers if a reload fails.
+	d.reg.Prune()
+	peers := d.reg.List()
+	if err := peer.WriteLine(w, "NODES", strconv.Itoa(len(peers))); err != nil {
 		return
 	}
 	for _, p := range peers {
@@ -540,7 +541,7 @@ func (d *daemon) handleNodes(w *bufio.Writer) {
 		if ver == "" {
 			ver = "-"
 		}
-		if err := writeLine(w, "NODE", p.Name, p.Addr, p.Docker, p.Source, p.Role, ver); err != nil {
+		if err := peer.WriteLine(w, "NODE", p.Name, p.Addr, p.Docker, p.Source, p.Role, ver); err != nil {
 			return
 		}
 	}
@@ -586,7 +587,7 @@ func writeStatsReply(w *bufio.Writer, cpuBusy uint64) {
 	type statsLine struct {
 		Container, CPUPerc, MemUsage, MemPerc, PIDs string
 	}
-	byID := map[string]containerInfo{}
+	byID := map[string]peer.ContainerInfo{}
 	if out, err := exec.CommandContext(statsCtx, "docker", "stats", "--no-stream", "--format", "{{json .}}").Output(); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			if line == "" {
@@ -596,9 +597,9 @@ func writeStatsReply(w *bufio.Writer, cpuBusy uint64) {
 			if json.Unmarshal([]byte(line), &s) != nil {
 				continue
 			}
-			var c containerInfo
+			var c peer.ContainerInfo
 			c.CPU, _ = strconv.ParseFloat(strings.TrimSuffix(s.CPUPerc, "%"), 64)
-			c.MemBytes, c.MemLimit = parseMemUsage(s.MemUsage)
+			c.MemBytes, c.MemLimit = peer.ParseMemUsage(s.MemUsage)
 			c.MemPerc, _ = strconv.ParseFloat(strings.TrimSuffix(s.MemPerc, "%"), 64)
 			c.PIDs, _ = strconv.Atoi(s.PIDs)
 			byID[s.Container] = c
@@ -620,7 +621,7 @@ func writeStatsReply(w *bufio.Writer, cpuBusy uint64) {
 		MemUsed:  memUsed,
 		CPUBusy:  float64(cpuBusy) / 1000,
 	})
-	if err := writeLine(w, "STATS", strconv.Itoa(len(conts)), string(host)); err != nil {
+	if err := peer.WriteLine(w, "STATS", strconv.Itoa(len(conts)), string(host)); err != nil {
 		return
 	}
 	for _, c := range conts {
@@ -633,7 +634,7 @@ func writeStatsReply(w *bufio.Writer, cpuBusy uint64) {
 		if err != nil {
 			continue
 		}
-		if err := writeLine(w, string(line)); err != nil {
+		if err := peer.WriteLine(w, string(line)); err != nil {
 			return
 		}
 	}
@@ -642,25 +643,25 @@ func writeStatsReply(w *bufio.Writer, cpuBusy uint64) {
 // handleRun executes one job on this connection. The connection stays bound
 // to the job until EXIT — streams flow live, signals travel the same pipe.
 func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
-	idTok, err := readLine(r)
+	idTok, err := peer.ReadLine(r)
 	if err != nil {
 		return
 	}
-	imgTok, err := readLine(r)
+	imgTok, err := peer.ReadLine(r)
 	if err != nil {
 		return
 	}
 	jobID := strings.Join(idTok, "")
 	image := strings.Join(imgTok, "")
 	if jobID == "" || image == "" {
-		_ = writeLine(w, "ERR", "missing jobid or image")
+		_ = peer.WriteLine(w, "ERR", "missing jobid or image")
 		return
 	}
 
 	// header: ENV lines, then CMD, then argv lines until a blank line
 	var env []string
 	for {
-		tok, err := readLine(r)
+		tok, err := peer.ReadLine(r)
 		if err != nil {
 			return
 		}
@@ -678,7 +679,7 @@ func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
 	}
 	var argv []string
 	for {
-		tok, err := readLine(r)
+		tok, err := peer.ReadLine(r)
 		if err != nil {
 			return
 		}
@@ -690,16 +691,16 @@ func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
 
 	workdir := filepath.Join(d.state, "jobs", jobID)
 	if err := os.MkdirAll(workdir, 0o755); err != nil {
-		_ = writeLine(w, "ERR", "workdir: "+err.Error())
+		_ = peer.WriteLine(w, "ERR", "workdir: "+err.Error())
 		return
 	}
-	j, err := startJob(jobSpec{ID: jobID, Image: image, Env: env, Workdir: workdir, Argv: argv, Node: d.name})
+	j, err := runner.StartInteractive(runner.InteractiveSpec{ID: jobID, Image: image, Env: env, Workdir: workdir, Argv: argv, Node: d.name})
 	if err != nil {
-		_ = writeLine(w, "ERR", err.Error())
+		_ = peer.WriteLine(w, "ERR", err.Error())
 		return
 	}
-	if err := writeLine(w, "RUNNING", jobID); err != nil {
-		j.Kill()
+	if err := peer.WriteLine(w, "RUNNING", jobID); err != nil {
+		_ = j.Kill()
 		return
 	}
 
@@ -710,7 +711,7 @@ func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
 			n, rerr := src.Read(buf)
 			if n > 0 {
 				wmu.Lock()
-				_ = writeOutFrame(w, fd, buf[:n])
+				_ = peer.WriteOutFrame(w, fd, buf[:n])
 				wmu.Unlock()
 			}
 			if rerr != nil {
@@ -723,9 +724,9 @@ func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
 	// dead client — kill the job, leave no orphans (Rule of Repair).
 	go func() {
 		for {
-			tok, err := readLine(r)
+			tok, err := peer.ReadLine(r)
 			if err != nil {
-				j.Kill()
+				_ = j.Kill()
 				j.Stdin.Close()
 				return
 			}
@@ -736,12 +737,12 @@ func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
 			case "DATA":
 				n, err := strconv.Atoi(tok[1])
 				if err != nil || n < 0 {
-					j.Kill()
+					_ = j.Kill()
 					return
 				}
 				payload := make([]byte, n)
 				if _, err := io.ReadFull(r, payload); err != nil {
-					j.Kill()
+					_ = j.Kill()
 					return
 				}
 				j.Stdin.Write(payload)
@@ -750,7 +751,7 @@ func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
 				return
 			case "SIGNAL":
 				if len(tok) > 1 {
-					j.Signal(tok[1])
+					_ = j.Signal(tok[1])
 				}
 			}
 		}
@@ -767,9 +768,9 @@ func (d *daemon) handleRun(r *bufio.Reader, w *bufio.Writer) {
 		relay("1", j.Stderr)
 	}()
 
-	code := <-j.done
-	rg.Wait() // flush remaining output before declaring the exit code
+	rg.Wait() // Drain both pipes before exec.Cmd.Wait closes them.
+	code := j.Wait()
 	wmu.Lock()
-	_ = writeLine(w, "EXIT", strconv.Itoa(code))
+	_ = peer.WriteLine(w, "EXIT", strconv.Itoa(code))
 	wmu.Unlock()
 }

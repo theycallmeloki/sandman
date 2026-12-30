@@ -52,6 +52,8 @@ import (
 	"sandman/client"
 	"sandman/internal/execution"
 	"sandman/internal/migrations"
+	"sandman/internal/peer"
+	"sandman/internal/worker"
 )
 
 func compatReadJSON(t *testing.T, rel string, out any) []byte {
@@ -114,8 +116,8 @@ func compatAssertOldCLITextHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(string(hello)) != "HELLO "+ProtoVersion {
-		t.Fatalf("legacy handshake fixture = %q, current ProtoVersion = %q", strings.TrimSpace(string(hello)), ProtoVersion)
+	if strings.TrimSpace(string(hello)) != "HELLO "+peer.ProtoVersion {
+		t.Fatalf("legacy handshake fixture = %q, current ProtoVersion = %q", strings.TrimSpace(string(hello)), peer.ProtoVersion)
 	}
 	clientConn, serverConn := net.Pipe()
 	defer func() { _ = clientConn.Close() }()
@@ -124,16 +126,17 @@ func compatAssertOldCLITextHandshake(t *testing.T) {
 		defer close(done)
 		defer func() { _ = serverConn.Close() }()
 		nodesCalled := false
-		be := textBackend{
-			nodeName: "compat-node",
-			handleNodes: func(w *bufio.Writer) {
+		be := peer.Backend{
+			Version: Version, DockerVersion: dockerVersion,
+			Name: "compat-node",
+			Nodes: func(w *bufio.Writer) {
 				nodesCalled = true
-				_ = writeLine(w, "NODES", "compat-node", "127.0.0.1:4242")
+				_ = peer.WriteLine(w, "NODES", "compat-node", "127.0.0.1:4242")
 			},
-			handleStats: func(*bufio.Writer) {},
+			Stats: func(*bufio.Writer) {},
 		}
 		_ = nodesCalled
-		be.serve(serverConn, bufio.NewReader(serverConn))
+		be.Serve(serverConn, bufio.NewReader(serverConn))
 	}()
 	if _, err := clientConn.Write(hello); err != nil {
 		t.Fatal(err)
@@ -543,7 +546,7 @@ func compatAssertCurrentExecRequestDecode(t *testing.T) {
 	// malformed JSON before touching any container.
 	decodeOnly := func(body string) int {
 		req := httptest.NewRequest(http.MethodPost, "/exec", strings.NewReader(body))
-		// Use the same decode path as workerExecHandlerImpl without invoking
+		// Use the same decode path as worker.Executor without invoking
 		// a runner: malformed JSON is rejected before execution, while a
 		// legacy-shaped body decodes into execution.ExecRequest cleanly.
 		var got execution.ExecRequest
@@ -609,7 +612,7 @@ func compatAssertTokenMissingRejected(t *testing.T) {
 	// Token gate on the current worker rejects an old daemon (which sends no
 	// token) clearly before decoding or running anything.
 	execBody := `{"jobID":"job-v039","index":0,"attempt":1,"cname":"c","image":"alpine:3.21","cmd":["true"],"env":["K=V"],"sides":[]}`
-	h := workerExecHandler("current-worker", testWorkerToken)
+	h := workerExecHandler(testWorkerToken, worker.Executor{Name: "current-worker"})
 	tokenReq := httptest.NewRequest(http.MethodPost, "/exec", strings.NewReader(execBody))
 	tokenReq.Header.Set("Content-Type", "application/json")
 	tokenRec := httptest.NewRecorder()

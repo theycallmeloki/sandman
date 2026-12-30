@@ -24,39 +24,18 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
-	"sandman/client"
-	cachepkg "sandman/internal/cache"
+	"sandman/internal/cli"
 	"sandman/internal/execution"
 	"sandman/internal/hoststats"
-	"sandman/internal/runner"
-	"sandman/internal/store"
+	"sandman/internal/peer"
+	"sandman/internal/worker"
+	"sandman/internal/worker/fleet"
 )
-
-// Worker wire DTOs and the streaming request codec live in
-// internal/execution; root keeps the daemon/worker adapters over them.
-
-// maxShippedLog bounds the output returned with a result: a runaway
-// transform must not turn the response into an unbounded payload. It is far
-// above what a datum normally prints, and when it bites the log says so.
-// (The local path streams to the log file with no cap; this one travels in
-// the result.)
-const maxShippedLog = 16 << 20
-
-func shippedLog(s string) string {
-	if len(s) <= maxShippedLog {
-		return s
-	}
-	return s[:maxShippedLog] + "\n[output truncated at 16 MiB by the execution host]\n"
-}
 
 // cmdWorker runs the host-side execution participant: register with the
 // control plane, heartbeat, and serve the exec endpoint.
@@ -74,12 +53,12 @@ func cmdWorker(args []string) {
 	fs.Var(&labels, "label", "placement label this host bears (repeatable)")
 	var gpuFilter multiFlag
 	fs.Var(&gpuFilter, "gpu", "GPU device index this worker makes schedulable (repeatable; default: every GPU detected)")
-	cacheDir, cacheMaxBytes, cacheMaxAge, cacheFlagErr := workerCacheFlags(fs)
+	cacheDir, cacheMaxBytes, cacheMaxAge, cacheFlagErr := worker.CacheFlags(fs)
 	if cacheFlagErr != nil {
 		fmt.Fprintf(os.Stderr, "sandman worker: cache config: %v\n", cacheFlagErr)
 		os.Exit(2)
 	}
-	if handleLegacyHelp(fs, args) {
+	if cli.HandleLegacyHelp(fs, args) {
 		return
 	}
 	fs.Parse(args)
@@ -97,7 +76,7 @@ func cmdWorker(args []string) {
 	// default); set on both ends it makes registration and direct exec
 	// fail closed.
 	workerToken := workerTokenFromEnv()
-	workerCache, err := openWorkerCache(*cacheDir, *cacheMaxBytes, *cacheMaxAge)
+	workerCache, err := worker.OpenCache(*cacheDir, *cacheMaxBytes, *cacheMaxAge)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sandman worker: cache: %v\n", err)
 		os.Exit(1)
@@ -128,7 +107,7 @@ func cmdWorker(args []string) {
 	if *control == "" {
 		fmt.Fprintf(os.Stderr, "sandman worker %s: -control unset — discovering the daemon via mDNS\n", *name)
 		for *control == "" {
-			if c := discoverDaemon(3 * time.Second); c != "" {
+			if c := peer.DiscoverDaemon(3 * time.Second); c != "" {
 				*control = c
 				break
 			}
@@ -172,24 +151,28 @@ func cmdWorker(args []string) {
 		addr = *advertise
 	}
 	mux := http.NewServeMux()
-	dl := newInputDownloader(*control, controlAuth, workerToken)
-	drainTracker := newWorkerShutdownTracker()
-	mux.HandleFunc("POST /exec", workerExecHandlerWithDownloaderAndTracker(*name, workerToken, workerCache, dl, drainTracker))
+	dl := worker.NewDownloader(*control, func(req *http.Request) {
+		controlAuth.apply(req)
+		applyWorkerToken(req, workerToken)
+	})
+	services := worker.Services{Downloader: dl}
+	drainTracker := worker.NewTracker()
+	mux.HandleFunc("POST /exec", workerExecHandler(workerToken, worker.Executor{Name: *name, Cache: workerCache, Downloader: dl, Tracker: drainTracker}))
 	// remote service support: the control plane asks the worker
 	// to keep a service container alive serving a materialized input
 	// directory; the control-plane host proxies its external port to
 	// host:internal, so clients never need this worker's address.
 	mux.HandleFunc("POST /service", func(w http.ResponseWriter, r *http.Request) {
-		if !drainTracker.canAccept() {
-			drainTracker.writeDraining(w)
+		if !drainTracker.CanAccept() {
+			drainTracker.WriteDraining(w)
 			return
 		}
-		var req serviceStartRequest
+		var req execution.ServiceStartRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		digest, err := runRemoteServiceWithDownloader(req, dl, r.Context())
+		digest, err := services.Start(r.Context(), req)
 		if err != nil {
 			writeJSON(w, map[string]string{"error": err.Error()})
 			return
@@ -197,24 +180,24 @@ func cmdWorker(args []string) {
 		writeJSON(w, map[string]string{"ok": "true", "imageDigest": digest})
 	})
 	mux.HandleFunc("POST /service/refresh", func(w http.ResponseWriter, r *http.Request) {
-		var req serviceRefreshRequest
+		var req execution.ServiceRefreshRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		if err := refreshRemoteServiceWithDownloader(req, dl, r.Context()); err != nil {
+		if err := services.Refresh(r.Context(), req); err != nil {
 			writeJSON(w, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, map[string]string{"ok": "true"})
 	})
 	mux.HandleFunc("DELETE /service", func(w http.ResponseWriter, r *http.Request) {
-		var req serviceStopRequest
+		var req execution.ServiceStopRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		stopRemoteService(req.Name)
+		services.Stop(req.Name)
 		writeJSON(w, map[string]string{"ok": "true"})
 	})
 	// The exec port multiplexes HTTP and the fabric text protocol, like the
@@ -237,14 +220,15 @@ func cmdWorker(args []string) {
 				continue
 			}
 			go guard(func() {
-				routeConn(c, apiConns, textBackend{
-					nodeName: *name,
-					handleNodes: func(w *bufio.Writer) {
+				routeConn(c, apiConns, peer.Backend{
+					Version: Version, DockerVersion: dockerVersion,
+					Name: *name,
+					Nodes: func(w *bufio.Writer) {
 						// a worker has no peer registry; an empty reply
 						// ends the daemon's registry-gossip dial cleanly
-						_ = writeLine(w, "NODES", "0")
+						_ = peer.WriteLine(w, "NODES", "0")
 					},
-					handleStats: func(w *bufio.Writer) {
+					Stats: func(w *bufio.Writer) {
 						// no background cpu ticker on the worker: sample
 						// a short window on demand so the dashboard's
 						// host-cpu column has a real number
@@ -252,7 +236,7 @@ func cmdWorker(args []string) {
 						time.Sleep(300 * time.Millisecond)
 						writeStatsReply(w, hoststats.BusyDelta(prev, hoststats.ReadCPU()))
 					},
-				}.serve)
+				}.Serve)
 			})
 		}
 	}()
@@ -263,7 +247,7 @@ func cmdWorker(args []string) {
 	// dial (never a loopback/bridge browse address). A loopback worker has
 	// nothing to advertise.
 	if *advertise != "" {
-		srv, err := advertiseMDNS(*name, *port, "worker", *advertise)
+		srv, err := peer.Advertise(*name, *port, "worker", *advertise, Version, dockerVersion())
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "sandman worker %s: mDNS advertise failed: %v\n", *name, err)
 		} else {
@@ -284,28 +268,20 @@ func cmdWorker(args []string) {
 	go func() {
 		defer close(shutdownDone)
 		<-ctx.Done()
-		drainTracker.beginDrain()
-		active, _ := drainTracker.snapshot()
+		drainTracker.BeginDrain()
+		active, _ := drainTracker.Snapshot()
 		fmt.Fprintf(os.Stderr, "sandman worker %s: graceful shutdown: draining %d in-flight exec request(s) (grace %s)\n", *name, active, *shutdownGrace)
 		graceCtx, graceCancel := context.WithTimeout(context.Background(), *shutdownGrace)
-		drained := drainTracker.wait(graceCtx)
+		drained := drainTracker.Wait(graceCtx)
 		graceCancel()
 		if !drained {
-			killed := drainTracker.killActive()
+			killed := drainTracker.KillActive()
 			fmt.Fprintf(os.Stderr, "sandman worker %s: shutdown grace elapsed: killed %d active container(s)\n", *name, killed)
 			settleCtx, settleCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			drainTracker.wait(settleCtx)
+			drainTracker.Wait(settleCtx)
 			settleCancel()
 		}
-		workerServicesMu.Lock()
-		names := make([]string, 0, len(workerServices))
-		for serviceName := range workerServices {
-			names = append(names, serviceName)
-		}
-		workerServicesMu.Unlock()
-		for _, serviceName := range names {
-			stopRemoteService(serviceName)
-		}
+		services.StopAll()
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := apiSrv.Shutdown(drainCtx); err != nil {
@@ -331,7 +307,7 @@ func cmdWorker(args []string) {
 	for {
 		if err := registerHost(*control, *name, addr, labels, gpus, controlAuth, workerToken); err != nil {
 			fmt.Fprintf(os.Stderr, "sandman worker %s: register: %v\n", *name, err)
-		} else if err := reportHostCache(*control, *name, cacheReportFrom(workerCache), controlAuth, workerToken); err != nil {
+		} else if err := reportHostCache(*control, *name, fleet.ReportFrom(workerCache), controlAuth, workerToken); err != nil {
 			// An older control plane has no cache-report route; keep the
 			// worker heartbeat unaffected and log at most every 5 minutes.
 			if time.Since(lastCacheReportErr) > 5*time.Minute {
@@ -348,31 +324,14 @@ func cmdWorker(args []string) {
 	}
 }
 
-// workerExecHandler serves the worker's direct POST /exec. When token is
-// non-empty the request must carry it before the body is decoded or any
-// container starts; rejection is a uniform 401 and never echoes the token.
-// An empty token is the historical default-off endpoint.
-func workerExecHandler(nodeName, token string) http.HandlerFunc {
-	return workerExecHandlerImpl(nodeName, token, nil)
-}
-
-// workerExecHandlerImpl is workerExecHandler with an optional input cache.
-func workerExecHandlerImpl(nodeName, token string, c *cachepkg.Cache) http.HandlerFunc {
+// workerExecHandler authenticates requests before decoding any execution payload.
+func workerExecHandler(token string, executor worker.Executor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !workerTokenOK(r, token) {
 			rejectWorkerToken(w)
 			return
 		}
-		var req execution.ExecRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		if req.Stream {
-			serveExecStreamImpl(w, r, nodeName, req, c)
-			return
-		}
-		writeJSON(w, runExecToWithCache(nodeName, req, nil, c))
+		executor.ServeHTTP(w, r)
 	}
 }
 
@@ -414,6 +373,32 @@ func detectGPUs(filter []string) []GpuInfo {
 	return gpus
 }
 
+// reportHostCache pushes a cache report from a worker to the control plane.
+func reportHostCache(control, name string, report hostCacheReport, auth authConfig, workerToken string) error {
+	report.Name = name
+	body, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest("POST", strings.TrimRight(control, "/")+"/api/v1/hosts/cache", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	auth.apply(req)
+	applyWorkerToken(req, workerToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	return nil
+}
+
 // registerHost joins (or refreshes) the worker in the control plane's
 // host registry. The shared worker token, when set, travels in
 // X-Sandman-Worker-Token alongside any HTTP Basic Auth credentials.
@@ -444,290 +429,41 @@ func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, a
 	return nil
 }
 
-// serveExecStream answers a streamed ad-hoc exec: NDJSON "out" events as
-// the container writes, then one "result" event. The ordinary JSON path
-// is untouched, so a control plane (which never sets Stream) and older
-// clients see exactly the old reply. A client that goes away kills the
-// container it named — streaming is interactive, and an abandoned
-// `sandman run --worker` must not leave the transform running.
-func serveExecStreamImpl(w http.ResponseWriter, r *http.Request, nodeName string, req execution.ExecRequest, c *cachepkg.Cache) {
-	serveExecStreamWithDownloader(w, r, nodeName, req, c, nil)
-}
-
-// serveExecStreamWithDownloader is serveExecStreamImpl with streaming input
-// downloads from the control plane.
-func serveExecStreamWithDownloader(w http.ResponseWriter, r *http.Request, nodeName string, req execution.ExecRequest, c *cachepkg.Cache, dl *inputDownloader) {
-	w.Header().Set("Content-Type", execution.StreamType)
-	w.WriteHeader(http.StatusOK)
-	flusher, _ := w.(http.Flusher)
-	var mu sync.Mutex
-	enc := json.NewEncoder(w)
-	write := func(ev execution.ExecStreamEvent) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if err := enc.Encode(ev); err != nil {
-			return err
-		}
-		if flusher != nil {
-			flusher.Flush()
-		}
+func deregisterHost(control, name string, auth authConfig, workerToken string) error {
+	if strings.TrimSpace(control) == "" {
 		return nil
 	}
-	done := make(chan struct{})
-	defer close(done)
-	if req.Cname != "" {
-		go func() {
-			select {
-			case <-r.Context().Done():
-				exec.Command("docker", "kill", req.Cname).Run()
-			case <-done:
-			}
-		}()
-	}
-	live := writerFunc(func(p []byte) (int, error) {
-		if err := write(execution.ExecStreamEvent{Type: "out", Data: p}); err != nil {
-			return 0, err
-		}
-		return len(p), nil
-	})
-	res := runExecToWithDownload(nodeName, req, live, c, dl, r.Context())
-	_ = write(execution.ExecStreamEvent{Type: "result", Result: &res})
-}
-
-// writerFunc adapts a function to io.Writer.
-type writerFunc func([]byte) (int, error)
-
-func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
-
-// runExec executes one datum attempt on the worker.
-func runExec(nodeName string, req execution.ExecRequest) execution.ExecResult {
-	return runExecToWithCache(nodeName, req, nil, nil)
-}
-
-// runExecTo executes one datum attempt on the worker: materialize the
-// shipped files, run the primary command (and, when it fails, the
-// error-handling command in the same output directory), scan the output,
-// and return the produced files. Mirrors the control plane's local
-// attempt semantics (recovery, datum timeout, output
-// scan) so a placed job's result is identical to a locally run one.
-func runExecTo(nodeName string, req execution.ExecRequest, live io.Writer) execution.ExecResult {
-	return runExecToWithCache(nodeName, req, live, nil)
-}
-
-// runExecToWithCache is runExecTo with an optional content-addressed input
-// cache. CacheRef files are resolved from the cache and digest-verified;
-// full-shipment files are digest-checked when a digest is present and
-// stored best-effort for later attempts. Missing verified inputs abort the
-// attempt before any container starts, reporting the missing digests so the
-// control plane can retry with full bytes.
-func runExecToWithCache(nodeName string, req execution.ExecRequest, live io.Writer, c *cachepkg.Cache) execution.ExecResult {
-	return runExecToWithDownload(nodeName, req, live, c, nil, context.Background())
-}
-
-// runExecToWithDownload is runExecToWithCache with a streaming input
-// downloader/context. Inputs are materialized one file at a time to atomic
-// temp files with bounded buffers (or resolved via atomic verified cache
-// copies) rather than buffered in memory.
-func runExecToWithDownload(nodeName string, req execution.ExecRequest, live io.Writer, c *cachepkg.Cache, dl *inputDownloader, ctx context.Context) execution.ExecResult {
-	dir, err := os.MkdirTemp("", "sandman-worker-*")
+	req, err := http.NewRequest(http.MethodDelete,
+		strings.TrimRight(control, "/")+"/api/v1/hosts/"+name, nil)
 	if err != nil {
-		return execution.ExecResult{Error: err.Error()}
+		return err
 	}
-	defer os.RemoveAll(dir)
-	outDir := filepath.Join(dir, "out")
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return execution.ExecResult{Error: err.Error()}
+	auth.apply(req)
+	applyWorkerToken(req, workerToken)
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
 	}
-	tmpDir := filepath.Join(dir, "tmp")
-	os.MkdirAll(tmpDir, 0o755)
-	env := append([]string{}, req.Env...)
-	env = append(env, "HOSTNAME="+nodeName) // the host's identity, visible to the transform
-	mounts := []string{"-v", tmpDir + ":/tmp"}
-	// The pipeline's customization volumes, mounted exactly as the control
-	// plane's local executor does: /sandman/volumes/<name>. A host path is
-	// the operator's to provide; emptyDir is a fresh per-attempt directory.
-	for _, v := range req.Volumes {
-		host := v.HostPath
-		if v.EmptyDir || host == "" {
-			host = filepath.Join(dir, "volumes", v.Name)
-			os.MkdirAll(host, 0o755)
-		}
-		mounts = append(mounts, "-v", host+":/sandman/volumes/"+v.Name)
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(http.MaxBytesReader(nil, resp.Body, 512))
+		return &workerDeregisterError{Status: resp.StatusCode, Body: strings.TrimSpace(buf.String())}
 	}
-	sideDirs := map[string]string{}
-	var missingInputs []string
-	for _, sd := range req.Sides {
-		inDir := filepath.Join(dir, "in", sd.Name)
-		if err := os.MkdirAll(inDir, 0o755); err != nil {
-			return execution.ExecResult{Error: err.Error()}
-		}
-		for _, f := range sd.Files {
-			dst := filepath.Join(inDir, filepath.FromSlash(f.Path))
-			missing, merr := materializeShippedFile(dst, f, materializeOptions{
-				ctx:      ctx,
-				cache:    c,
-				fetcher:  dl,
-				nodeName: nodeName,
-			})
-			if merr != nil {
-				return execution.ExecResult{Error: merr.Error()}
-			}
-			if missing {
-				missingInputs = append(missingInputs, f.Digest)
-			}
-		}
-		env = append(env, sd.Name+"=/sandman/in/"+sd.Name)
-		mounts = append(mounts, "-v", inDir+":/sandman/in/"+sd.Name+":ro")
-		sideDirs[sd.Name] = inDir
+	return nil
+}
+
+type workerDeregisterError struct {
+	Status int
+	Body   string
+}
+
+func (e *workerDeregisterError) Error() string {
+	if e.Body == "" {
+		return "host deregister failed"
 	}
-	if len(missingInputs) > 0 {
-		sort.Strings(missingInputs)
-		return execution.ExecResult{Error: "worker input cache miss", MissingInputs: missingInputs}
-	}
-	tr := &client.Transform{Image: req.Image, User: req.User, Workdir: req.Workdir}
-	if req.Memory != "" || req.CPU > 0 {
-		tr.ResourceLimits = &client.ResourceLimits{Memory: req.Memory, CPU: req.CPU}
-	}
-	if req.MemoryReservation != "" {
-		tr.ResourceRequests = &client.ResourceRequests{Memory: req.MemoryReservation}
-	}
-	cname := req.Cname
-	var timedOut atomic.Bool
-	var jobDeadlineExpired atomic.Bool
-	killAttemptContainers := func() {
-		_ = exec.Command("docker", "kill", cname).Run()
-		_ = exec.Command("docker", "kill", cname+"-err").Run()
-	}
-	var timeoutTimer *time.Timer
-	if req.DatumTimeout != "" {
-		if dur, err := time.ParseDuration(req.DatumTimeout); err == nil {
-			timeoutTimer = time.AfterFunc(dur, func() {
-				timedOut.Store(true)
-				killAttemptContainers()
-			})
-		}
-	}
-	// Same rule as runDatumAttempt: a pending timer must not outlive the
-	// attempt — a restart re-runs with the same container name, so a
-	// stale timer would kill the restarted attempt's container.
-	if timeoutTimer != nil {
-		defer timeoutTimer.Stop()
-	}
-	// Whole-job deadline propagated by the coordinator: enforce it locally
-	// even if the control plane's cancellation is delayed, and report a
-	// distinct jobDeadlineExpired flag so the coordinator settles timeout
-	// evidence deterministically.
-	if req.DeadlineAt != "" {
-		if at, err := time.Parse(time.RFC3339Nano, req.DeadlineAt); err == nil {
-			remaining := time.Until(at)
-			if remaining <= 0 {
-				return execution.ExecResult{TimedOut: true, JobDeadlineExpired: true, Error: "job deadline exceeded"}
-			}
-			deadlineTimer := time.AfterFunc(remaining, func() {
-				timedOut.Store(true)
-				jobDeadlineExpired.Store(true)
-				killAttemptContainers()
-			})
-			defer deadlineTimer.Stop()
-		}
-	}
-	// A cancelled/closed request context kills the attempt's containers so
-	// an abandoned or timed-out coordinator request cannot leave work
-	// running on the worker.
-	watchStop := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			killAttemptContainers()
-		case <-watchStop:
-		}
-	}()
-	defer close(watchStop)
-	// the attempt's combined output is captured alongside the runner's own
-	// tail buffer: the tail is what a failure reason quotes, the capture is
-	// what the control plane writes into the job's log
-	var logBuf bytes.Buffer
-	capture := io.Writer(&logBuf)
-	if live != nil {
-		capture = io.MultiWriter(&logBuf, live)
-	}
-	run := func(cname string, argv, stdin []string) (int, string, string, *float64) {
-		if len(argv) == 0 && len(stdin) == 0 {
-			// default entry point: copy every side's files to OUT
-			code := 0
-			for _, sd := range req.Sides {
-				if c := copyDir(filepath.Join(dir, "in", sd.Name), outDir); c != 0 {
-					code = c
-				}
-			}
-			return code, "", "", nil
-		}
-		return runDatumContainer(tr, nodeName, cname, env, mounts, outDir, capture, argv, stdin, req.Gpus)
-	}
-	primaryCode, tail, imageDigest, cpu := run(cname, req.Cmd, req.Stdin)
-	// without an error-handling command a nonzero primary exit fails the
-	// datum (matching the local path): errCode carries the primary code
-	// unless an ErrCmd runs and recovers the datum. Defaulting
-	// to 0 here silently turned every container failure into a
-	// success/recovered datum.
-	errCode := primaryCode
-	if primaryCode != 0 && (len(req.ErrCmd) > 0 || len(req.ErrStdin) > 0) {
-		ec, et, edigest, ecpu := run(cname+"-err", req.ErrCmd, req.ErrStdin)
-		errCode, tail = ec, tail+et
-		if imageDigest == "" {
-			imageDigest = edigest
-		}
-		if ecpu != nil {
-			if cpu == nil {
-				cpu = ecpu
-			} else {
-				sum := *cpu + *ecpu
-				cpu = &sum
-			}
-		}
-	}
-	accepted := req.AcceptReturnCode != 0 && primaryCode == req.AcceptReturnCode
-	if primaryCode == 0 || accepted || errCode == 0 {
-		// symlink resolution for the output scan: /sandman/in/<side> maps
-		// to this worker's materialized side dirs, /tmp to its temp dir;
-		// the full-side view (/sandman/view) is not shipped to remote
-		// hosts, so links into it resolve nowhere.
-		link := func(target string) string {
-			for _, prefix := range []string{"/sandman/in/", "/sandman/view/"} {
-				if strings.HasPrefix(target, prefix) {
-					rest := strings.TrimPrefix(target, prefix)
-					name, file, hasFile := strings.Cut(rest, "/")
-					base := sideDirs[name]
-					if base == "" {
-						return ""
-					}
-					if !hasFile {
-						return base // the whole side (a directory symlink)
-					}
-					return filepath.Join(base, filepath.FromSlash(file))
-				}
-			}
-			if strings.HasPrefix(target, "/tmp/") {
-				return filepath.Join(tmpDir, filepath.FromSlash(strings.TrimPrefix(target, "/tmp/")))
-			}
-			return ""
-		}
-		var outputs []execution.ShipFile
-		if err := store.WalkFiles(outDir, link, func(rel string, data []byte) error {
-			outputs = append(outputs, execution.ShipFile{Path: rel, Data: data})
-			return nil
-		}); err != nil {
-			return execution.ExecResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Error: "scan output: " + err.Error(), Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
-		}
-		if len(tail) > 2000 {
-			tail = tail[len(tail)-2000:]
-		}
-		return execution.ExecResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Outputs: outputs, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
-	}
-	if len(tail) > 2000 {
-		tail = tail[len(tail)-2000:]
-	}
-	return execution.ExecResult{PrimaryCode: primaryCode, ErrCode: errCode, Tail: tail, TimedOut: timedOut.Load(), JobDeadlineExpired: jobDeadlineExpired.Load(), ImageDigest: imageDigest, Log: shippedLog(logBuf.String()), CPUSeconds: cpu}
+	return "host deregister failed: " + e.Body
 }
 
 // execOnHost pushes one datum attempt to a worker and decodes the result.
@@ -781,146 +517,4 @@ func (d *daemon) execOnHost(ctx context.Context, h *execHost, req execution.Exec
 		return execution.ExecResult{}, errors.New(res.Error)
 	}
 	return res, nil
-}
-
-// ---- remote services ----
-
-// serviceStartRequest asks a worker to keep one service container alive
-// serving the shipped input files.
-type serviceStartRequest struct {
-	Name         string               `json:"name"`
-	Image        string               `json:"image,omitempty"`
-	Cmd          []string             `json:"cmd,omitempty"`
-	Stdin        []string             `json:"stdin,omitempty"`
-	Env          []string             `json:"env"`
-	InternalPort int                  `json:"internalPort"`
-	Files        []execution.ShipFile `json:"files,omitempty"`
-}
-
-// serviceRefreshRequest replaces a running service's served input files.
-type serviceRefreshRequest struct {
-	Name  string               `json:"name"`
-	Files []execution.ShipFile `json:"files,omitempty"`
-}
-
-type serviceStopRequest struct {
-	Name string `json:"name"`
-}
-
-// workerService tracks one container the worker keeps alive: the host
-// directory the container serves.
-type workerService struct {
-	dir string
-}
-
-// workerServicesMu/workerServices are the worker process's own live-service
-// registry: `sandman worker` has no daemon instance, so this is worker-role
-// process state, not daemon control-plane state.
-var (
-	workerServicesMu sync.Mutex
-	workerServices   = map[string]*workerService{}
-)
-
-// runRemoteService starts a detached service container: the input files
-// are materialized into a host directory mounted at /sandman/in, and the
-// internal port is published on the worker's host address so the control
-// plane can proxy to it. The returned digest is the immutable image the
-// service runs (empty when the runtime exposes none), so the control plane
-// can record the evidence.
-func runRemoteService(req serviceStartRequest) (string, error) {
-	return runRemoteServiceWithDownloader(req, nil, context.Background())
-}
-
-// runRemoteServiceWithDownloader is runRemoteService with streaming input
-// downloads from the control plane.
-func runRemoteServiceWithDownloader(req serviceStartRequest, dl *inputDownloader, ctx context.Context) (string, error) {
-	dir, err := os.MkdirTemp("", "sandman-svc-*")
-	if err != nil {
-		return "", err
-	}
-	if err := materializeShippedFiles(dir, req.Files, materializeOptions{ctx: ctx, fetcher: dl}); err != nil {
-		os.RemoveAll(dir)
-		return "", err
-	}
-	outDir := filepath.Join(dir, "out")
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		os.RemoveAll(dir)
-		return "", err
-	}
-	image := req.Image
-	if image == "" {
-		image = "alpine"
-	}
-	args := []string{"run", "-d", "--name", req.Name,
-		"-p", fmt.Sprintf("%d:%d", req.InternalPort, req.InternalPort),
-		"-v", dir + ":/sandman/in",
-		"-v", outDir + ":/sandman/out",
-	}
-	for _, e := range req.Env {
-		args = append(args, "-e", e)
-	}
-	if len(req.Stdin) > 0 {
-		args = append(args, "-i")
-	}
-	args = append(args, "-w", "/sandman/out", image)
-	args = append(args, req.Cmd...)
-	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
-		os.RemoveAll(dir)
-		if runner.IsProvisioningError(string(out)) {
-			return "", fmt.Errorf("provisioning failed: %s", strings.TrimSpace(string(out)))
-		}
-		return "", fmt.Errorf("docker run: %s", strings.TrimSpace(string(out)))
-	}
-	workerServicesMu.Lock()
-	workerServices[req.Name] = &workerService{dir: dir}
-	workerServicesMu.Unlock()
-	// The image is local now. A missing repo digest is explicit unknown:
-	// the service still runs, but the worker does not fabricate evidence.
-	digest := ""
-	if resolved, derr := (runner.Container{}).ImageDigest(image); derr == nil {
-		digest = resolved
-	}
-	return digest, nil
-}
-
-// refreshRemoteServiceWithDownloader replaces the running service's served
-// input with the shipped files, streaming downloads from the control plane
-// when available: the container's mount reflects them immediately, so the
-// service serves the new revision without a restart.
-func refreshRemoteServiceWithDownloader(req serviceRefreshRequest, dl *inputDownloader, ctx context.Context) error {
-	workerServicesMu.Lock()
-	svc, ok := workerServices[req.Name]
-	workerServicesMu.Unlock()
-	if !ok {
-		return fmt.Errorf("no service %q on this host", req.Name)
-	}
-	// clear the served directory's CONTENTS, never the directory itself:
-	// svc.dir is the container's bind-mount root, and replacing the
-	// directory inode would orphan the mount (the container keeps serving
-	// the deleted tree — the refresh must reach it)
-	entries, err := os.ReadDir(svc.dir)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if err := os.RemoveAll(filepath.Join(svc.dir, e.Name())); err != nil {
-			return err
-		}
-	}
-	return materializeShippedFiles(svc.dir, req.Files, materializeOptions{ctx: ctx, fetcher: dl})
-}
-
-// stopRemoteService removes the service container and its materialized
-// input; the control plane's proxy then fails to connect and the service
-// is gone.
-func stopRemoteService(name string) {
-	workerServicesMu.Lock()
-	svc, ok := workerServices[name]
-	delete(workerServices, name)
-	workerServicesMu.Unlock()
-	if !ok {
-		return
-	}
-	exec.Command("docker", "rm", "-f", name).Run()
-	os.RemoveAll(svc.dir)
 }

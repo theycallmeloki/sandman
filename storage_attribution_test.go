@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/publication"
 )
 
@@ -113,7 +114,7 @@ func TestStorageAttributionReconcilesAndAttributesOwners(t *testing.T) {
 
 	// Bounded job index for job metadata/scratch/log attribution.
 	old := now.Add(-48 * time.Hour)
-	if err := writeJobIndexFile(d.jobIndexPath(), map[string]client.Job{
+	if err := jobindex.WriteFile(d.jobIndex().Path(), map[string]client.Job{
 		"j1": {ID: "j1", Pipeline: "p1", State: "success", Finished: old.Format(time.RFC3339Nano)},
 	}); err != nil {
 		t.Fatal(err)

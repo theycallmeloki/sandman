@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sandman/client"
+	datumplan "sandman/internal/datum"
 )
 
 type retentionEvidenceFixture struct {
@@ -222,8 +223,8 @@ func TestRetentionApplyPreservesLineageManifestReplayAndArtifactEvidence(t *test
 	}
 
 	// Failed-only replay can still carry the original immutable datum result.
-	want := loaded.DatumResults["datum-a"].executionIdentity()
-	carried, out, err := carriedReplayDatumResult(loaded, want, "datum-a")
+	want := loaded.DatumResults["datum-a"].ExecutionIdentity()
+	carried, out, err := datumplan.CarryResult(loaded, want, "datum-a")
 	if err != nil {
 		t.Fatalf("replay carry after retention: %v", err)
 	}

@@ -53,8 +53,8 @@ type journeyLimits struct {
 // neither is ever re-resolved after validate succeeds.
 type journeyResolvedContext struct {
 	Requested  journeyRequestedRef
-	Subject    datasetResolvedRevision
-	Base       *datasetResolvedRevision
+	Subject    revision.ResolvedRevision
+	Base       *revision.ResolvedRevision
 	BaseSource string
 	Limits     journeyLimits
 }
@@ -112,7 +112,7 @@ func (c journeyResolvedContext) comparisonPair() revision.ResolvedPair {
 // resolveJourneyContext resolves subject and base once at journey entry and
 // validates the immutable snapshot invariants.
 func (d *daemon) resolveJourneyContext(p journeyParams) (journeyResolvedContext, error) {
-	subject, err := d.resolveDatasetRevision(p.repo, p.ref)
+	subject, err := d.datasets().ResolveRevision(p.repo, p.ref)
 	if err != nil {
 		return journeyResolvedContext{}, err
 	}
@@ -144,7 +144,7 @@ func (d *daemon) resolveJourneyContext(p journeyParams) (journeyResolvedContext,
 		if lerr != nil {
 			return journeyResolvedContext{}, internal("base commit %q could not be read: %v", baseRef.Commit, lerr)
 		}
-		ctx.Base = &datasetResolvedRevision{Ref: baseRef, Rec: rec}
+		ctx.Base = &revision.ResolvedRevision{Ref: baseRef, Rec: rec}
 		ctx.BaseSource = baseSource
 	}
 	if verr := ctx.validate(); verr != nil {

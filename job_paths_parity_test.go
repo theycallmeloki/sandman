@@ -76,7 +76,7 @@ func TestJobGateWrapperQueuedCancelPassesSlotParity(t *testing.T) {
 	g := d.jobGate("parity-pipeline")
 
 	holder := &runningJob{cancelCh: make(chan struct{})}
-	if !g.enter(holder) || !holder.started.Load() {
+	if !g.Enter(holder) || !holder.started.Load() {
 		t.Fatal("holder did not take the free gate slot")
 	}
 
@@ -84,7 +84,7 @@ func TestJobGateWrapperQueuedCancelPassesSlotParity(t *testing.T) {
 	// or marking the job started.
 	queued := &runningJob{cancelCh: make(chan struct{})}
 	close(queued.cancelCh)
-	if g.enter(queued) {
+	if g.Enter(queued) {
 		t.Fatal("cancelled queued job was handed the slot")
 	}
 	if queued.started.Load() {
@@ -94,8 +94,8 @@ func TestJobGateWrapperQueuedCancelPassesSlotParity(t *testing.T) {
 	// The slot stays with the holder and passes to the next real waiter.
 	next := &runningJob{cancelCh: make(chan struct{})}
 	done := make(chan bool, 1)
-	go func() { done <- g.enter(next) }()
-	g.release()
+	go func() { done <- g.Enter(next) }()
+	g.Release()
 	select {
 	case ok := <-done:
 		if !ok {
@@ -107,7 +107,7 @@ func TestJobGateWrapperQueuedCancelPassesSlotParity(t *testing.T) {
 	if !next.started.Load() || next.cancelled.Load() {
 		t.Fatalf("next waiter state started=%t cancelled=%t", next.started.Load(), next.cancelled.Load())
 	}
-	g.release()
+	g.Release()
 }
 
 func TestJobGateWrapperCancelAfterHandOffDeclinesSlot(t *testing.T) {
@@ -118,7 +118,7 @@ func TestJobGateWrapperCancelAfterHandOffDeclinesSlot(t *testing.T) {
 	// the queue never wedges behind an unstarted job.
 	rj := &runningJob{cancelCh: make(chan struct{})}
 	rj.cancelled.Store(true)
-	if g.enter(rj) {
+	if g.Enter(rj) {
 		t.Fatal("pre-cancelled job accepted the free slot")
 	}
 	if !rj.started.Load() {
@@ -126,8 +126,8 @@ func TestJobGateWrapperCancelAfterHandOffDeclinesSlot(t *testing.T) {
 	}
 	// The declined slot was released: a fresh job takes it immediately.
 	fresh := &runningJob{cancelCh: make(chan struct{})}
-	if !g.enter(fresh) {
+	if !g.Enter(fresh) {
 		t.Fatal("slot was dropped after a handed-off job declined it")
 	}
-	g.release()
+	g.Release()
 }

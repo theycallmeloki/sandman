@@ -24,6 +24,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/assessment"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/project"
 	"sandman/internal/quality"
 	"sandman/internal/stateinventory"
@@ -274,7 +275,7 @@ func (d *daemon) saveRevisionAssessment(a *assessment.Assessment) ([]byte, error
 // terminal job record is written; a persistence failure is returned so the
 // caller fails closed.
 func (d *daemon) ensureRevisionAssessment(rec *jobRec) error {
-	if rec == nil || !terminalJobState(rec.State) || rec.assessmentDeferred {
+	if rec == nil || !terminalJobState(rec.State) || rec.AssessmentDeferred {
 		return nil
 	}
 	if d == nil || strings.TrimSpace(d.state) == "" {
@@ -776,7 +777,7 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 	if rec == nil {
 		return assessment.Assessment{}, fmt.Errorf("revision assessment: nil job record")
 	}
-	finalizeJobOutcome(rec)
+	jobrecord.FinalizeOutcome(rec)
 	var gaps []assessment.Gap
 	addGap := func(code, source, message string) {
 		gaps = append(gaps, assessmentGap(code, source, message))
@@ -1097,7 +1098,7 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 	if rec.Outcome != nil && rec.Outcome.Execution != "" {
 		execOutcome = rec.Outcome.Execution
 	} else {
-		execOutcome = executionOutcome(rec)
+		execOutcome = jobrecord.ExecutionOutcome(rec)
 	}
 	zeroDatumCategory := ""
 	if d != nil && d.state != "" && strings.TrimSpace(rec.ID) != "" {
@@ -1125,7 +1126,7 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 		}
 	}
 	if pubOutcome == "" {
-		pubOutcome = publicationOutcomeDefault(rec)
+		pubOutcome = jobrecord.PublicationOutcomeDefault(rec)
 	}
 	if quarantine == nil && rec.Quality != nil && rec.Quality.Quarantine != nil {
 		quarantine = assessmentQuarantineEvidence(rec.Quality.Quarantine)
@@ -1244,7 +1245,7 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 			Skipped:          skipped,
 			Retried:          retried,
 			MaxTries:         maxTries,
-			PartialOutput:    promotionProducerPartialOutput(rec),
+			PartialOutput:    jobrecord.PartialOutput(rec),
 			DatumResultsHash: datumResultsHash,
 		},
 		Quality: qres.quality,

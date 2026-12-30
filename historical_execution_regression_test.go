@@ -27,6 +27,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/backfill"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
 )
@@ -99,13 +100,13 @@ func TestReplayVersionCacheIsolatesLiveDedupAndVersions(t *testing.T) {
 		t.Fatalf("v1 execution identity = %+v, want complete v1 key", idV1)
 	}
 	stamped := datumState{Hash: "input-hash", Outcome: stateSuccess, Files: []fileRef{{Path: "out.txt", Hash: "replay-v1"}}}
-	stamped.setExecutionIdentity(idV1)
+	stamped.SetExecutionIdentity(idV1)
 	cache := map[string]datumState{"d1": stamped}
 	dt := datum{ID: "d1", Hash: "input-hash"}
-	if !historicalDedupSkip(cache, false, dt, idV1) {
+	if !datumplan.HistoricalHit(cache, false, dt, idV1) {
 		t.Fatal("same version/identity must hit the historical cache")
 	}
-	if historicalDedupSkip(cache, true, dt, idV1) {
+	if datumplan.HistoricalHit(cache, true, dt, idV1) {
 		t.Fatal("reprocess must bypass the historical cache")
 	}
 	plV2 := pl
@@ -118,7 +119,7 @@ func TestReplayVersionCacheIsolatesLiveDedupAndVersions(t *testing.T) {
 	if idV2.Key() == idV1.Key() {
 		t.Fatal("pipeline version change did not change the execution identity key")
 	}
-	if historicalDedupSkip(cache, false, dt, idV2) {
+	if datumplan.HistoricalHit(cache, false, dt, idV2) {
 		t.Fatal("v2 execution reused a v1 historical cache entry")
 	}
 }
@@ -611,7 +612,7 @@ func TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(t *testing.T) {
 		Hash: "input-a", Outcome: stateSuccess,
 		Files: []fileRef{{Path: "a.txt", Hash: "orig-immutable-blob", Size: 5}},
 	}
-	origState.setExecutionIdentity(identity)
+	origState.SetExecutionIdentity(identity)
 	orig := &jobRec{
 		ID: "failed-only-replay-orig", Pipeline: "p", Version: 1, SpecCommit: "spec-v1",
 		OutputCommit: "orig-output-commit",
@@ -631,7 +632,7 @@ func TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(t *testing.T) {
 		t.Fatalf("save mutable live dedup: %v", err)
 	}
 
-	carried, evidence, err := carriedReplayDatumResult(orig, identity, "a.txt")
+	carried, evidence, err := datumplan.CarryResult(orig, identity, "a.txt")
 	if err != nil {
 		t.Fatalf("carry original immutable datum: %v", err)
 	}
@@ -648,14 +649,14 @@ func TestFailedOnlyReplayCarriesOnlyOriginalImmutableOutputs(t *testing.T) {
 
 	wrong := identity
 	wrong.PipelineVersion = 2
-	if _, badEvidence, err := carriedReplayDatumResult(orig, wrong, "a.txt"); err == nil {
+	if _, badEvidence, err := datumplan.CarryResult(orig, wrong, "a.txt"); err == nil {
 		t.Fatalf("mismatched execution identity was carried: %+v", badEvidence)
 	} else if !strings.Contains(err.Error(), "execution identity mismatch") {
 		t.Fatalf("mismatched identity error = %v, want execution identity mismatch", err)
 	}
 
 	legacy := &jobRec{ID: "failed-only-replay-legacy", Pipeline: "p", Version: 1, OutputCommit: "legacy-output"}
-	if _, _, err := carriedReplayDatumResult(legacy, identity, "a.txt"); err == nil {
+	if _, _, err := datumplan.CarryResult(legacy, identity, "a.txt"); err == nil {
 		t.Fatal("legacy job without immutable datum results silently carried output instead of reporting unavailable evidence")
 	}
 }

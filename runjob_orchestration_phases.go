@@ -16,6 +16,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/execution"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/project"
 	"sandman/internal/quality"
 )
@@ -118,7 +119,7 @@ func (r *jobRun) finalizeAssessment() {
 	if r.o.daemon == nil || !terminalJobState(r.rec.State) || r.rec.AssessmentID != "" {
 		return
 	}
-	r.rec.assessmentDeferred = false
+	r.rec.AssessmentDeferred = false
 	if err := r.o.daemon.saveJob(r.rec); err != nil {
 		log.Printf("job %s: revision assessment finalization: %v", r.rec.ID, err)
 	}
@@ -282,7 +283,7 @@ func (r *jobRun) recordQuality() {
 	if r.rec.Quality == nil || r.historical || r.rec.Manual || !r.policy.AllowsPipelineStateMutations() {
 		return
 	}
-	r.o.lifecycle.RecordQuality(r.pl.Pipeline.Name, cloneJobQuality(r.rec.Quality))
+	r.o.lifecycle.RecordQuality(r.pl.Pipeline.Name, jobrecord.CloneQuality(r.rec.Quality))
 }
 
 func (r *jobRun) setQualityRejectionOutcome() {
@@ -290,7 +291,7 @@ func (r *jobRun) setQualityRejectionOutcome() {
 	if r.rec.Quality != nil && r.rec.Quality.Quarantined {
 		pub = client.PublicationOutcomeQuarantined
 	}
-	setJobPublicationOutcome(r.rec, pub, "", "quality gate failed")
+	jobrecord.SetPublicationOutcome(r.rec, pub, "", "quality gate failed")
 	if pub == client.PublicationOutcomeQuarantined && r.rec.Quality != nil && r.rec.Quality.Quarantine != nil {
 		cp := *r.rec.Quality.Quarantine
 		r.rec.Outcome.Quarantine = &cp
@@ -308,7 +309,7 @@ func (r *jobRun) settleTimeoutWithOutput(open client.Commit) bool {
 	}
 	r.resolveOutput(func() {
 		r.beginPublication()
-		setJobPublicationOutcome(r.rec, client.PublicationOutcomePublished, "", why)
+		jobrecord.SetPublicationOutcome(r.rec, client.PublicationOutcomePublished, "", why)
 		r.settlement.ExecutionFailure(open, true, "", nil)
 	})
 	return true
@@ -320,7 +321,7 @@ func (r *jobRun) settleTimeoutNoOutput() bool {
 		return false
 	}
 	r.beginPublication()
-	setJobPublicationOutcome(r.rec, client.PublicationOutcomeSuppressed, "", why)
+	jobrecord.SetPublicationOutcome(r.rec, client.PublicationOutcomeSuppressed, "", why)
 	_ = r.settlement.Killed(why, "timeout")
 	return true
 }
@@ -331,7 +332,7 @@ func (r *jobRun) settleCancelledWithOutput(open client.Commit) bool {
 	}
 	r.resolveOutput(func() {
 		r.beginPublication()
-		setJobPublicationOutcome(r.rec, client.PublicationOutcomePublished, "", "job cancelled")
+		jobrecord.SetPublicationOutcome(r.rec, client.PublicationOutcomePublished, "", "job cancelled")
 		r.settlement.ExecutionFailure(open, true, "", nil)
 	})
 	return true
@@ -342,7 +343,7 @@ func (r *jobRun) settleCancelledNoOutput() bool {
 		return false
 	}
 	r.beginPublication()
-	setJobPublicationOutcome(r.rec, client.PublicationOutcomeSuppressed, "", "job cancelled")
+	jobrecord.SetPublicationOutcome(r.rec, client.PublicationOutcomeSuppressed, "", "job cancelled")
 	_ = r.settlement.Kill("cancelled")
 	return true
 }
@@ -592,7 +593,7 @@ func (r *jobRun) settleZeroDatum() {
 	if gate.Declared && r.rec.Quality != nil {
 		r.rec.Quality.Reason = outcome.Description()
 	}
-	setJobPublicationOutcome(r.rec, client.PublicationOutcomeSuppressed, "", "zero-datum job opened no output revision")
+	jobrecord.SetPublicationOutcome(r.rec, client.PublicationOutcomeSuppressed, "", "zero-datum job opened no output revision")
 	r.beginPublication()
 	if err := r.settlement.ZeroDatumSuccess(); err != nil {
 		return
@@ -715,7 +716,7 @@ func (r *jobRun) recordDatumResults() {
 		}
 		st := plan.Table[dt.ID]
 		if !plan.Skipped[dt.ID] {
-			st.setExecutionIdentity(identity)
+			st.SetExecutionIdentity(identity)
 			plan.Table[dt.ID] = st
 		}
 		if dec, ok := plan.Decisions[dt.ID]; ok {
@@ -811,7 +812,7 @@ func (r *jobRun) settleFailedOutcome() {
 		switch partialPolicy {
 		case project.QualityPartialOutputPublish:
 			r.resolveOutput(func() {
-				setJobPublicationOutcome(rec, client.PublicationOutcomePublished, partialPolicy, "partial output published by explicit policy")
+				jobrecord.SetPublicationOutcome(rec, client.PublicationOutcomePublished, partialPolicy, "partial output published by explicit policy")
 				r.settlement.ExecutionFailure(r.outCommit, false, reason, func() bool { return merged })
 				r.recordQuality()
 			})
@@ -823,7 +824,7 @@ func (r *jobRun) settleFailedOutcome() {
 					if len(combined) > maxQualityReasonLength {
 						combined = combined[:maxQualityReasonLength]
 					}
-					setJobPublicationOutcome(rec, client.PublicationOutcomeSuppressed, partialPolicy, "partial output quarantine failed")
+					jobrecord.SetPublicationOutcome(rec, client.PublicationOutcomeSuppressed, partialPolicy, "partial output quarantine failed")
 					if err := r.settlement.Fail(combined, "partial output quarantine failure"); err != nil {
 						log.Printf("job %s (%s): persist partial quarantine failure: %v", r.id, pl.Pipeline.Name, err)
 					} else {
@@ -832,7 +833,7 @@ func (r *jobRun) settleFailedOutcome() {
 					r.abandonOutput(r.outCommit, "partial output quarantine failed: "+qerr.Error())
 					return
 				}
-				setJobPublicationOutcome(rec, client.PublicationOutcomeQuarantined, partialPolicy, "partial output quarantined by policy")
+				jobrecord.SetPublicationOutcome(rec, client.PublicationOutcomeQuarantined, partialPolicy, "partial output quarantined by policy")
 				if rec.Outcome != nil {
 					rec.Outcome.Quarantine = qev
 				}
@@ -850,7 +851,7 @@ func (r *jobRun) settleFailedOutcome() {
 		default:
 			partialPolicy = project.QualityPartialOutputRetain
 			r.resolveOutput(func() {
-				setJobPublicationOutcome(rec, client.PublicationOutcomeRetained, partialPolicy, "partial output retained by policy")
+				jobrecord.SetPublicationOutcome(rec, client.PublicationOutcomeRetained, partialPolicy, "partial output retained by policy")
 				if err := r.settlement.Fail(reason+"; partial output retained by policy (not published)", "partial output retained"); err != nil {
 					log.Printf("job %s (%s): persist retained partial outcome: %v", r.id, pl.Pipeline.Name, err)
 				} else {

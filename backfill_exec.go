@@ -31,6 +31,7 @@ import (
 	"sandman/client"
 	"sandman/internal/backfill"
 	"sandman/internal/execution"
+	jobindex "sandman/internal/jobs/index"
 )
 
 const backfillSchemaVersion = client.BackfillSchemaVersion
@@ -249,7 +250,7 @@ func (c daemonBackfillClient) ListPipelines() ([]client.PipelineInfo, error) {
 }
 
 func (c daemonBackfillClient) QueryJobs(q client.JobQuery) (client.JobPage, error) {
-	page, err := c.d.queryJobs(jobQuery{
+	page, err := c.d.jobIndex().List(jobindex.Query{
 		Pipeline:     q.Pipeline,
 		OutputCommit: q.OutputCommit,
 		States:       q.States,

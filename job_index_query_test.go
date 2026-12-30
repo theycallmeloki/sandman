@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 )
 
 func makeJobRec(id, pipeline, state string, i int, base time.Time) jobRec {
@@ -48,16 +49,16 @@ func TestJobIndexRebuildOnMissingAndCorrupt(t *testing.T) {
 	if len(jobs) != 5 {
 		t.Fatalf("initial listing = %d jobs, want 5", len(jobs))
 	}
-	if _, err := os.Stat(d.jobIndexPath()); err != nil {
+	if _, err := os.Stat(d.jobIndex().Path()); err != nil {
 		t.Fatalf("index file was not written: %v", err)
 	}
-	if _, err := loadJobIndexFile(d.jobIndexPath()); err != nil {
+	if _, err := jobindex.LoadFile(d.jobIndex().Path()); err != nil {
 		t.Fatalf("fresh index file invalid: %v", err)
 	}
 
 	// Corruption (including a checksum mismatch) triggers a full rebuild
 	// from the authoritative job records.
-	if err := os.WriteFile(d.jobIndexPath(), []byte("not an index\n"), 0o644); err != nil {
+	if err := os.WriteFile(d.jobIndex().Path(), []byte("not an index\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	writeDirectJob(t, d, makeJobRec("j05", "p", stateSuccess, 5, base))
@@ -65,12 +66,12 @@ func TestJobIndexRebuildOnMissingAndCorrupt(t *testing.T) {
 	if err != nil || len(jobs) != 6 {
 		t.Fatalf("listing after corrupt index = %d (%v), want 6", len(jobs), err)
 	}
-	if _, err := loadJobIndexFile(d.jobIndexPath()); err != nil {
+	if _, err := jobindex.LoadFile(d.jobIndex().Path()); err != nil {
 		t.Fatalf("index not repaired after corruption: %v", err)
 	}
 
 	// Same JSON shape, wrong checksum.
-	b, err := os.ReadFile(d.jobIndexPath())
+	b, err := os.ReadFile(d.jobIndex().Path())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestJobIndexRebuildOnMissingAndCorrupt(t *testing.T) {
 		t.Fatalf("index line missing crc: %s", lines[1])
 	}
 	lines[1] = strings.Replace(lines[1], `"state":"success"`, `"state":"failure"`, 1)
-	if err := os.WriteFile(d.jobIndexPath(), []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if err := os.WriteFile(d.jobIndex().Path(), []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	jobs, err = d.listJobsFiltered("", "", []string{stateSuccess}, false, nil, nil)
@@ -92,7 +93,7 @@ func TestJobIndexRebuildOnMissingAndCorrupt(t *testing.T) {
 
 	// Missing index rebuilds from records, and a deleted authoritative
 	// record is authoritative over any cached index entry.
-	if err := os.Remove(d.jobIndexPath()); err != nil {
+	if err := os.Remove(d.jobIndex().Path()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(d.jobDir("j00")); err != nil {
@@ -120,8 +121,8 @@ func TestJobIndexRebuildOnMissingAndCorrupt(t *testing.T) {
 	if err := os.RemoveAll(d.jobDir("j07")); err != nil {
 		t.Fatal(err)
 	}
-	d.removeJobIndex("j07")
-	entries, err := loadJobIndexFile(d.jobIndexPath())
+	d.jobIndex().Remove("j07")
+	entries, err := jobindex.LoadFile(d.jobIndex().Path())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func TestJobPaginationFilterAndHistoryCompatibility(t *testing.T) {
 	var seen []string
 	cursor := ""
 	for pages := 0; pages < 10; pages++ {
-		page, err := d.queryJobs(jobQuery{Limit: 7, Cursor: cursor})
+		page, err := d.jobIndex().List(jobindex.Query{Limit: 7, Cursor: cursor})
 		if err != nil {
 			t.Fatalf("page %d: %v", pages, err)
 		}
@@ -242,7 +243,7 @@ func TestJobPaginationFilterAndHistoryCompatibility(t *testing.T) {
 		}
 	}
 
-	off, err := d.queryJobs(jobQuery{Limit: 5, Offset: 10})
+	off, err := d.jobIndex().List(jobindex.Query{Limit: 5, Offset: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +325,7 @@ func TestJobPaginationFilterAndHistoryCompatibility(t *testing.T) {
 	if err := d.listJobsH(rec, httptest.NewRequest("GET", "/api/v1/jobs/query?limit=3", nil)); err != nil {
 		t.Fatal(err)
 	}
-	var pg jobPage
+	var pg jobindex.Page
 	if err := json.Unmarshal(rec.Body.Bytes(), &pg); err != nil {
 		t.Fatalf("page envelope decode: %v (%s)", err, rec.Body.String())
 	}
@@ -350,7 +351,7 @@ func TestMetricsCountsUseIndexWithoutScanningJobs(t *testing.T) {
 		writeDirectJob(t, d, makeJobRec(fmt.Sprintf("m%03d", i), "p", st, i, base))
 	}
 	// Build the index once (from records).
-	counts, err := d.jobStateCounts()
+	counts, err := d.jobIndex().StateCounts()
 	if err != nil {
 		t.Fatalf("initial counts: %v", err)
 	}
@@ -393,7 +394,7 @@ func TestMetricsCountsUseIndexWithoutScanningJobs(t *testing.T) {
 	}
 
 	// Status/dispatch lookup stays on the indexes too.
-	if _, ok, err := d.jobIndexFindState(stateFailure); err != nil || !ok {
+	if _, ok, err := d.jobIndex().FindState(stateFailure); err != nil || !ok {
 		t.Fatal("indexed state lookup missed failure jobs")
 	}
 	if got := d.runtime().jobHistoryListings.Load(); got != listings {

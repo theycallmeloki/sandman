@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"sandman/internal/contextpack"
+	"sandman/internal/peer"
 	"sandman/internal/store"
 )
 
@@ -37,7 +38,7 @@ func setupTestDaemon(t *testing.T) (*daemon, string, func()) {
 	_ = st.CreateRepo("spec")
 
 	d := &daemon{
-		reg:     newRegistry(dir, "test-node"),
+		reg:     peer.NewRegistry(dir, "test-node"),
 		state:   dir,
 		name:    "test-node",
 		store:   st,
@@ -45,7 +46,7 @@ func setupTestDaemon(t *testing.T) (*daemon, string, func()) {
 		runner:  &processRunner{},
 		running: map[string]*runningJob{},
 	}
-	d.text = textBackend{nodeName: "test-node", handleNodes: d.handleNodes, handleStats: d.handleStats, handleRun: d.handleRun}
+	d.text = peer.Backend{Version: Version, DockerVersion: dockerVersion, Name: "test-node", Nodes: d.handleNodes, Stats: d.handleStats, Run: d.handleRun}
 	d.mcp = newMCPServer(d)
 
 	// Start on a real TCP port with the shared-port multiplexer
@@ -253,17 +254,17 @@ func TestSharedPortRouting(t *testing.T) {
 	defer conn.Close()
 	w := bufio.NewWriter(conn)
 	r := bufio.NewReader(conn)
-	if err := writeLine(w, "HELLO", ProtoVersion); err != nil {
+	if err := peer.WriteLine(w, "HELLO", peer.ProtoVersion); err != nil {
 		t.Fatalf("text protocol HELLO write failed: %v", err)
 	}
-	okTok, err := readLine(r)
+	okTok, err := peer.ReadLine(r)
 	if err != nil || len(okTok) == 0 || okTok[0] != "OK" {
 		t.Fatalf("text protocol HELLO failed: %v, %v", okTok, err)
 	}
-	if err := writeLine(w, "NODES"); err != nil {
+	if err := peer.WriteLine(w, "NODES"); err != nil {
 		t.Fatalf("text protocol write failed: %v", err)
 	}
-	head, err := readLine(r)
+	head, err := peer.ReadLine(r)
 	if err != nil || len(head) == 0 || head[0] != "NODES" {
 		t.Fatalf("text protocol response invalid: %v, %v", head, err)
 	}

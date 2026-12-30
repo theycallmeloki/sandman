@@ -11,6 +11,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/jobs"
+	"sandman/internal/scheduler"
 )
 
 // runningJob is the handle on an in-flight job's execution; pipeline is the
@@ -221,7 +222,7 @@ func (d *daemon) launchJob(pl pipelineRec, heads []client.Commit, propagated, id
 	go guard(func() {
 		defer func() {
 			if r := recover(); r != nil {
-				d.jobRecovery().SettlePanicked(id)
+				d.settlePanicJob(id)
 				panic(r)
 			}
 		}()
@@ -263,4 +264,26 @@ func (d *daemon) setJobExec(id string, jx *jobExec) {
 		rj.jx = jx
 	}
 	d.jobsMu.Unlock()
+}
+
+type daemonJobSlotGate struct{ *scheduler.Gate }
+
+func (d *daemon) jobGate(pipeline string) daemonJobSlotGate {
+	return daemonJobSlotGate{d.runtime().jobGates.For(pipeline)}
+}
+
+// Enter queues the job and blocks until it is handed the slot. It returns
+// false when a cancel arrived while the job was queued (or raced the slot
+// hand-off): the job never ran, and the slot was released or passed on.
+func (g daemonJobSlotGate) Enter(rj *runningJob) bool {
+	if !g.Gate.Enter(rj.cancelCh) {
+		return false
+	}
+	rj.started.Store(true)
+	if rj.cancelled.Load() {
+		// a cancel raced the hand-off: decline the slot
+		g.Release()
+		return false
+	}
+	return true
 }

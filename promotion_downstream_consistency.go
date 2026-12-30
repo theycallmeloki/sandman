@@ -58,12 +58,12 @@ func (d *daemon) capturePromotionDownstreamConsistency(priorHead, sourceRevision
 			out = append(out, ev)
 			continue
 		}
-		if priorHead == "" || !d.commitProvenanceContains(head, priorHead, map[string]bool{}) {
+		if priorHead == "" || !d.promotionEvidence().Contains(head, priorHead) {
 			ev.Reason = fmt.Sprintf("downstream output revision %s does not derive from destination prior head %s", head, priorHead)
 			out = append(out, ev)
 			continue
 		}
-		if sourceRevision != "" && sourceRevision != priorHead && d.commitProvenanceContains(head, sourceRevision, map[string]bool{}) {
+		if sourceRevision != "" && sourceRevision != priorHead && d.promotionEvidence().Contains(head, sourceRevision) {
 			ev.Reason = fmt.Sprintf("downstream output revision %s derives from promoted source revision %s", head, sourceRevision)
 			out = append(out, ev)
 			continue
@@ -109,20 +109,19 @@ func (d *daemon) verifyRecordedRestoreTarget(pipeline, outBranch, target, remove
 			Reason: fmt.Sprintf("recorded restore target belongs to repo %q, not %q", rec.Repo, pipeline),
 		}}
 	}
-	if !d.commitProvenanceContains(target, restoredHead, map[string]bool{}) {
+	if !d.promotionEvidence().Contains(target, restoredHead) {
 		return "", []client.PromotionGap{{
 			Item: "restore_evidence", ID: target, Pipeline: pipeline,
 			Reason: fmt.Sprintf("recorded restore target %s does not derive from restored revision %s", target, restoredHead),
 		}}
 	}
-	if d.commitProvenanceContains(target, removedHead, map[string]bool{}) {
+	if d.promotionEvidence().Contains(target, removedHead) {
 		return "", []client.PromotionGap{{
 			Item: "restore_evidence", ID: target, Pipeline: pipeline,
 			Reason: fmt.Sprintf("recorded restore target %s derives from removed revision %s", target, removedHead),
 		}}
 	}
-	_, viewGaps := d.promotionViewFiles(rec, "restore")
-	gaps := promotionNormalizeGaps(append(d.promotionAncestryGaps(rec), viewGaps...))
+	gaps := d.promotionEvidence().RestoreGaps(rec)
 	if len(gaps) > 0 {
 		for i := range gaps {
 			if gaps[i].Pipeline == "" {
@@ -136,4 +135,34 @@ func (d *daemon) verifyRecordedRestoreTarget(pipeline, outBranch, target, remove
 	}
 	_ = outBranch
 	return target, nil
+}
+
+func (d *daemon) annotateRollbackDownstreamImpact(destRepo, destBranch, removedHead, restoredHead string, entries []client.PromotionDownstreamEntry, summary *client.PromotionDownstreamSummary) {
+	if removedHead == "" || removedHead == restoredHead {
+		return
+	}
+	for i := range entries {
+		e := &entries[i]
+		pl, err := d.loadPipeline(e.Pipeline)
+		if err != nil || pl == nil {
+			continue
+		}
+		outBranch := pl.Pipeline.OutputBranch
+		if outBranch == "" {
+			outBranch = store.DefaultBranch
+		}
+		head, err := d.store.BranchHead(e.Pipeline, outBranch)
+		if err != nil || head == "" {
+			continue
+		}
+		e.CurrentOutputRevision = head
+		if !d.promotionEvidence().Contains(head, removedHead) {
+			continue
+		}
+		e.Inconsistent = true
+		e.InconsistentReason = fmt.Sprintf(
+			"rollback restores %s@%s to %s, but downstream dataset %s@%s remains at %s derived from removed revision %s; recompute or restore it explicitly",
+			destRepo, destBranch, restoredHead, e.Pipeline, outBranch, head, removedHead)
+		summary.Inconsistent++
+	}
 }

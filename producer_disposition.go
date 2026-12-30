@@ -23,6 +23,8 @@ import (
 
 	"sandman/client"
 	"sandman/internal/disposition"
+	"sandman/internal/jobs"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/quality"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
@@ -307,7 +309,7 @@ func (d *daemon) saveProducerDisposition(rec *disposition.Record) ([]byte, error
 // builder mutates (outcome pointer).
 func cloneJobForDisposition(rec *jobRec) jobRec {
 	cp := *rec
-	cp.Outcome = cloneJobOutcome(rec.Outcome)
+	cp.Outcome = jobs.CloneOutcome(rec.Outcome)
 	return cp
 }
 
@@ -348,7 +350,7 @@ type dispositionJobDigest struct {
 }
 
 func dispositionJobDigestValue(rec *jobRec) string {
-	outcome := cloneJobOutcome(rec.Outcome)
+	outcome := jobs.CloneOutcome(rec.Outcome)
 	planHash := rec.ExecutionPlanHash
 	if planHash == "" && rec.ExecutionPlan != nil {
 		planHash = rec.ExecutionPlan.IdentityHash()
@@ -359,7 +361,7 @@ func dispositionJobDigestValue(rec *jobRec) string {
 		ExecutionStarted: rec.ExecutionStarted, Finished: rec.Finished,
 		Version: rec.Version, SpecCommit: rec.SpecCommit, Manual: rec.Manual,
 		Processed: rec.Processed, Recovered: rec.Recovered, Failed: rec.Failed, Skipped: rec.Skipped,
-		Outcome: outcome, Quality: cloneJobQuality(rec.Quality),
+		Outcome: outcome, Quality: jobrecord.CloneQuality(rec.Quality),
 		QualityContract: rec.QualityContract, ExecutionIdentity: rec.ExecutionIdentity,
 		ExecutionPlanHash: planHash,
 	})
@@ -380,7 +382,7 @@ func (d *daemon) buildProducerDispositionRecordSource(rec *jobRec, source string
 		source = disposition.SourceSettlement
 	}
 	cp := cloneJobForDisposition(rec)
-	finalizeJobOutcome(&cp)
+	jobrecord.FinalizeOutcome(&cp)
 	if cp.Manifest == nil {
 		cp.Manifest = d.buildJobManifest(&cp)
 	}
@@ -461,11 +463,11 @@ func (d *daemon) buildProducerDispositionRecordSource(rec *jobRec, source string
 
 	// Publication evidence.
 	if cp.Outcome == nil {
-		finalizeJobOutcome(&cp)
+		jobrecord.FinalizeOutcome(&cp)
 	}
 	pubOutcome := cp.Outcome.Publication
 	if pubOutcome == "" {
-		pubOutcome = publicationOutcomeDefault(&cp)
+		pubOutcome = jobrecord.PublicationOutcomeDefault(&cp)
 	}
 	lifecycle := cp.Outcome.OutputCommitLifecycle
 	if lifecycle == "" {
@@ -503,12 +505,12 @@ func (d *daemon) buildProducerDispositionRecordSource(rec *jobRec, source string
 
 	// Datums and execution.
 	total, processed, recovered, failed, skipped := assessmentDatumCounts(&cp)
-	partialOutput := promotionProducerPartialOutput(&cp)
+	partialOutput := jobrecord.PartialOutput(&cp)
 	datums := disposition.Datums{
 		Total: total, Processed: processed, Recovered: recovered,
 		Failed: failed, Skipped: skipped, PartialOutput: partialOutput,
 	}
-	execOutcome := executionOutcome(&cp)
+	execOutcome := jobrecord.ExecutionOutcome(&cp)
 	if execOutcome == "" {
 		execOutcome = "failure"
 	}
@@ -821,7 +823,7 @@ func sortedBlocking(in []string) []string {
 // commit. It is called before the terminal job record becomes visible and on
 // recovery; a persistence failure is returned so callers fail closed.
 func (d *daemon) ensureProducerDisposition(rec *jobRec) error {
-	if rec == nil || !terminalJobState(rec.State) || rec.OutputCommit == "" || rec.assessmentDeferred {
+	if rec == nil || !terminalJobState(rec.State) || rec.OutputCommit == "" || rec.AssessmentDeferred {
 		return nil
 	}
 	if d == nil || strings.TrimSpace(d.state) == "" {
@@ -831,7 +833,7 @@ func (d *daemon) ensureProducerDisposition(rec *jobRec) error {
 		return fmt.Errorf("producer disposition: invalid job/output identity %q/%q", rec.ID, rec.OutputCommit)
 	}
 	cp := cloneJobForDisposition(rec)
-	finalizeJobOutcome(&cp)
+	jobrecord.FinalizeOutcome(&cp)
 	repo := cp.Pipeline
 	if d.store != nil {
 		if cm, err := d.store.LoadCommitByID(cp.OutputCommit); err == nil && cm != nil && cm.Repo != "" {
@@ -863,7 +865,7 @@ func (d *daemon) ensureProducerDisposition(rec *jobRec) error {
 	// materializing the new key. The sealed record for the old commit remains
 	// immutable.
 	recForBuild := cloneJobForDisposition(rec)
-	finalizeJobOutcome(&recForBuild)
+	jobrecord.FinalizeOutcome(&recForBuild)
 	if recForBuild.Manifest == nil {
 		recForBuild.Manifest = d.buildJobManifest(&recForBuild)
 	}
@@ -917,7 +919,7 @@ func (d *daemon) persistProducerDispositionForPublication(rec *jobRec, pl pipeli
 		projected = projectedTerminalJob(rec, rec.State, rec.Reason, rec.Finished)
 	}
 	projected.OutputCommit = firstNonEmpty(projected.OutputCommit, commitID)
-	finalizeJobOutcome(&projected)
+	jobrecord.FinalizeOutcome(&projected)
 	// The revision identity is the open managed commit; carry its pipeline
 	// repo if the job record does not name it yet.
 	if projected.Pipeline == "" && pl.Pipeline.Name != "" {

@@ -119,14 +119,20 @@ func (l *Log) HeadSeq() int64 {
 
 // Events returns a copy of all events ordered by ascending seq.
 func (l *Log) Events() []Envelope {
+	_, all, _ := l.Snapshot()
+	return all
+}
+
+// Snapshot reads metadata and retained events from the same log revision.
+func (l *Log) Snapshot() (Meta, []Envelope, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err := l.reloadLocked(); err != nil {
-		return nil
+		return Meta{}, nil, err
 	}
 	out := make([]Envelope, len(l.events))
 	copy(out, l.events)
-	return out
+	return l.meta, out, nil
 }
 
 // HasID reports whether an event with the exact deterministic ID exists.

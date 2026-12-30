@@ -18,6 +18,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -31,8 +32,10 @@ import (
 	"sandman/client"
 	"sandman/internal/backfill"
 	cachepkg "sandman/internal/cache"
+	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
 	"sandman/internal/store"
+	"sandman/internal/worker"
 )
 
 // TestReplayPipelineUpdateCrossFeature is combination 1
@@ -1168,7 +1171,7 @@ func TestCacheRevisionIdentityCrossFeature(t *testing.T) {
 
 	// The host advertises only revision 1. Revision 2 at the same path must
 	// ship full bytes under its own digest, never a cache reference.
-	host := &execHost{Name: "ta-worker", CacheEnabled: true, cacheSet: map[string]struct{}{digest1: {}}}
+	host := &execHost{Name: "ta-worker", CacheEnabled: true, CacheDigests: []string{digest1}}
 	stale := cacheShipFile("input.txt", payload2, host, true)
 	if stale.CacheRef || stale.Digest != digest2 || !bytes.Equal(stale.Data, payload2) {
 		t.Fatalf("revision 2 shipped against revision 1 hint = %+v, want full bytes with digest %s", stale, digest2)
@@ -1184,7 +1187,7 @@ func TestCacheRevisionIdentityCrossFeature(t *testing.T) {
 		Cname: "ta-cache-revision-miss",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "input.txt", Digest: digest2, CacheRef: true}}}},
 	}
-	miss := runExecWithCache("worker-1", missReq, c)
+	miss := worker.Executor{Name: "worker-1", Cache: c}.Run(context.Background(), missReq, nil)
 	if len(miss.MissingInputs) != 1 || miss.MissingInputs[0] != digest2 || len(miss.Outputs) != 0 {
 		t.Fatalf("revision 2 cache miss = %+v, want missing %s and no outputs", miss, digest2)
 	}
@@ -1192,7 +1195,7 @@ func TestCacheRevisionIdentityCrossFeature(t *testing.T) {
 		Cname: "ta-cache-revision-full",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "input.txt", Data: payload2, Digest: digest2}}}},
 	}
-	full := runExecWithCache("worker-1", fullReq, c)
+	full := worker.Executor{Name: "worker-1", Cache: c}.Run(context.Background(), fullReq, nil)
 	if full.Error != "" || full.PrimaryCode != 0 || len(full.Outputs) != 1 || !bytes.Equal(full.Outputs[0].Data, payload2) {
 		t.Fatalf("revision 2 full shipment = %+v, want revision 2 output", full)
 	}
@@ -1200,7 +1203,7 @@ func TestCacheRevisionIdentityCrossFeature(t *testing.T) {
 		Cname: "ta-cache-revision-hit",
 		Sides: []execution.ExecSide{{Name: "in", Files: []execution.ShipFile{{Path: "input.txt", Digest: digest2, CacheRef: true}}}},
 	}
-	got2 := runExecWithCache("worker-1", hitReq, c)
+	got2 := worker.Executor{Name: "worker-1", Cache: c}.Run(context.Background(), hitReq, nil)
 	if got2.Error != "" || len(got2.Outputs) != 1 || !bytes.Equal(got2.Outputs[0].Data, payload2) {
 		t.Fatalf("revision 2 cache hit = %+v, want revision 2 output", got2)
 	}
@@ -1235,13 +1238,13 @@ func TestCacheRevisionIdentityCrossFeature(t *testing.T) {
 		t.Fatalf("identity keys not version-sensitive: v1=%q v2=%q", id1.Key(), id2.Key())
 	}
 	state := datumState{Hash: "h1", Outcome: stateSuccess}
-	state.setExecutionIdentity(id1)
+	state.SetExecutionIdentity(id1)
 	dedup := map[string]datumState{"d1": state}
 	dt := datum{ID: "d1", Hash: "h1"}
-	if !historicalDedupSkip(dedup, false, dt, id1) {
+	if !datumplan.HistoricalHit(dedup, false, dt, id1) {
 		t.Fatal("matching execution identity did not hit historical cache")
 	}
-	if historicalDedupSkip(dedup, false, dt, id2) {
+	if datumplan.HistoricalHit(dedup, false, dt, id2) {
 		t.Fatal("changed pipeline version reused historical cache entry")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/events/notify"
 )
 
 func writeNotificationTestSecret(t *testing.T, state, name, value string) {
@@ -188,6 +189,16 @@ func TestNotificationConfigValidationFilteringAndDeduplication(t *testing.T) {
 	}
 }
 
+func installNotificationManager(t *testing.T, d *daemon, opts notify.Options) {
+	t.Helper()
+	opts.Resolve = d.deliverySecret
+	m, err := notify.Open(filepath.Join(d.state, "notifications"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.runtime().notifyMgr = m
+}
+
 func TestNotificationRetriesRestartRedactionAndBoundedDead(t *testing.T) {
 	state := t.TempDir()
 	const sentinel = "sk-SENTINEL-delivery-987654"
@@ -228,15 +239,12 @@ func TestNotificationRetriesRestartRedactionAndBoundedDead(t *testing.T) {
 			{ID: "dead", Type: "webhook", Enabled: true, Events: []string{"job.warning"}, URL: server.URL + "/dead"},
 		},
 	}
+	t0 := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	opts := notify.Options{Now: func() time.Time { return t0 }}
+	installNotificationManager(t, d, opts)
 	if _, err := d.setNotificationConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	t0 := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
-	m, err := d.notificationManager()
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.now = func() time.Time { return t0 }
 	if added, err := d.emitNotificationEvent(client.NotificationEvent{
 		ID: "job:retry-1:failure", Type: "job.failed", Pipeline: "p", JobID: "retry-1", State: "failure",
 		Reason: "failed with " + sentinel,
@@ -275,6 +283,7 @@ func TestNotificationRetriesRestartRedactionAndBoundedDead(t *testing.T) {
 	// Restart mid-retry: persisted attempt count/backoff and pending state
 	// survive; duplicate event enqueue after restart is ignored.
 	restarted := newQuotaTestDaemon(state)
+	installNotificationManager(t, restarted, opts)
 	addedAgain, err := restarted.emitNotificationEvent(client.NotificationEvent{
 		ID: "job:retry-1:failure", Type: "job.failed", JobID: "retry-1", State: "failure", Reason: "dup",
 	})
@@ -299,11 +308,6 @@ func TestNotificationRetriesRestartRedactionAndBoundedDead(t *testing.T) {
 
 	// Bounded retries: always-failing endpoint stops at maxAttempts (3) and
 	// becomes dead; later dispatches attempt nothing, and errors stay redacted.
-	restartedM, err := restarted.notificationManager()
-	if err != nil {
-		t.Fatal(err)
-	}
-	restartedM.now = func() time.Time { return t0 }
 	if added, err := restarted.emitNotificationEvent(client.NotificationEvent{
 		ID: "job:dead-1:warning", Type: "job.warning", JobID: "dead-1", State: "warning", Reason: "warn",
 	}); err != nil || added != 1 {
@@ -366,22 +370,18 @@ func TestNotificationEmailTemplateAndFailureRedaction(t *testing.T) {
 			Email:     &client.NotificationEmail{Host: "smtp.example.test", From: "sandman@example.test", To: []string{"ops@example.test"}, Username: "sandman"},
 		}},
 	}
-	if _, err := d.setNotificationConfig(cfg); err != nil {
-		t.Fatal(err)
-	}
-	m, err := d.notificationManager()
-	if err != nil {
-		t.Fatal(err)
-	}
 	t0 := time.Date(2026, 12, 19, 1, 0, 0, 0, time.UTC)
-	m.now = func() time.Time { return t0 }
 	var gotHost, gotUser, gotPass, gotFrom, gotMsg string
 	var gotTo []string
 	emailErr := error(nil)
-	m.emailSend = func(host string, port int, username, password, from string, to []string, msg []byte) error {
+	send := func(host string, port int, username, password, from string, to []string, msg []byte) error {
 		gotHost, gotUser, gotPass, gotFrom, gotMsg = host, username, password, from, string(msg)
 		gotTo = append([]string(nil), to...)
 		return emailErr
+	}
+	installNotificationManager(t, d, notify.Options{Now: func() time.Time { return t0 }, SendEmail: send})
+	if _, err := d.setNotificationConfig(cfg); err != nil {
+		t.Fatal(err)
 	}
 	// First delivery succeeds; template output and headers are observable.
 	if added, err := d.emitNotificationEvent(client.NotificationEvent{

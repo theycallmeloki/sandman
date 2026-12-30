@@ -22,6 +22,7 @@ import (
 	"sandman/client"
 	"sandman/internal/backfill"
 	"sandman/internal/execution"
+	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/runner"
 )
 
@@ -132,7 +133,7 @@ func (d *daemon) backfillHistoricalJobs(pipeline, commit string) ([]client.Backf
 	if pipeline == "" || commit == "" {
 		return nil, fmt.Errorf("backfill job bindings: pipeline and commit are required")
 	}
-	page, err := d.queryJobs(jobQuery{Pipeline: pipeline, InputCommits: []string{commit}, Full: true})
+	page, err := d.jobIndex().List(jobindex.Query{Pipeline: pipeline, InputCommits: []string{commit}, Full: true})
 	if err != nil {
 		return nil, err
 	}

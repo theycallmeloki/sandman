@@ -121,7 +121,7 @@ func writeRawJobRecord(t *testing.T, d *daemon, rec *jobRec) {
 	if err := os.WriteFile(filepath.Join(dir, "job.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d.clearJobIndex()
+	d.jobIndex().Clear()
 }
 
 func loadProducerDispositionForTest(t *testing.T, d *daemon, repo, commitID, jobID string) (*disposition.Record, []byte) {

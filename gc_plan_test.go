@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/publication"
 )
 
@@ -113,7 +114,7 @@ func TestGCPlanDryRunReachabilityAndNoSideEffects(t *testing.T) {
 	writeStorageFixture(t, filepath.Join(state, "jobs", "jold", "view", "file"), 4, time.Time{})
 	writeStorageFixture(t, filepath.Join(state, "jobs", "jnew", "out", "file"), 8, time.Time{})
 	writeStorageFixture(t, filepath.Join(state, "jobs", "jrun", "out", "file"), 7, time.Time{})
-	if err := writeJobIndexFile(d.jobIndexPath(), map[string]client.Job{
+	if err := jobindex.WriteFile(d.jobIndex().Path(), map[string]client.Job{
 		"jold": {ID: "jold", Pipeline: "p", State: "success", Finished: old.Format(time.RFC3339Nano)},
 		"jnew": {ID: "jnew", Pipeline: "p", State: "success", Finished: now.Format(time.RFC3339Nano)},
 		"jrun": {ID: "jrun", Pipeline: "p", State: "running", Started: old.Format(time.RFC3339Nano)},

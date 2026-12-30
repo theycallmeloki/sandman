@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	jobrecord "sandman/internal/jobs/record"
 )
 
 // markPipelineFailed records a pipeline-level failure with a reason; the
@@ -74,7 +75,7 @@ func (d *daemon) recordPipelineQuality(name string, q *client.JobQuality) {
 	if err != nil {
 		return
 	}
-	rec.LastQuality = cloneJobQuality(q)
+	rec.LastQuality = jobrecord.CloneQuality(q)
 	if err := d.persistPipeline(rec, "quality status"); err != nil {
 		log.Printf("pipeline %s: quality status persistence: %v", rec.Pipeline.Name, err)
 	}

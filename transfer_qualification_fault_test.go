@@ -34,6 +34,7 @@ import (
 	"sandman/client"
 	cachepkg "sandman/internal/cache"
 	"sandman/internal/execution"
+	"sandman/internal/worker"
 )
 
 const qualStageBufferLimit = 64 * 1024
@@ -312,7 +313,7 @@ type qualStaticPartFetcher struct {
 	calls atomic.Int64
 }
 
-func (f *qualStaticPartFetcher) fetchPart(_ context.Context, digest string, w io.Writer) error {
+func (f *qualStaticPartFetcher) FetchPart(_ context.Context, digest string, w io.Writer) error {
 	f.calls.Add(1)
 	data, ok := f.parts[digest]
 	if !ok {
@@ -384,14 +385,14 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 		sf := execution.ShipFile{Path: "input.bin", Digest: digest, Size: int64(len(payload)), Parts: []execution.ShipPart{part}}
 
 		fake, started, release := newQualGatedObjectServer(t, digest, payload, 16<<10)
-		dl := newInputDownloader(fake.URL, authConfig{}, "")
+		dl := worker.NewDownloader(fake.URL, nil)
 		cacheDir := t.TempDir()
 		cache, err := cachepkg.Open(cachepkg.Config{Dir: cacheDir, MaxBytes: 1 << 20})
 		if err != nil {
 			t.Fatalf("open worker cache: %v", err)
 		}
-		tracker := newWorkerShutdownTracker()
-		workerSrv := httptest.NewServer(workerExecHandlerWithDownloaderAndTracker("worker-a", "", cache, dl, tracker))
+		tracker := worker.NewTracker()
+		workerSrv := httptest.NewServer(worker.Executor{Name: "worker-a", Cache: cache, Downloader: dl, Tracker: tracker})
 		t.Cleanup(workerSrv.Close)
 
 		body, err := json.Marshal(execution.ExecRequest{
@@ -421,10 +422,10 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 
 		<-started
 		qualWaitFor(t, 5*time.Second, "worker request tracked in-flight", func() bool {
-			active, _ := tracker.snapshot()
+			active, _ := tracker.Snapshot()
 			return active == 1
 		})
-		tracker.beginDrain()
+		tracker.BeginDrain()
 
 		req2, err := http.NewRequest(http.MethodPost, workerSrv.URL+"/exec", strings.NewReader(`{}`))
 		if err != nil {
@@ -461,7 +462,7 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if !tracker.wait(ctx) {
+		if !tracker.Wait(ctx) {
 			t.Fatal("worker tracker did not drain after in-flight transfer completed")
 		}
 		t.Logf("observed worker drain: in-flight bytes=%d output_bytes=%d cache_entries=%d new_work_status=%d",
@@ -476,7 +477,7 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 
 		fake, started, release := newQualGatedObjectServer(t, digest, payload, 16<<10)
 		defer release()
-		dl := newInputDownloader(fake.URL, authConfig{}, "")
+		dl := worker.NewDownloader(fake.URL, nil)
 		cacheDir := t.TempDir()
 		cache, err := cachepkg.Open(cachepkg.Config{Dir: cacheDir, MaxBytes: 1 << 20})
 		if err != nil {
@@ -487,8 +488,8 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		errCh := make(chan error, 1)
 		go func() {
-			missing, merr := materializeShippedFile(dst, sf, materializeOptions{
-				ctx: ctx, cache: cache, fetcher: dl, nodeName: "worker-a",
+			missing, merr := worker.MaterializeFile(dst, sf, worker.InputOptions{
+				Context: ctx, Cache: cache, Fetcher: dl, NodeName: "worker-a",
 			})
 			if merr == nil && missing {
 				merr = errors.New("unexpected cache miss")
@@ -517,8 +518,8 @@ func TestTransferQualificationWorkerInterruption(t *testing.T) {
 		// Retry with the complete part stream; the materialized destination
 		// and cache entry are exact.
 		fetcher := &qualStaticPartFetcher{parts: map[string][]byte{digest: payload}}
-		missing, err := materializeShippedFile(dst, sf, materializeOptions{
-			ctx: context.Background(), cache: cache, fetcher: fetcher, nodeName: "worker-a",
+		missing, err := worker.MaterializeFile(dst, sf, worker.InputOptions{
+			Context: context.Background(), Cache: cache, Fetcher: fetcher, NodeName: "worker-a",
 		})
 		if err != nil || missing {
 			t.Fatalf("retry materialize = missing=%t err=%v", missing, err)
@@ -1130,7 +1131,7 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 		sf := execution.ShipFile{Path: path, Digest: digests[i], Size: int64(len(payloads[i])),
 			Parts: []execution.ShipPart{{Digest: digests[i], Size: int64(len(payloads[i]))}}}
 		dst := filepath.Join(t.TempDir(), path)
-		missing, err := materializeShippedFile(dst, sf, materializeOptions{cache: cache, fetcher: fetcher, nodeName: "worker-cache"})
+		missing, err := worker.MaterializeFile(dst, sf, worker.InputOptions{Cache: cache, Fetcher: fetcher, NodeName: "worker-cache"})
 		if err != nil || missing {
 			t.Fatalf("materialize payload %d: missing=%t err=%v", i, missing, err)
 		}
@@ -1146,9 +1147,9 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 	// Touch payload 0 via a CacheRef so payload 1 becomes least-recently used.
 	now = now.Add(time.Second)
 	touchDst := filepath.Join(t.TempDir(), "touch.bin")
-	missing, err := materializeShippedFile(touchDst, execution.ShipFile{
+	missing, err := worker.MaterializeFile(touchDst, execution.ShipFile{
 		Path: "touch.bin", Digest: digests[0], Size: int64(len(payloads[0])), CacheRef: true,
-	}, materializeOptions{cache: cache, nodeName: "worker-cache"})
+	}, worker.InputOptions{Cache: cache, NodeName: "worker-cache"})
 	if err != nil || missing {
 		t.Fatalf("cache touch: missing=%t err=%v", missing, err)
 	}
@@ -1180,9 +1181,9 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 	// full content reshipping materializes it and caches it again.
 	missDir := t.TempDir()
 	missDst := filepath.Join(missDir, "miss.bin")
-	missing, err = materializeShippedFile(missDst, execution.ShipFile{
+	missing, err = worker.MaterializeFile(missDst, execution.ShipFile{
 		Path: "miss.bin", Digest: digests[1], Size: int64(len(payloads[1])), CacheRef: true,
-	}, materializeOptions{cache: cache, nodeName: "worker-cache"})
+	}, worker.InputOptions{Cache: cache, NodeName: "worker-cache"})
 	if err != nil || !missing {
 		t.Fatalf("evicted CacheRef = missing=%t err=%v, want missing", missing, err)
 	}
@@ -1228,8 +1229,8 @@ func TestTransferQualificationCacheReclamation(t *testing.T) {
 	faultDst := filepath.Join(faultDstDir, "fault.bin")
 	faultShip := execution.ShipFile{Path: "fault.bin", Digest: faultDigest, Size: int64(len(faultPayload)),
 		Parts: []execution.ShipPart{{Digest: faultDigest, Size: int64(len(faultPayload))}}}
-	missing, err = materializeShippedFile(faultDst, faultShip, materializeOptions{
-		cache: reopened, fetcher: faultFetcher, nodeName: "worker-cache",
+	missing, err = worker.MaterializeFile(faultDst, faultShip, worker.InputOptions{
+		Cache: reopened, Fetcher: faultFetcher, NodeName: "worker-cache",
 	})
 	if err != nil || missing {
 		t.Fatalf("materialize with cache write fault: missing=%t err=%v", missing, err)

@@ -1,27 +1,26 @@
 package main
 
-// Job record persistence: the single durable job-record writer, its
-// error-propagating and worker-facing wrappers, and the job.json reader.
+// The daemon coordinates job saves and deletions with evidence, indexes,
+// lifecycle events, and worker notifications.
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
+
+	jobrecord "sandman/internal/jobs/record"
+	"sandman/internal/store"
 )
 
-func (d *daemon) jobDir(id string) string {
-	return filepath.Join(d.state, "jobs", id)
-}
+type jobRec = jobrecord.Job
+type datumRef = store.DatumRef
+type datumState = jobrecord.DatumState
+type datumCacheDecision = jobrecord.CacheDecision
+type fileRef = jobrecord.FileRef
 
-func (d *daemon) loadJobRec(id string) (*jobRec, error) {
-	b, err := os.ReadFile(filepath.Join(d.jobDir(id), "job.json"))
-	if err != nil {
-		return nil, err
-	}
-	return decodeJobRec(b)
-}
+func (d *daemon) jobFiles() jobrecord.Files             { return jobrecord.NewFiles(d.state) }
+func (d *daemon) jobDir(id string) string               { return d.jobFiles().Dir(id) }
+func (d *daemon) loadJobRec(id string) (*jobRec, error) { return d.jobFiles().Load(id) }
 
 func (d *daemon) saveJob(rec *jobRec) (err error) {
 	defer func() {
@@ -31,45 +30,19 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 			d.recordMetadataWriteFailure()
 		}
 	}()
-	// A persisted plan must be valid and carry its recorded identity hash
-	// before any manifest or record bytes are derived from it.
-	if rec.ExecutionPlan != nil {
-		if err := rec.ExecutionPlan.Validate(); err != nil {
-			return fmt.Errorf("job %s: invalid executionPlan: %w", rec.ID, err)
-		}
-		hash := rec.ExecutionPlan.IdentityHash()
-		if hash == "" {
-			return fmt.Errorf("job %s: executionPlan has no identity hash", rec.ID)
-		}
-		if rec.ExecutionPlanHash != "" && rec.ExecutionPlanHash != hash {
-			return fmt.Errorf("job %s: executionPlanHash mismatch: got %s, want %s", rec.ID, rec.ExecutionPlanHash, hash)
-		}
-		rec.ExecutionPlanHash = hash
-	} else if rec.ExecutionPlanHash != "" {
-		return fmt.Errorf("job %s: executionPlanHash is present without executionPlan", rec.ID)
-	}
-	// Stamp the job's published output commit onto each recorded per-datum
-	// result that does not already carry one. The per-datum mapping stays
-	// owned by this job; a carried replay result keeps its original source
-	// fields and only gains this job's output commit when it had none.
-	if rec.OutputCommit != "" {
-		for id, st := range rec.DatumResults {
-			if st.OutputCommit == "" {
-				st.OutputCommit = rec.OutputCommit
-				rec.DatumResults[id] = st
-			}
-		}
+	if err := rec.Prepare(); err != nil {
+		return err
 	}
 	// Every terminal job carries the explicit three-dimensional outcome
 	// and an immutable reproducibility manifest, assigned once and
 	// preserved across retries/restarts by subsequent saves.
 	if terminalJobState(rec.State) {
-		finalizeJobOutcome(rec)
+		jobrecord.FinalizeOutcome(rec)
 		if rec.Manifest == nil {
 			rec.Manifest = d.buildJobManifest(rec)
 		}
 		if rec.Usage == nil {
-			rec.Usage = computeJobUsage(rec)
+			rec.Usage = jobrecord.ComputeUsage(rec)
 			if rec.Usage != nil && !jobIsHistoricalRec(rec) {
 				if err := d.accumulatePipelineUsage(rec.Pipeline, rec.Usage); err != nil {
 					log.Printf("job %s: accumulate pipeline usage: %v", rec.ID, err)
@@ -95,24 +68,7 @@ func (d *daemon) saveJob(rec *jobRec) (err error) {
 			return err
 		}
 	}
-	b, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	// atomic write: a concurrent reader (the trigger dedup's mustListJobs,
-	// flushes, listings) must see the record complete or not at all — a
-	// plain WriteFile lets a racing read decode a half-written record and
-	// silently drop the job, which makes the duplicate-pairing guard miss
-	// (two triggers for the same input set)
-	dir := d.jobDir(rec.ID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp := filepath.Join(dir, "job.json.tmp")
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, "job.json")); err != nil {
+	if err := d.jobFiles().Write(rec); err != nil {
 		return err
 	}
 	// mirror the record's activity into the in-memory indexes before any
@@ -187,4 +143,42 @@ func (d *daemon) recordPersistenceFailure(pipeline, reason string) {
 		d.recordMetadataWriteFailure()
 		log.Printf("persistence failure: pipeline %s: record failed state: %v", pipeline, err)
 	}
+}
+
+func (d *daemon) observeJobIndex(rec *jobRec) {
+	if rec != nil && rec.ID != "" {
+		d.jobIndex().Put(rec.Listing())
+	}
+}
+
+// deleteJob removes a job's record. Deleting a job — even one whose
+// execution is still running — must not leave its output commit stuck
+// open: the job is first cancelled so its in-flight work settles and the
+// output revision is finalized with whatever output was produced so far,
+// then the job's record and logs are removed. A deleted job is no longer
+// inspectable, and its output commit transitions to the finished state
+// within a short window after the deletion.
+func (d *daemon) deleteJob(id string) error {
+	if _, err := d.inspectJob(id); err != nil {
+		return err
+	}
+	if err := d.jobCancellation().Cancel(id); err != nil {
+		return err
+	}
+	rec, _ := d.loadJobRec(id)
+	if err := d.guardProducerDispositionForJobID(id, rec); err != nil {
+		return fmt.Errorf("job %s: persist producer disposition before deletion: %w", id, err)
+	}
+	d.removeJobLogs(id)
+	err := os.RemoveAll(d.jobDir(id))
+	d.deleteJobArtifacts(id)
+	d.jobIndex().Remove(id)
+	// a job deleted while still queued never writes a terminal record (its
+	// settle path refuses to resurrect a removed record), so release its
+	// active key and its output-commit link here: an explicitly deleted
+	// job must neither suppress a later wave nor resolve a producer.
+	d.activeJobs().Remove(id)
+	d.outputJobs().Remove(id)
+	d.observeProvenanceJobDeleted(rec)
+	return err
 }

@@ -11,6 +11,7 @@ import (
 
 	"sandman/internal/backup"
 	"sandman/internal/migrations"
+	"sandman/internal/peer"
 )
 
 func readNamingFile(t *testing.T, rel string) string {
@@ -105,8 +106,8 @@ func TestProductNamingConsistencyAcrossSurfaces(t *testing.T) {
 
 	// Compatibility identifiers remain unchanged even though the display name
 	// is Sandman: protocol version, backup format, metadata/migration formats.
-	if ProtoVersion != "sandman/0.1" {
-		t.Errorf("ProtoVersion = %q, want sandman/0.1", ProtoVersion)
+	if peer.ProtoVersion != "sandman/0.1" {
+		t.Errorf("ProtoVersion = %q, want sandman/0.1", peer.ProtoVersion)
 	}
 	if backup.ManifestFormat != "sandman-backup" {
 		t.Errorf("backup.ManifestFormat = %q, want sandman-backup", backup.ManifestFormat)

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/dataset"
 	"sandman/internal/execution"
 	"sandman/internal/quality"
 )
@@ -159,8 +160,8 @@ func TestRevisionCompareUnchangedCompatibleRevision(t *testing.T) {
 		out.Head.Commit != c1.ID || out.BaseSource != "explicit" || out.Truncated || !out.Complete {
 		t.Fatalf("comparison header = %+v", out)
 	}
-	if out.Bounds.JobsLimit != datasetDefaultJobsLimit || out.Bounds.MaxFiles != profileDefaultMaxFiles ||
-		out.Bounds.MaxRows != profileDefaultMaxRows || out.Bounds.MaxBytes != profileDefaultMaxBytes {
+	if out.Bounds.JobsLimit != datasetDefaultJobsLimit || out.Bounds.MaxFiles != dataset.DefaultProfileFiles ||
+		out.Bounds.MaxRows != dataset.DefaultProfileRows || out.Bounds.MaxBytes != dataset.DefaultProfileBytes {
 		t.Fatalf("comparison bounds = %+v", out.Bounds)
 	}
 	if out.Assessment.Base == nil || out.Assessment.Head == nil ||

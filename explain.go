@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/store"
 )
 
@@ -64,7 +65,7 @@ func (d *daemon) scanJobRecsBounded() ([]jobRec, bool) {
 		if err != nil {
 			continue
 		}
-		rec, err := decodeJobRec(b)
+		rec, err := jobrecord.Decode(b)
 		if err != nil {
 			continue
 		}
@@ -840,7 +841,7 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 		Started:             rec.Started,
 		ExecutionStarted:    rec.ExecutionStarted,
 		Finished:            rec.Finished,
-		Phases:              jobPhasesFromRec(rec),
+		Phases:              jobrecord.Phases(rec),
 		QueueAgeSeconds:     explainQueueAge(rec, nowT),
 		RunDurationSeconds:  explainRunDuration(rec, nowT),
 		InputBindingVersion: rec.InputBindingVersion,
@@ -1293,9 +1294,7 @@ func (d *daemon) workerPeerInfo(name string) (version, docker string) {
 	if d.reg == nil {
 		return "", ""
 	}
-	d.reg.mu.Lock()
-	defer d.reg.mu.Unlock()
-	if p := d.reg.peers[name]; p != nil {
+	if p, ok := d.reg.Lookup(name); ok {
 		return p.Version, p.Docker
 	}
 	return "", ""

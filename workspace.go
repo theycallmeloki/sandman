@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"sandman/client"
+	"sandman/internal/statefile"
 	"sandman/internal/stateinventory"
 	"sandman/internal/store"
 	"sandman/internal/workspace"
@@ -87,12 +88,12 @@ func (d *daemon) workspaceStoreDir() string {
 }
 
 func writeWorkspaceRecord(dir string, rec workspace.Record) error {
-	return writeStateJSONAtomic(filepath.Join(dir, rec.Definition.Name+".json"), rec)
+	return statefile.WriteJSON(filepath.Join(dir, rec.Definition.Name+".json"), rec)
 }
 
 func writeWorkspaceOwnership(dir string, own client.WorkspaceOwnership) error {
 	own.SchemaVersion = client.WorkspaceSchemaVersion
-	return writeStateJSONAtomic(filepath.Join(dir, workspace.OwnershipFileName), own)
+	return statefile.WriteJSON(filepath.Join(dir, workspace.OwnershipFileName), own)
 }
 
 func loadWorkspaceState(dir string) (*workspaceState, error) {

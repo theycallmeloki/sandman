@@ -115,12 +115,7 @@ func SelectExpiredScheduleArtifacts(artifacts []ScheduleArtifact, now time.Time,
 		}
 		candidates = append(candidates, a)
 	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if !candidates[i].ModTime.Equal(candidates[j].ModTime) {
-			return candidates[i].ModTime.After(candidates[j].ModTime)
-		}
-		return candidates[i].Name > candidates[j].Name
-	})
+	orderScheduleArtifacts(candidates)
 	if len(candidates) <= 1 {
 		return nil, nil
 	}
@@ -155,4 +150,13 @@ func SelectExpiredScheduleArtifacts(artifacts []ScheduleArtifact, now time.Time,
 		}
 	}
 	return removed, nil
+}
+
+func orderScheduleArtifacts(candidates []ScheduleArtifact) {
+	sort.Slice(candidates, func(i, j int) bool {
+		if !candidates[i].ModTime.Equal(candidates[j].ModTime) {
+			return candidates[i].ModTime.After(candidates[j].ModTime)
+		}
+		return candidates[i].Name > candidates[j].Name
+	})
 }
