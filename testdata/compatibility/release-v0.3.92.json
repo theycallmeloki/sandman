@@ -9,7 +9,7 @@
     "linux-amd64": {
       "asset": "sandman-linux-amd64",
       "checksumAsset": "sandman-linux-amd64.sha256",
-      "sha256": "8e48225317fcd11c0ec1214cec71b65a2d8e59f983ef38e3056fd1c965bea265"
+      "sha256": "c4e67a57a094eff1d007eb59b7a5bf50fd0eb43b66d20423029043f353b41b2e"
     }
   }
 }
