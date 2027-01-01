@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"sandman/client"
+	jobexplain "sandman/internal/jobs/explain"
 	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/store"
 )
@@ -31,7 +32,6 @@ const (
 	explainMaxChainWalk      = 10000
 	explainMaxBranches       = 1000
 	explainMaxProvenance     = 50
-	explainMaxFailedDatums   = 10
 	explainMaxHosts          = 500
 )
 
@@ -443,86 +443,23 @@ func (d *daemon) explainJobBlockers(rec *jobRec, pl *pipelineRec, allJobs []jobR
 
 // explainJobDatumDedup selects the immutable per-datum evidence recorded
 // on the job when present; only legacy records with no DatumResults fall
-// back to the job's dedup view (isolated for historical jobs).
+// back to the job's live dedup view (isolated for historical jobs). The live
+// lookup stays in the daemon.
 func (d *daemon) explainJobDatumDedup(rec *jobRec) map[string]datumState {
-	if rec != nil && len(rec.DatumResults) > 0 {
-		return rec.DatumResults
-	}
-	return d.loadJobDedup(rec)
+	return jobexplain.DatumDedup(rec, func() map[string]datumState {
+		return d.loadJobDedup(rec)
+	})
 }
 
 // explainJobDatumResults returns the job's sorted immutable datum→output
 // reference list for audit/explain. New records always answer from
 // rec.DatumResults; legacy records reconstruct what the dedup view knows.
 func (d *daemon) explainJobDatumResults(rec *jobRec) []client.ManifestDatumResult {
-	return manifestDatumResultsFor(rec, d.explainJobDatumDedup(rec))
+	return jobexplain.DatumResults(rec, d.explainJobDatumDedup(rec))
 }
 
 func (d *daemon) explainJobAttempts(rec *jobRec) client.ExplainAttempts {
-	out := client.ExplainAttempts{FailedDatums: []client.ExplainFailedDatum{}}
-	dedup := d.explainJobDatumDedup(rec)
-	idSet := map[string]bool{}
-	for _, id := range rec.DatumIDs {
-		idSet[id] = true
-	}
-	for id := range rec.DatumStates {
-		idSet[id] = true
-	}
-	ids := make([]string, 0, len(idSet))
-	for id := range idSet {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	if len(ids) == 0 {
-		out.Succeeded = rec.Processed
-		out.Recovered = rec.Recovered
-		out.Failed = rec.Failed
-		out.Skipped = rec.Skipped
-		out.DatumCount = rec.Processed + rec.Recovered + rec.Failed + rec.Skipped
-		if out.DatumCount > 0 && out.Failed > 0 {
-			out.MaxTries = 1
-		}
-		return out
-	}
-	out.DatumCount = len(ids)
-	for _, id := range ids {
-		st := dedup[id]
-		outcome := rec.DatumStates[id]
-		if outcome == "" {
-			outcome = st.Outcome
-		}
-		tries := st.Tries
-		if tries <= 0 && outcome != "" && outcome != stateSkipped && outcome != stateRunning {
-			tries = 1
-		}
-		if tries > out.MaxTries {
-			out.MaxTries = tries
-		}
-		if tries > 1 {
-			out.Retried++
-		}
-		switch outcome {
-		case stateSuccess:
-			out.Succeeded++
-		case stateRecovered:
-			out.Recovered++
-		case stateFailed, stateFailure:
-			out.Failed++
-			if len(out.FailedDatums) < explainMaxFailedDatums {
-				out.FailedDatums = append(out.FailedDatums, client.ExplainFailedDatum{
-					ID:      id,
-					Outcome: outcome,
-					Tries:   tries,
-					Reason:  st.Reason,
-				})
-			} else {
-				out.FailedDatumsTruncated = true
-			}
-		case stateSkipped:
-			out.Skipped++
-		}
-	}
-	return out
+	return jobexplain.Attempts(rec, d.explainJobDatumDedup(rec))
 }
 
 func (d *daemon) explainLogTail(jobID string) client.ExplainLogTail {

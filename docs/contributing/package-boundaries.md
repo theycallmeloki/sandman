@@ -51,7 +51,7 @@ Other module imports are disallowed.
 `scripts/release-check.sh`):
 
 - `TestArchitectureBoundaryPackages` — dependency-light packages
-  (`internal/execution`, `internal/datum`, `internal/jobs`, `internal/backfill`,
+  (`internal/execution`, `internal/datum`, `internal/jobs`, `internal/jobs/explain`, `internal/backfill`,
   `internal/cache`, `internal/transactions`, `internal/recovery`,
   `internal/retention`, `internal/publication`, `internal/project`,
   `internal/watch`, `internal/hoststats`, `internal/placement`) must not import
@@ -129,6 +129,11 @@ guard above are denied at the root so extraction does not silently regress.
   validation, file access, and client projections. The daemon coordinates
   terminal evidence before saving and updates indexes after publication.
   Startup repair can read raw evidence, while normal reads validate the plan.
+- [Job explain projections](../../internal/jobs/explain/) own the pure
+  immutable datum-evidence precedence, sorted datum-result formatting, and
+  attempt aggregation. The daemon keeps live state lookups such as the legacy
+  pipeline dedup table and supplies them to the projections. Explain output
+  ordering and immutable evidence always win over later live state.
 - Each daemon owns a [job index](../../internal/jobs/index/). The daemon
   supplies projections of authoritative job records. The index serializes
   in-memory updates with log appends and handles filtering and pagination.
@@ -192,6 +197,7 @@ Prefer the existing package that owns the behavior:
 | Execution plans, immutable input bindings, request identity, incremental cache explanations | `internal/execution` |
 | Datum enumeration, execution identity, cache decisions and replay verification | `internal/datum` |
 | Job settlement policy, outcomes, record and publication ordering | `internal/jobs` |
+| Job explain datum dedup, result and attempt projections | `internal/jobs/explain` |
 | Publication delivery ordering and recovery ledger | `internal/publication` |
 | Retention and GC planning, durable evidence-reference scanning | `internal/retention` |
 | State root registry and generated state-ownership doc | `internal/stateinventory` |

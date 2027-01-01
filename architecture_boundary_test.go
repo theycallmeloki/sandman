@@ -21,6 +21,7 @@ var architectureBoundaryPackages = []string{
 	"internal/execution",
 	"internal/datum",
 	"internal/jobs",
+	"internal/jobs/explain",
 	"internal/backfill",
 	"internal/cache",
 	"internal/transactions",
@@ -181,6 +182,9 @@ var extractedRootHelperSymbols = map[string]bool{
 	"jobEvidenceRecord":                 true,
 	"jobEvidenceFileRef":                true,
 	"jobEvidenceDatumState":             true,
+	"manifestDatumFileRefs":             true,
+	"manifestDatumResult":               true,
+	"manifestDatumResultsFor":           true,
 }
 
 // TestArchitectureBoundaryImportDirections enforces the module import
