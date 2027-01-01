@@ -18,7 +18,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/dataset"
-	datumplan "sandman/internal/datum"
+	"sandman/internal/investigation"
 	"sandman/internal/revision"
 	"sandman/internal/store"
 )
@@ -151,7 +151,14 @@ func (d *daemon) datasetTrace(repo, ref, rawPath string, logsLimit, versionsLimi
 				out.Inputs = append(out.Inputs, d.traceInputForBinding(client.ManifestInput{Commit: id}, addGap))
 			}
 		}
-		worker := traceWorkerFrom(prec)
+		worker := investigation.TraceWorkerFrom(investigation.TraceWorkerInput{
+			Worker:       prec.Worker,
+			WorkerKind:   prec.WorkerKind,
+			WorkerLabels: prec.WorkerLabels,
+			Image:        prec.Image,
+			ImageDigest:  prec.ImageDigest,
+			Manifest:     prec.Manifest,
+		})
 		if worker.Identity == "" {
 			addGap("missing_worker", prec.ID, fmt.Sprintf("job %s has no recorded worker identity", prec.ID))
 		}
@@ -284,83 +291,6 @@ func (d *daemon) traceInputForBinding(b client.ManifestInput, addGap func(code, 
 	return in
 }
 
-func traceWorkerFrom(rec *jobRec) client.TraceWorker {
-	w := client.TraceWorker{
-		Identity: rec.Worker,
-		Kind:     rec.WorkerKind,
-		Labels:   append([]string{}, rec.WorkerLabels...),
-		Image:    rec.Image,
-	}
-	if rec.ImageDigest != nil {
-		d := *rec.ImageDigest
-		w.ImageDigest = &d
-	}
-	if m := rec.Manifest; m != nil {
-		if m.Worker.Identity != "" {
-			w.Identity = m.Worker.Identity
-		}
-		if m.Worker.Kind != "" {
-			w.Kind = m.Worker.Kind
-		}
-		w.Labels = append([]string{}, m.Worker.Labels...)
-		if m.ImageDigest != nil {
-			d := *m.ImageDigest
-			w.ImageDigest = &d
-		}
-		if w.Image == "" {
-			w.Image = m.Transform.Image
-		}
-	}
-	if w.Labels == nil {
-		w.Labels = []string{}
-	}
-	return w
-}
-
-func traceTransformFrom(tr *client.Transform) *client.ManifestTransform {
-	if tr == nil {
-		return nil
-	}
-	mt := &client.ManifestTransform{
-		Hash:               datumplan.TransformHash(tr),
-		Image:              tr.Image,
-		Cmd:                append([]string{}, tr.Cmd...),
-		Workdir:            tr.Workdir,
-		User:               tr.User,
-		AcceptReturnCode:   tr.AcceptReturnCode,
-		DatumTries:         tr.DatumTries,
-		DatumTimeout:       tr.DatumTimeout,
-		JobTimeout:         tr.JobTimeout,
-		QueueTimeout:       tr.QueueTimeout,
-		PlacementTimeout:   tr.PlacementTimeout,
-		PreparationTimeout: tr.PreparationTimeout,
-		EvaluationTimeout:  tr.EvaluationTimeout,
-		PublicationTimeout: tr.PublicationTimeout,
-		TotalTimeout:       tr.TotalTimeout,
-	}
-	envSet := map[string]bool{}
-	for k := range tr.Env {
-		envSet[k] = true
-	}
-	for k := range reservedEnv {
-		envSet[k] = true
-	}
-	mt.EnvNames = sortedKeys(envSet)
-	secretSet := map[string]bool{}
-	secretEnvSet := map[string]bool{}
-	for _, s := range tr.Secrets {
-		if s.Name != "" {
-			secretSet[s.Name] = true
-		}
-		if s.EnvVar != "" {
-			secretEnvSet[s.EnvVar] = true
-		}
-	}
-	mt.SecretNames = sortedKeys(secretSet)
-	mt.SecretEnvNames = sortedKeys(secretEnvSet)
-	return mt
-}
-
 func (d *daemon) tracePipeline(rec *jobRec, job *client.LineageJob) *client.TracePipeline {
 	name := firstNonEmpty(job.Pipeline, rec.Pipeline)
 	version := job.PipelineVersion
@@ -383,7 +313,7 @@ func (d *daemon) tracePipeline(rec *jobRec, job *client.LineageJob) *client.Trac
 			p.SpecCommit = pl.SpecCommit
 		}
 		if pl.Pipeline.Transform != nil {
-			archivedTransform = traceTransformFrom(pl.Pipeline.Transform)
+			archivedTransform = investigation.TraceTransformFrom(pl.Pipeline.Transform)
 		}
 	} else if cur, err := d.loadPipeline(rec.Pipeline); err == nil && cur.Version == rec.Version {
 		p.Description = cur.Pipeline.Description
@@ -393,7 +323,7 @@ func (d *daemon) tracePipeline(rec *jobRec, job *client.LineageJob) *client.Trac
 			p.SpecCommit = cur.SpecCommit
 		}
 		if cur.Pipeline.Transform != nil {
-			archivedTransform = traceTransformFrom(cur.Pipeline.Transform)
+			archivedTransform = investigation.TraceTransformFrom(cur.Pipeline.Transform)
 		}
 	}
 	if p.OutputBranch == "" {
@@ -407,7 +337,7 @@ func (d *daemon) tracePipeline(rec *jobRec, job *client.LineageJob) *client.Trac
 		}
 	}
 	if p.Transform == nil && rec.Transform != nil {
-		p.Transform = traceTransformFrom(rec.Transform)
+		p.Transform = investigation.TraceTransformFrom(rec.Transform)
 	}
 	return p
 }

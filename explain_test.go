@@ -643,6 +643,136 @@ func TestExplainWorkerCases(t *testing.T) {
 	}
 }
 
+func TestExplainAdministrativeHostExclusions(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		disabled   bool
+		drained    bool
+		evalReason string
+		queueCause string
+	}{
+		{name: "healthy"},
+		{name: "disabled", disabled: true, evalReason: "administrative disable", queueCause: "worker is administratively disabled"},
+		{name: "drained", drained: true, evalReason: "administrative drain", queueCause: "worker is administratively drained"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newExplainTestDaemon(t)
+			c1 := explainTestCommit(t, d, "in", "master", map[string]string{"a.txt": "one"}, nil)
+			pl := &pipelineRec{
+				Pipeline: client.Pipeline{
+					Name:      "gp",
+					Transform: &client.Transform{Image: "alpine", ResourceRequests: &client.ResourceRequests{GPU: 1}},
+					Input:     explainTestInput("in"),
+					Placement: "gpu",
+					// GPU demand is parallelism * gpu-per-datum; a stale
+					// duplicate calculation must not report 1 here.
+					Parallelism: &client.Parallelism{Constant: 2},
+				},
+				State: stateRunning, Version: 1,
+			}
+			explainTestSavePipeline(t, d, pl)
+			explainTestSaveJob(t, d, &jobRec{
+				ID: "j-queued", Pipeline: "gp", State: stateQueued,
+				Started:      time.Now().UTC().Add(-2 * time.Second).Format(time.RFC3339Nano),
+				InputCommits: []string{c1.ID}, Input: explainTestInput("in"),
+				InputBindingVersion: 1, InputBindings: []inputBinding{explainTestBinding("in", c1.ID)},
+				Version: 1,
+			})
+			d.hosts.register("w1", "10.0.0.1:9000", []string{"gpu"}, []GpuInfo{
+				{Index: 0, Name: "A100", MemoryMiB: 40960},
+				{Index: 1, Name: "A100", MemoryMiB: 40960},
+			})
+			d.hosts.mu.Lock()
+			if tc.disabled {
+				d.hosts.hosts["w1"].Disabled = true
+			}
+			if tc.drained {
+				// A drain mark alone must exclude the host even before the
+				// registry mirrors it onto the host record.
+				d.hosts.drains["w1"] = &workerDrainState{Host: "w1"}
+			}
+			d.hosts.mu.Unlock()
+
+			snap := findHostSnapshot(d.snapshotHosts(), "w1")
+			if snap == nil || snap.Disabled != tc.disabled || snap.Drained != tc.drained {
+				t.Fatalf("snapshot control state wrong: %+v", snap)
+			}
+
+			pipeExplained, err := d.explainPipeline("gp")
+			if err != nil {
+				t.Fatalf("explain pipeline: %v", err)
+			}
+			if pipeExplained.Placement.GPUPerDatum != 1 || pipeExplained.Placement.GPURequest != 2 {
+				t.Fatalf("pipeline GPU placement wrong: %+v", pipeExplained.Placement)
+			}
+			if len(pipeExplained.Workers) != 1 {
+				t.Fatalf("pipeline workers = %+v", pipeExplained.Workers)
+			}
+			ev := pipeExplained.Workers[0]
+			if ev.State != "healthy" || ev.Disabled != tc.disabled || ev.Drained != tc.drained {
+				t.Fatalf("pipeline worker control state wrong: %+v", ev)
+			}
+			if tc.evalReason == "" {
+				if !ev.Eligible || !ev.Available || ev.Reason != "" ||
+					len(pipeExplained.EligibleWorkers) != 1 || pipeExplained.EligibleWorkers[0] != "w1" ||
+					len(pipeExplained.AvailableWorkers) != 1 || pipeExplained.AvailableWorkers[0] != "w1" {
+					t.Fatalf("healthy pipeline worker not available: %+v workers=%+v eligible=%v available=%v",
+						ev, pipeExplained.Workers, pipeExplained.EligibleWorkers, pipeExplained.AvailableWorkers)
+				}
+				if explainTestHas(pipeExplained.WaitingReasons, "unavailable worker") {
+					t.Fatalf("healthy pipeline reported unavailable worker: %v", pipeExplained.WaitingReasons)
+				}
+			} else {
+				if ev.Eligible || ev.Available || ev.Reason != tc.evalReason ||
+					len(pipeExplained.EligibleWorkers) != 0 || len(pipeExplained.AvailableWorkers) != 0 {
+					t.Fatalf("excluded pipeline worker wrong: %+v eligible=%v available=%v",
+						ev, pipeExplained.EligibleWorkers, pipeExplained.AvailableWorkers)
+				}
+				if !explainTestHas(pipeExplained.WaitingReasons, "unavailable worker") ||
+					!explainTestHas(pipeExplained.WaitingReasons, "2 free GPUs") {
+					t.Fatalf("excluded pipeline waiting reasons = %v", pipeExplained.WaitingReasons)
+				}
+			}
+
+			jobExplained, err := d.explainJob("j-queued")
+			if err != nil {
+				t.Fatalf("explain job: %v", err)
+			}
+			if tc.evalReason == "" {
+				if jobExplained.Outcome != "queued" || len(jobExplained.Blockers) != 0 {
+					t.Fatalf("healthy job explanation wrong: outcome=%q blockers=%v",
+						jobExplained.Outcome, jobExplained.Blockers)
+				}
+			} else if jobExplained.Outcome != "blocked" || !explainTestHas(jobExplained.Blockers, "unavailable worker") {
+				t.Fatalf("excluded job explanation wrong: outcome=%q blockers=%v",
+					jobExplained.Outcome, jobExplained.Blockers)
+			}
+
+			workerExplained, err := d.explainWorker("w1")
+			if err != nil {
+				t.Fatalf("explain worker: %v", err)
+			}
+			if !workerExplained.Found || workerExplained.State != "healthy" ||
+				workerExplained.Disabled != tc.disabled || workerExplained.Drained != tc.drained {
+				t.Fatalf("worker control state wrong: %+v", workerExplained)
+			}
+			if len(workerExplained.QueuedJobs) != 1 {
+				t.Fatalf("worker queued jobs = %+v", workerExplained.QueuedJobs)
+			}
+			qj := workerExplained.QueuedJobs[0]
+			if tc.queueCause == "" {
+				if !qj.Schedulable || len(qj.Reasons) != 0 ||
+					explainTestHas(workerExplained.WaitingReasons, "administratively") {
+					t.Fatalf("healthy worker queued job wrong: %+v waiting=%v", qj, workerExplained.WaitingReasons)
+				}
+			} else if qj.Schedulable || len(qj.Reasons) != 1 || qj.Reasons[0] != tc.queueCause ||
+				!explainTestHas(workerExplained.WaitingReasons, tc.queueCause) {
+				t.Fatalf("excluded worker queued job wrong: %+v waiting=%v", qj, workerExplained.WaitingReasons)
+			}
+		})
+	}
+}
+
 func TestExplainJSONEndpointStable(t *testing.T) {
 	d := newExplainTestDaemon(t)
 	c1 := explainTestCommit(t, d, "in", "master", map[string]string{"a.txt": "one"}, nil)

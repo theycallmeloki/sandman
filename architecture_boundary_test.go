@@ -29,6 +29,7 @@ var architectureBoundaryPackages = []string{
 	"internal/retention",
 	"internal/publication",
 	"internal/project",
+	"internal/workspace",
 	"internal/watch",
 	"internal/hoststats",
 	"internal/placement",
@@ -39,6 +40,9 @@ var architectureBoundaryPackages = []string{
 // shared wire-type leaf, store is the persistence owner, and the others must
 // not reach back up into API surfaces, execution, connectors, or scheduler
 // packages that would couple a pure derivation to a runtime adapter.
+// Investigation is the pure derivation package for journey and trace
+// projections; it may depend on client wire types and the datum transform
+// identity only.
 var packageImportAllowlist = map[string]map[string]bool{
 	"internal/revision": {
 		"sandman/client":              true,
@@ -63,6 +67,14 @@ var packageImportAllowlist = map[string]map[string]bool{
 		"sandman/client":                  true,
 		"sandman/internal/store":          true,
 		"sandman/internal/stateinventory": true,
+	},
+	"internal/workspace": {
+		"sandman/client":             true,
+		"sandman/internal/approvals": true,
+	},
+	"internal/investigation": {
+		"sandman/client":         true,
+		"sandman/internal/datum": true,
 	},
 }
 
@@ -91,6 +103,15 @@ var packageForbiddenImports = map[string]map[string]bool{
 	},
 	"internal/connectors": {
 		"os/exec": true,
+	},
+	"internal/workspace": {
+		"net/http": true,
+		"os/exec":  true,
+	},
+	"internal/investigation": {
+		"net/http": true,
+		"net":      true,
+		"os/exec":  true,
 	},
 }
 
@@ -199,6 +220,36 @@ var extractedRootHelperSymbols = map[string]bool{
 	"assessmentContractSnapshot":        true,
 	"assessmentQuarantinePolicy":        true,
 	"assessmentQuarantineEvidence":      true,
+	"ownershipKindRepo":                 true,
+	"ownershipKindPipeline":             true,
+	"ownershipKindDeployment":           true,
+	"OwnershipKindRepo":                 true,
+	"OwnershipKindPipeline":             true,
+	"OwnershipKindDeployment":           true,
+	"emptyOwnership":                    true,
+	"EmptyOwnership":                    true,
+	"cloneOwnership":                    true,
+	"CloneOwnership":                    true,
+	"ownershipLookup":                   true,
+	"OwnershipLookup":                   true,
+	"ownershipSet":                      true,
+	"OwnershipSet":                      true,
+	"ownershipRemoveWorkspace":          true,
+	"OwnershipRemoveWorkspace":          true,
+	"ownershipCountWorkspace":           true,
+	"OwnershipCountWorkspace":           true,
+	"ownershipFilter":                   true,
+	"OwnershipFilter":                   true,
+	"deriveOwnership":                   true,
+	"DeriveOwnership":                   true,
+	"ownershipKindLabel":                true,
+	"OwnershipKindLabel":                true,
+	"normalizeOwnershipKind":            true,
+	"NormalizeOwnershipKind":            true,
+	"traceWorkerFrom":                   true,
+	"traceTransformFrom":                true,
+	"TraceWorkerFrom":                   true,
+	"TraceTransformFrom":                true,
 }
 
 // TestArchitectureBoundaryImportDirections enforces the module import

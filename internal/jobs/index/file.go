@@ -75,14 +75,18 @@ func (idx *Index) LoadReadOnlyWithin(deadline time.Time) error {
 func (idx *Index) load(rebuild bool, deadline time.Time) error {
 	path := idx.path
 	sig := indexSig(path)
-	idx.mu.RLock()
+	if err := idx.mu.RLockWithin(deadline); err != nil {
+		return err
+	}
 	if idx.loaded && idx.sig == sig {
 		idx.mu.RUnlock()
 		return nil
 	}
 	idx.mu.RUnlock()
 
-	idx.mu.Lock()
+	if err := idx.mu.LockWithin(deadline); err != nil {
+		return err
+	}
 	defer idx.mu.Unlock()
 	// Re-check after taking the write lock: another query may have loaded
 	// or rebuilt while this one waited.

@@ -63,6 +63,8 @@ type ExplainWorkerEval struct {
 	Available      bool     `json:"available"`
 	Reason         string   `json:"reason"`
 	Heartbeat      string   `json:"heartbeat"`
+	Disabled       bool     `json:"disabled,omitempty"`
+	Drained        bool     `json:"drained,omitempty"`
 }
 
 type ExplainQueuedJob struct {
@@ -277,6 +279,8 @@ type ExplainWorker struct {
 	Name                string                   `json:"name"`
 	Found               bool                     `json:"found"`
 	State               string                   `json:"state"`
+	Disabled            bool                     `json:"disabled,omitempty"`
+	Drained             bool                     `json:"drained,omitempty"`
 	Address             string                   `json:"address"`
 	Heartbeat           string                   `json:"heartbeat"`
 	HeartbeatAgeSeconds float64                  `json:"heartbeatAgeSeconds"`

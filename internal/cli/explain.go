@@ -188,6 +188,12 @@ func printExplainPipeline(w io.Writer, r client.ExplainPipeline) {
 		for _, wk := range r.Workers {
 			line := fmt.Sprintf("    - %s state=%s eligible=%t available=%t gpus=%d free=%d",
 				wk.Name, wk.State, wk.Eligible, wk.Available, wk.AdvertisedGPUs, wk.FreeGPUs)
+			if wk.Disabled {
+				line += " disabled=true"
+			}
+			if wk.Drained {
+				line += " drained=true"
+			}
 			if wk.Reason != "" {
 				line += " reason=" + wk.Reason
 			}
@@ -653,6 +659,9 @@ func printExplainCommit(w io.Writer, r client.ExplainCommit) {
 func printExplainWorker(w io.Writer, r client.ExplainWorker) {
 	fmt.Fprintf(w, "worker %s\n", r.Name)
 	fmt.Fprintf(w, "  state: %s (found=%t)\n", r.State, r.Found)
+	if r.Disabled || r.Drained {
+		fmt.Fprintf(w, "  administrative: disabled=%t drained=%t\n", r.Disabled, r.Drained)
+	}
 	if r.Address != "" {
 		fmt.Fprintf(w, "  address: %s\n", r.Address)
 	}

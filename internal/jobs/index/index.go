@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"sort"
-	"sync"
 	"time"
 
 	"sandman/client"
@@ -49,7 +48,7 @@ func (idx *Index) Lookup(id string) (client.Job, bool) {
 type Index struct {
 	path    string
 	src     Sources
-	mu      sync.RWMutex
+	mu      rwMutex
 	entries map[string]client.Job
 	counts  map[string]int64
 	ids     []string // sorted by started desc, id asc; rebuilt lazily
