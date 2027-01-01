@@ -87,22 +87,33 @@ type Item struct {
 	Settle   Settle  `json:"settle"`
 }
 
+// SourceGap is a named gap for a pack declaration that lacks a source
+// reference while the pack requires one.
+type SourceGap struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+	Settle Settle `json:"settle"`
+}
+
 // Report is the deterministic evaluation result.
 type Report struct {
-	SchemaVersion string   `json:"schemaVersion"`
-	Subject       string   `json:"subject"`
-	SubjectType   string   `json:"subjectType"`
-	AsOf          string   `json:"asOf"`
-	Coverage      float64  `json:"coverage"`
-	Answerable    bool     `json:"answerable"`
-	Required      int      `json:"required"`
-	Satisfied     int      `json:"satisfied"`
-	Missing       int      `json:"missing"`
-	Unknown       int      `json:"unknown"`
-	Stale         int      `json:"stale"`
-	Revoked       int      `json:"revoked,omitempty"`
-	Items         []Item   `json:"items"`
-	Next          []Settle `json:"next"`
+	SchemaVersion string      `json:"schemaVersion"`
+	Subject       string      `json:"subject"`
+	SubjectType   string      `json:"subjectType"`
+	AsOf          string      `json:"asOf"`
+	Coverage      float64     `json:"coverage"`
+	Answerable    bool        `json:"answerable"`
+	Required      int         `json:"required"`
+	Satisfied     int         `json:"satisfied"`
+	Missing       int         `json:"missing"`
+	Unknown       int         `json:"unknown"`
+	Stale         int         `json:"stale"`
+	Revoked       int         `json:"revoked,omitempty"`
+	Invalid       int         `json:"invalid,omitempty"`
+	Items         []Item      `json:"items"`
+	Next          []Settle    `json:"next"`
+	SourceGaps    []SourceGap `json:"sourceGaps,omitempty"`
 }
 
 // Evaluate checks the pack's requirements that apply to the subject's type,
@@ -166,9 +177,28 @@ func Evaluate(p *Pack, s *Subject, asOf time.Time) (*Report, error) {
 			report.Stale++
 		case StatusRevoked:
 			report.Revoked++
+		case StatusInvalid:
+			report.Invalid++
 		}
 		if item.Status != StatusSatisfied {
 			pendingNext = append(pendingNext, pending{weight: item.Weight, id: item.ID, settle: item.Settle})
+		}
+	}
+
+	if p.RequireSources {
+		for _, t := range p.Terms {
+			if strings.TrimSpace(t.Source) != "" {
+				continue
+			}
+			report.SourceGaps = append(report.SourceGaps, SourceGap{
+				Kind:   "term",
+				ID:     t.ID,
+				Reason: fmt.Sprintf("term %q has no source reference", t.ID),
+				Settle: Settle{
+					Action: fmt.Sprintf("record a source for term %q", t.ID),
+					Owner:  t.Owner,
+				},
+			})
 		}
 	}
 
@@ -205,7 +235,7 @@ func evaluateRequirement(p *Pack, s *Subject, req Requirement, asOf time.Time) I
 	case KindArtifact:
 		return evaluateArtifact(s, req)
 	case KindRelation:
-		return evaluateRelation(s, req)
+		return evaluateRelation(p, s, req)
 	}
 	// Validate rejects unknown kinds, so this is unreachable.
 	return Item{ID: req.ID, Kind: req.Kind, Weight: req.Weight, Status: StatusMissing, Reason: "unknown requirement kind", Settle: req.Settle}
@@ -266,6 +296,11 @@ func evaluateFact(p *Pack, s *Subject, req Requirement, asOf time.Time) Item {
 		if item.Reason == "" {
 			item.Reason = `evidence is "unknown"`
 		}
+		return item
+	}
+	if p.RequireSources && strings.TrimSpace(item.Source) == "" {
+		item.Status = StatusMissing
+		item.Reason = "source reference is required"
 		return item
 	}
 
@@ -371,6 +406,11 @@ func evaluateClaim(p *Pack, s *Subject, req Requirement, asOf time.Time) Item {
 		item.Reason = "claim grade is missing"
 		return item
 	}
+	if p.RequireSources && strings.TrimSpace(item.Source) == "" {
+		item.Status = StatusMissing
+		item.Reason = "source reference is required"
+		return item
+	}
 	if req.MinGrade != "" {
 		got, declared := p.gradeRank(claim.Grade)
 		need, _ := p.gradeRank(req.MinGrade)
@@ -449,7 +489,7 @@ func evaluateArtifact(s *Subject, req Requirement) Item {
 	return item
 }
 
-func evaluateRelation(s *Subject, req Requirement) Item {
+func evaluateRelation(p *Pack, s *Subject, req Requirement) Item {
 	item := Item{
 		ID:     req.ID,
 		Kind:   req.Kind,
@@ -460,11 +500,19 @@ func evaluateRelation(s *Subject, req Requirement) Item {
 	if min <= 0 {
 		min = 1
 	}
-	count := len(s.Relations[req.Predicate])
+	entries := s.Relations[req.Predicate]
+	count := len(entries)
 	if count < min {
 		item.Status = StatusMissing
 		item.Reason = fmt.Sprintf("relation %q has %d entries; need at least %d", req.Predicate, count, min)
 		return item
+	}
+	if decl, ok := p.relationDeclFor(s.Type, req.Predicate); ok {
+		if violations := relationViolations(p, s, decl, entries); len(violations) > 0 {
+			item.Status = StatusInvalid
+			item.Reason = violations[0].message
+			return item
+		}
 	}
 	item.Status = StatusSatisfied
 	return item

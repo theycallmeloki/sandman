@@ -1,0 +1,41 @@
+{
+  "id": "decision.local-first-resolve.rationale",
+  "subject": "decision.local-first-resolve",
+  "predicate": "rationale",
+  "value": "Embeddings and model calls are non-goals; keyword and relation traversal keeps pre-task context deterministic and offline.",
+  "grade": "verified",
+  "status": "current",
+  "asOf": "2026-12-20",
+  "source": "docs/guides/context-packs.md#non-goals",
+  "note": "",
+  "certifiedBy": "platform",
+  "selfHash": "be72246a2e926eac2ecdecc922aa93d6472f8faeb0d350df7eb3e36b1b6dc226",
+  "binding": {
+    "evidence": [
+      {
+        "kind": "file",
+        "path": "observations/resolve-decision.md",
+        "sha256": "c46bd749c6a0650ca760026f976f447eef7ef309f3aeddf9722d8e09a630dac4"
+      }
+    ],
+    "definitions": [
+      {
+        "path": "pack.json",
+        "sha256": "42d5327ef57b326f8c892d27426587f2f233facfb4a9b3b94865befa0fdd4926"
+      },
+      {
+        "path": "terms.json",
+        "sha256": "64e9829ddee2c2226473b1aca23e053d1263c54e1d3bf16e8041882c8e950d2f"
+      },
+      {
+        "path": "relations.json",
+        "sha256": "d97a5d7e612eb3e0c4a75e9d63ab7998fcb4a52d17d369a34f93b19c57760ef9"
+      },
+      {
+        "path": "requirements.json",
+        "sha256": "000e290f8387ba575af022b3c17b6ac6470cf5b49c634483a37703e7a69ac569"
+      }
+    ],
+    "evaluator": "context/v1"
+  }
+}

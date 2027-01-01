@@ -75,6 +75,54 @@ func TestLoadDirValid(t *testing.T) {
 	}
 }
 
+func TestLoadDirTermSemanticMetadata(t *testing.T) {
+	files := validPackFiles()
+	files["terms.json"] = `{"terms":[{
+		"id":"coverage",
+		"name":"Coverage",
+		"displayName":"Evidence coverage",
+		"definition":"Share of required weight.",
+		"synonyms":["readiness"],
+		"instructions":"Use with answerability.",
+		"examples":["0.82"],
+		"groupLabels":["quality","evidence"]
+	}]}`
+	p, err := LoadDir(writePackDir(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Terms) != 1 {
+		t.Fatalf("terms = %#v", p.Terms)
+	}
+	term := p.Terms[0]
+	if term.DisplayName != "Evidence coverage" || term.Instructions != "Use with answerability." ||
+		len(term.Examples) != 1 || term.Examples[0] != "0.82" ||
+		len(term.GroupLabels) != 2 || term.GroupLabels[0] != "quality" {
+		t.Fatalf("term semantic metadata = %#v", term)
+	}
+}
+
+func TestLoadDirTermSemanticMetadataRejectsUnknownAndWrongShapes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		term string
+	}{
+		{"unknown field", `{"id":"a","name":"A","bogus":true}`},
+		{"instructions wrong kind", `{"id":"a","name":"A","instructions":1}`},
+		{"examples wrong kind", `{"id":"a","name":"A","examples":"x"}`},
+		{"groupLabels wrong kind", `{"id":"a","name":"A","groupLabels":[1]}`},
+		{"displayName wrong kind", `{"id":"a","name":"A","displayName":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := validPackFiles()
+			files["terms.json"] = `{"terms":[` + tc.term + `]}`
+			if _, err := LoadDir(writePackDir(t, files)); err == nil {
+				t.Fatal("invalid term metadata accepted")
+			}
+		})
+	}
+}
+
 func TestLoadDirInvalid(t *testing.T) {
 	tests := []struct {
 		name string

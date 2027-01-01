@@ -134,6 +134,13 @@ exit.
 - **Linux and macOS only.** The examples assume a POSIX host; Windows-native
   hosts are unsupported. GPU placement is unavailable on Apple Silicon.
 
+## Context-pack example
+
+The neutral decision/fix/convention context pack and its deterministic
+`context resolve` spike live in
+[`context-pack/`](context-pack/README.md), with the runnable commands and the
+honest kill/follow-up assessment in its README.
+
 ## Related documents
 
 - [Documentation catalogue](../reference/documentation-catalogue.md) — generated index of all active documentation

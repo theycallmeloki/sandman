@@ -1,0 +1,45 @@
+{
+  "requirements": [
+    {
+      "id": "model.owner",
+      "appliesTo": "model",
+      "kind": "relation",
+      "predicate": "owned_by",
+      "minCount": 1,
+      "weight": 1,
+      "description": "The model has one accountable owning team.",
+      "settle": {"action": "name the owning team in the model registry", "owner": "ml-platform", "effort": "minutes"}
+    },
+    {
+      "id": "model.evaluation_dataset",
+      "appliesTo": "model",
+      "kind": "relation",
+      "predicate": "evaluated_on",
+      "minCount": 1,
+      "weight": 1,
+      "description": "The model was evaluated on at least one dataset.",
+      "settle": {"action": "link the evaluation dataset", "owner": "ml-platform", "effort": "minutes"}
+    },
+    {
+      "id": "model.evaluation.accuracy",
+      "appliesTo": "model",
+      "kind": "claim",
+      "predicate": "evaluation.accuracy",
+      "minGrade": "observed",
+      "maxAgeDays": 90,
+      "weight": 2,
+      "description": "A graded accuracy claim bound to the pack version it was evaluated against.",
+      "settle": {"action": "re-run the neutral evaluation harness", "owner": "ml-platform", "effort": "hours"}
+    },
+    {
+      "id": "deployment.constraints",
+      "appliesTo": "model",
+      "kind": "artifact",
+      "artifact": "deployment.constraints.json",
+      "digest": true,
+      "weight": 1,
+      "description": "The deployment constraints artifact was published with a digest.",
+      "settle": {"action": "publish the deployment constraints artifact", "owner": "platform", "effort": "minutes"}
+    }
+  ]
+}

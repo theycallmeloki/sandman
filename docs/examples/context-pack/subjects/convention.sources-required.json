@@ -1,0 +1,12 @@
+{
+  "id": "convention.sources-required",
+  "type": "convention",
+  "record": {
+    "title": "Every fact names its source",
+    "summary": "A term, claim, or fact without a source reference is reported as a named gap, never silently trusted.",
+    "adoptedAt": "2026-12-20"
+  },
+  "relations": {
+    "governs": [{"id": "component.context"}, {"id": "component.export"}]
+  }
+}

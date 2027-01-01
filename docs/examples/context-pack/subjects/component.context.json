@@ -1,0 +1,19 @@
+{
+  "id": "component.context",
+  "type": "component",
+  "record": {
+    "title": "Context pack contract and evaluator",
+    "summary": "Terms, typed relations, graded claims, deterministic coverage, and read-only MCP tools.",
+    "tests": {
+      "value": 48,
+      "unit": "cases",
+      "evidence": "observed",
+      "source": "internal/contextpack/pack_test.go",
+      "as_of": "2026-12-20",
+      "note": ""
+    }
+  },
+  "relations": {
+    "owned_by": [{"id": "team-data"}]
+  }
+}

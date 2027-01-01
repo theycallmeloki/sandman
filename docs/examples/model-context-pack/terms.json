@@ -1,0 +1,34 @@
+{
+  "terms": [
+    {
+      "id": "model",
+      "name": "Model",
+      "definition": "A trained artifact that is evaluated against a dataset before deployment.",
+      "synonyms": ["candidate model"],
+      "unit": "",
+      "owner": "ml-platform",
+      "source": "pack",
+      "status": "certified"
+    },
+    {
+      "id": "evaluation",
+      "name": "Evaluation result",
+      "definition": "A graded measurement recorded against a model and the dataset it was evaluated on.",
+      "synonyms": ["evaluation metric"],
+      "unit": "",
+      "owner": "ml-platform",
+      "source": "pack",
+      "status": "certified"
+    },
+    {
+      "id": "deployment_constraint",
+      "name": "Deployment constraint",
+      "definition": "A requirement that must hold before a model may be deployed.",
+      "synonyms": ["release gate"],
+      "unit": "",
+      "owner": "platform",
+      "source": "pack",
+      "status": "certified"
+    }
+  ]
+}

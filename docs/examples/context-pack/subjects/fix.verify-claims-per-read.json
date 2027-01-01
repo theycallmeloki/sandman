@@ -1,0 +1,12 @@
+{
+  "id": "fix.verify-claims-per-read",
+  "type": "fix",
+  "record": {
+    "title": "Verify claim bindings on every read instead of caching them",
+    "summary": "Caching a verified claim hid definition and evidence changes; re-reading the pack per request surfaces stale claims immediately.",
+    "fixedAt": "2026-12-20"
+  },
+  "relations": {
+    "governs": [{"id": "component.resolve"}]
+  }
+}

@@ -17,7 +17,8 @@
   [`dataset-contract.schema.json`](../dataset-contract.schema.json),
   [`dataset-drift.schema.json`](../dataset-drift.schema.json),
   [`0012-event-bus.md`](0012-event-bus.md),
-  [`0013-workspace-environments.md`](0013-workspace-environments.md)
+  [`0013-workspace-environments.md`](0013-workspace-environments.md),
+  [`0026-portable-contract-expression-semantics.md`](0026-portable-contract-expression-semantics.md)
 
 ## Context
 

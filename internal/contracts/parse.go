@@ -35,6 +35,20 @@ const (
 	MaxContractName = 64
 	// MaxPathGlob is the binding/selection path glob length bound.
 	MaxPathGlob = 512
+	// MaxAIContextLength bounds field ai_context text.
+	MaxAIContextLength = 1024
+	// MaxSemanticItems bounds field ai_context synonyms/examples and group_labels.
+	MaxSemanticItems = 32
+	// MaxSemanticItemLength bounds one synonym/example/display_name string.
+	MaxSemanticItemLength = 128
+	// MaxGroupLabelLength bounds one group label string.
+	MaxGroupLabelLength = 64
+)
+
+var (
+	aggregationValues      = []string{"sum", "avg", "min", "max", "count", "count_distinct", "median", "stddev", "variance", "none"}
+	timeGranularityValues  = []string{"day", "week", "month", "quarter", "year", "auto"}
+	desiredDirectionValues = []string{"higher_is_better", "lower_is_better", "neutral"}
 )
 
 var (
@@ -228,6 +242,20 @@ func (v *validator) numField(obj map[string]any, pathName, key string) (float64,
 		return 0, false
 	}
 	return n, true
+}
+
+func (v *validator) enumField(obj map[string]any, pathName, key string, allowed []string) (string, bool) {
+	s, ok := v.stringField(obj, pathName, key, false)
+	if !ok {
+		return "", false
+	}
+	for _, a := range allowed {
+		if s == a {
+			return s, true
+		}
+	}
+	v.add("invalid_value", joinPath(pathName, key), fmt.Sprintf("unsupported value %q", s))
+	return "", false
 }
 
 func jsonInt(raw any) (int64, bool) {
@@ -754,7 +782,7 @@ func validFieldName(s string) bool {
 	return len(s) >= 1 && len(s) <= 256 && fieldNameRE.MatchString(s)
 }
 
-var fieldAllowed = []string{"name", "type", "required", "nullable", "description", "constraints"}
+var fieldAllowed = []string{"name", "type", "required", "nullable", "description", "constraints", "ai_context", "extended_metadata"}
 
 func (v *validator) validateField(pathName string, raw any, siblingNames map[string]bool) string {
 	obj, ok := v.object(pathName, raw, fieldAllowed, []string{"name", "type"})
@@ -783,7 +811,76 @@ func (v *validator) validateField(pathName string, raw any, siblingNames map[str
 	if rawC, ok := obj["constraints"]; ok {
 		v.validateConstraints(pathName+".constraints", rawC)
 	}
+	if rawAI, ok := obj["ai_context"]; ok {
+		v.validateAIContext(pathName+".ai_context", rawAI)
+	}
+	if rawEM, ok := obj["extended_metadata"]; ok {
+		v.validateExtendedMetadata(pathName+".extended_metadata", rawEM)
+	}
 	return name
+}
+
+var aiContextAllowed = []string{"instructions", "synonyms", "examples"}
+
+func (v *validator) validateAIContext(pathName string, raw any) {
+	switch t := raw.(type) {
+	case string:
+		if len(t) > MaxAIContextLength {
+			v.add("invalid_value", pathName, fmt.Sprintf("must be at most %d characters", MaxAIContextLength))
+		}
+	case map[string]any:
+		obj, ok := v.object(pathName, t, aiContextAllowed, nil)
+		if !ok {
+			return
+		}
+		if s, ok := v.stringField(obj, pathName, "instructions", false); ok && len(s) > MaxAIContextLength {
+			v.add("invalid_value", pathName+".instructions", fmt.Sprintf("must be at most %d characters", MaxAIContextLength))
+		}
+		for _, key := range []string{"synonyms", "examples"} {
+			if _, ok := obj[key]; !ok {
+				continue
+			}
+			v.stringArray(obj, pathName, key, MaxSemanticItems, true, func(p, s string) bool {
+				if len(s) < 1 || len(s) > MaxSemanticItemLength || !fieldNameRE.MatchString(s) {
+					v.add("invalid_value", p, fmt.Sprintf("must be 1-%d characters without control characters", MaxSemanticItemLength))
+					return false
+				}
+				return true
+			})
+		}
+	default:
+		v.add("invalid_type", pathName, "must be a string or JSON object")
+	}
+}
+
+var extendedMetadataAllowed = []string{
+	"display_name", "group_labels", "hidden", "default_aggregation",
+	"default_time_granularity", "desired_direction",
+}
+
+func (v *validator) validateExtendedMetadata(pathName string, raw any) {
+	obj, ok := v.object(pathName, raw, extendedMetadataAllowed, nil)
+	if !ok {
+		return
+	}
+	if s, ok := v.stringField(obj, pathName, "display_name", false); ok {
+		if len(s) < 1 || len(s) > MaxSemanticItemLength || !fieldNameRE.MatchString(s) {
+			v.add("invalid_value", pathName+".display_name", fmt.Sprintf("must be 1-%d characters without control characters", MaxSemanticItemLength))
+		}
+	}
+	if _, ok := obj["group_labels"]; ok {
+		v.stringArray(obj, pathName, "group_labels", MaxSemanticItems, true, func(p, s string) bool {
+			if len(s) < 1 || len(s) > MaxGroupLabelLength || !fieldNameRE.MatchString(s) {
+				v.add("invalid_value", p, fmt.Sprintf("must be 1-%d characters without control characters", MaxGroupLabelLength))
+				return false
+			}
+			return true
+		})
+	}
+	v.boolField(obj, pathName, "hidden")
+	v.enumField(obj, pathName, "default_aggregation", aggregationValues)
+	v.enumField(obj, pathName, "default_time_granularity", timeGranularityValues)
+	v.enumField(obj, pathName, "desired_direction", desiredDirectionValues)
 }
 
 var scalarTypes = map[string]bool{

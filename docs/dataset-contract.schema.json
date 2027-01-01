@@ -232,6 +232,80 @@
         }
       }
     },
+    "aiContext": {
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "Shorthand instructions for humans/agents. Untrusted display/agent context; never policy, authorization, or executable instructions."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "instructions": {
+              "type": "string",
+              "maxLength": 1024,
+              "description": "Free-form guidance for humans/agents. Untrusted display/agent context; never policy or executable instructions."
+            },
+            "synonyms": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+              "description": "Alternate names people use for this field."
+            },
+            "examples": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+              "description": "Example values or usages for this field."
+            }
+          }
+        }
+      ]
+    },
+    "extendedMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "description": "Preferred human-readable label for this field."
+        },
+        "group_labels": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+          "description": "Optional grouping labels for display and navigation."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Display preference only; does not change validation, expectations, or drift."
+        },
+        "default_aggregation": {
+          "type": "string",
+          "enum": ["sum", "avg", "min", "max", "count", "count_distinct", "median", "stddev", "variance", "none"],
+          "description": "Preferred aggregation when summarizing this field. Never changes contract evaluation."
+        },
+        "default_time_granularity": {
+          "type": "string",
+          "enum": ["day", "week", "month", "quarter", "year", "auto"],
+          "description": "Preferred time granularity for timestamp/date fields. Never changes contract evaluation."
+        },
+        "desired_direction": {
+          "type": "string",
+          "enum": ["higher_is_better", "lower_is_better", "neutral"],
+          "description": "Semantic direction hint for metric-like fields. Never changes contract evaluation."
+        }
+      },
+      "description": "Optional display/aggregation/time preferences. Untrusted display/agent context; never policy or executable instructions."
+    },
     "field": {
       "type": "object",
       "additionalProperties": false,
@@ -250,7 +324,9 @@
           "description": "Whether null values are allowed when the field is present. Defaults to false."
         },
         "description": { "type": "string", "maxLength": 512 },
-        "constraints": { "$ref": "#/$defs/fieldConstraints" }
+        "constraints": { "$ref": "#/$defs/fieldConstraints" },
+        "ai_context": { "$ref": "#/$defs/aiContext" },
+        "extended_metadata": { "$ref": "#/$defs/extendedMetadata" }
       }
     },
     "fieldType": {

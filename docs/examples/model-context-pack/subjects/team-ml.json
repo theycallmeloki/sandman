@@ -1,0 +1,10 @@
+{
+  "id": "team-ml",
+  "type": "team",
+  "record": {},
+  "claims": [],
+  "artifacts": [],
+  "relations": {
+    "owns": [{"id": "example-model", "type": "model"}]
+  }
+}

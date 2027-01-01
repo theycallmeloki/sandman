@@ -1,0 +1,24 @@
+{
+  "terms": [
+    {
+      "id": "resolve",
+      "name": "Task-scoped resolve",
+      "definition": "Deterministic pre-task selection of decisions, fixes, conventions, and gaps by keyword and relation traversal.",
+      "synonyms": ["pre-task context"],
+      "unit": "records",
+      "owner": "platform",
+      "source": "docs/guides/context-packs.md#task-scoped-resolve",
+      "status": "certified"
+    },
+    {
+      "id": "source-reference",
+      "name": "Source reference",
+      "definition": "A pointer on a term, claim, or fact naming the evidence it was derived from.",
+      "synonyms": ["source"],
+      "unit": "reference",
+      "owner": "platform",
+      "source": "docs/guides/context-packs.md#claims-and-drift",
+      "status": "certified"
+    }
+  ]
+}

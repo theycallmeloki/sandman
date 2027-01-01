@@ -1,0 +1,19 @@
+{
+  "id": "component.export",
+  "type": "component",
+  "record": {
+    "title": "Result export",
+    "summary": "Serializes a resolution for an agent or operator outside the daemon.",
+    "tests": {
+      "value": 4,
+      "unit": "cases",
+      "evidence": "observed",
+      "source": "",
+      "as_of": "2026-12-20",
+      "note": "test count recorded without a source reference"
+    }
+  },
+  "relations": {
+    "owned_by": [{"id": "team-data"}]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "example-model",
+  "type": "model",
+  "record": {
+    "evaluation": {
+      "accuracy": {
+        "value": 0.91,
+        "unit": "fraction",
+        "evidence": "observed",
+        "source": "neutral evaluation harness",
+        "as_of": "2026-12-01",
+        "note": ""
+      }
+    }
+  },
+  "claims": [],
+  "artifacts": [
+    {
+      "name": "deployment.constraints.json",
+      "commit": "abc123",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  ],
+  "relations": {
+    "owned_by": [{"id": "team-ml", "type": "team"}],
+    "evaluated_on": [{"id": "dataset-holdout", "type": "dataset"}]
+  }
+}

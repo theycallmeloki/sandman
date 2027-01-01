@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,8 +24,9 @@ func newContextCmd() *cobra.Command {
 			"required, and what would settle each gap. Evaluation is deterministic and\n" +
 			"offline; see docs/guides/context-packs.md.",
 	}
-	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextCoverageCmd(),
-		newContextClaimsCmd(), newContextTraceCmd())
+	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextImportCmd(),
+		newContextCoverageCmd(), newContextResolveCmd(), newContextClaimsCmd(),
+		newContextTraceCmd(), newContextDiffCmd())
 	return cmd
 }
 
@@ -43,6 +46,33 @@ func newContextValidateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ontologies, _ := cmd.Flags().GetStringArray("ontology")
+			mappings, _ := cmd.Flags().GetStringArray("mapping")
+			if len(ontologies) == 0 && len(mappings) == 0 {
+				if err := p.VerifyOntologySources(); err != nil {
+					return err
+				}
+			} else {
+				imp, err := contextpack.ImportOssie(contextpack.OssieImportOptions{
+					OntologyPaths: ontologies,
+					MappingPaths:  mappings,
+					BaseDir:       dir,
+				})
+				if err != nil {
+					return err
+				}
+				p, err = imp.ApplyTo(p)
+				if err != nil {
+					return err
+				}
+			}
+			diags := p.ValidateSubjects()
+			if len(diags) > 0 {
+				for _, d := range diags {
+					fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s: %s\n", d.Path, d.Code, d.Message)
+				}
+				return fmt.Errorf("%d relation constraint violation(s)", len(diags))
+			}
 			fmt.Printf("ok: %s\n", dir)
 			fmt.Printf("  subject types: %d\n", len(p.SubjectTypes))
 			fmt.Printf("  grades:        %d\n", len(p.Grades))
@@ -50,21 +80,31 @@ func newContextValidateCmd() *cobra.Command {
 			fmt.Printf("  relations:     %d\n", len(p.Relations))
 			fmt.Printf("  requirements:  %d\n", len(p.Requirements))
 			fmt.Printf("  claims:        %d\n", len(p.Claims))
+			if len(p.OntologySources) > 0 {
+				fmt.Printf("  ontology sources: %d\n", len(p.OntologySources))
+			}
+			if len(p.OntologyMappings) > 0 {
+				fmt.Printf("  ontology mappings: %d\n", len(p.OntologyMappings))
+			}
 			return nil
 		},
 	}
 	packFlag(cmd)
+	cmd.Flags().StringArray("ontology", nil, "Ossie ontology document (.yaml/.yml/.json) to validate against the pack; repeatable")
+	cmd.Flags().StringArray("mapping", nil, "Ossie mapping document (.yaml/.yml/.json) to validate with its ontology; repeatable")
 	return cmd
 }
 
 type contextSummary struct {
-	SchemaVersion string                     `json:"schemaVersion"`
-	SubjectTypes  []string                   `json:"subjectTypes"`
-	Grades        []contextpack.Grade        `json:"grades"`
-	Terms         []contextpack.Term         `json:"terms"`
-	Relations     []contextpack.RelationDecl `json:"relations"`
-	Requirements  []contextpack.Requirement  `json:"requirements"`
-	Thresholds    *contextpack.Thresholds    `json:"thresholds,omitempty"`
+	SchemaVersion string                          `json:"schemaVersion"`
+	SubjectTypes  []string                        `json:"subjectTypes"`
+	Grades        []contextpack.Grade             `json:"grades"`
+	Terms         []contextpack.Term              `json:"terms"`
+	Relations     []contextpack.RelationDecl      `json:"relations"`
+	Requirements  []contextpack.Requirement       `json:"requirements"`
+	Thresholds    *contextpack.Thresholds         `json:"thresholds,omitempty"`
+	Sources       []contextpack.OssieSource       `json:"sources,omitempty"`
+	Mappings      []contextpack.OssieFieldMapping `json:"mappings,omitempty"`
 }
 
 func newContextListCmd() *cobra.Command {
@@ -78,6 +118,22 @@ func newContextListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ontologies, _ := cmd.Flags().GetStringArray("ontology")
+			mappings, _ := cmd.Flags().GetStringArray("mapping")
+			if len(ontologies) > 0 || len(mappings) > 0 {
+				imp, err := contextpack.ImportOssie(contextpack.OssieImportOptions{
+					OntologyPaths: ontologies,
+					MappingPaths:  mappings,
+					BaseDir:       dir,
+				})
+				if err != nil {
+					return err
+				}
+				p, err = imp.ApplyTo(p)
+				if err != nil {
+					return err
+				}
+			}
 			if asJSON {
 				return emitContextJSON(contextSummary{
 					SchemaVersion: p.SchemaVersion,
@@ -87,6 +143,8 @@ func newContextListCmd() *cobra.Command {
 					Relations:     p.Relations,
 					Requirements:  p.Requirements,
 					Thresholds:    p.Thresholds,
+					Sources:       p.OntologySources,
+					Mappings:      p.OntologyMappings,
 				})
 			}
 			fmt.Printf("pack: %s (%s)\n", dir, p.SchemaVersion)
@@ -117,15 +175,108 @@ func newContextListCmd() *cobra.Command {
 				fmt.Println("\nrelations:")
 				rows := make([][]string, 0, len(p.Relations))
 				for _, r := range p.Relations {
-					rows = append(rows, []string{r.From, r.Predicate, r.To})
+					rows = append(rows, []string{
+						r.From, r.Predicate, r.To,
+						orDash(r.Cardinality), orDash(r.Inverse),
+					})
 				}
-				RenderTable([]string{"FROM", "PREDICATE", "TO"}, rows)
+				RenderTable([]string{"FROM", "PREDICATE", "TO", "CARDINALITY", "INVERSE"}, rows)
+			}
+			if len(p.OntologySources) > 0 {
+				fmt.Println("\nontology sources:")
+				rows := make([][]string, 0, len(p.OntologySources))
+				for _, s := range p.OntologySources {
+					rows = append(rows, []string{s.Kind, s.Name, s.Path, s.SHA256})
+				}
+				RenderTable([]string{"KIND", "NAME", "PATH", "SHA256"}, rows)
 			}
 			return nil
 		},
 	}
 	packFlag(cmd)
+	cmd.Flags().StringArray("ontology", nil, "Ossie ontology document (.yaml/.yml/.json) to include in the listing; repeatable")
+	cmd.Flags().StringArray("mapping", nil, "Ossie mapping document (.yaml/.yml/.json) to include in the listing; repeatable")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON instead of tables")
+	return cmd
+}
+
+func newContextImportCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "import",
+		Short: "convert Ossie ontology and mapping documents into pack vocabulary",
+		Long: "Convert local Apache Ossie ontology and mapping documents into context/v1\n" +
+			"terms and relations. The import is deterministic, offline, and read-only: it\n" +
+			"prints the converted vocabulary and source hashes, never executes expressions,\n" +
+			"and never fetches referenced documents. See docs/guides/context-packs.md.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ontologies, _ := cmd.Flags().GetStringArray("ontology")
+			mappings, _ := cmd.Flags().GetStringArray("mapping")
+			packDir, _ := cmd.Flags().GetString("pack")
+			imp, err := contextpack.ImportOssie(contextpack.OssieImportOptions{
+				OntologyPaths: ontologies,
+				MappingPaths:  mappings,
+				BaseDir:       packDir,
+			})
+			if err != nil {
+				return err
+			}
+			if packDir != "" {
+				p, err := contextpack.LoadDir(packDir)
+				if err != nil {
+					return err
+				}
+				if _, err := imp.ApplyTo(p); err != nil {
+					return err
+				}
+			}
+			if asJSON {
+				return emitContextJSON(imp)
+			}
+			ontologySources, mappingSources := 0, 0
+			for _, s := range imp.Sources {
+				if s.Kind == contextpack.OssieOntologyKind {
+					ontologySources++
+				} else {
+					mappingSources++
+				}
+			}
+			fmt.Printf("sources:  %d ontology, %d mapping\n", ontologySources, mappingSources)
+			for _, s := range imp.Sources {
+				fmt.Printf("  %-8s %s  %s  %s\n", s.Kind, orDash(s.Name), s.Path, s.SHA256)
+			}
+			fmt.Printf("terms:    %d\n", len(imp.Terms))
+			if len(imp.Terms) > 0 {
+				rows := make([][]string, 0, len(imp.Terms))
+				for _, t := range imp.Terms {
+					rows = append(rows, []string{t.ID, t.Name, t.Definition, strings.Join(t.Synonyms, ", ")})
+				}
+				RenderTable([]string{"ID", "NAME", "DEFINITION", "SYNONYMS"}, rows)
+			}
+			fmt.Printf("relations: %d\n", len(imp.Relations))
+			if len(imp.Relations) > 0 {
+				rows := make([][]string, 0, len(imp.Relations))
+				for _, r := range imp.Relations {
+					rows = append(rows, []string{r.From, r.Predicate, r.To, orDash(r.Multiplicity), strings.Join(r.Verbalizes, " | ")})
+				}
+				RenderTable([]string{"FROM", "PREDICATE", "TO", "MULTIPLICITY", "VERBALIZES"}, rows)
+			}
+			fmt.Printf("mappings: %d\n", len(imp.Mappings))
+			if len(imp.Mappings) > 0 {
+				rows := make([][]string, 0, len(imp.Mappings))
+				for _, m := range imp.Mappings {
+					rows = append(rows, []string{m.Kind, orDash(m.Concept), orDash(m.Relationship), orDash(m.Expression), m.Source})
+				}
+				RenderTable([]string{"KIND", "CONCEPT", "RELATIONSHIP", "EXPRESSION", "SOURCE"}, rows)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringArray("ontology", nil, "Ossie ontology document (.yaml/.yml/.json); repeatable")
+	_ = cmd.MarkFlagRequired("ontology")
+	cmd.Flags().StringArray("mapping", nil, "Ossie mapping document (.yaml/.yml/.json); repeatable")
+	cmd.Flags().String("pack", "", "optional context pack directory to check compatibility against")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit converted vocabulary as JSON")
 	return cmd
 }
 
@@ -171,11 +322,14 @@ func newContextCoverageCmd() *cobra.Command {
 				fmt.Printf("  (threshold %.3f)", *p.Thresholds.Answerable)
 			}
 			fmt.Println()
-			if report.Missing+report.Unknown+report.Stale+report.Revoked > 0 {
+			if report.Missing+report.Unknown+report.Stale+report.Revoked+report.Invalid > 0 {
 				line := fmt.Sprintf("gaps       missing %d, unknown %d, stale %d",
 					report.Missing, report.Unknown, report.Stale)
 				if report.Revoked > 0 {
 					line += fmt.Sprintf(", revoked %d", report.Revoked)
+				}
+				if report.Invalid > 0 {
+					line += fmt.Sprintf(", invalid %d", report.Invalid)
 				}
 				fmt.Println(line)
 			}
@@ -195,6 +349,12 @@ func newContextCoverageCmd() *cobra.Command {
 				RenderTable([]string{"STATUS", "ID", "KIND", "GRADE", "WEIGHT", "REASON"}, rows)
 			} else {
 				fmt.Printf("\nno requirements apply to subject type %q\n", report.SubjectType)
+			}
+			if len(report.SourceGaps) > 0 {
+				fmt.Println("\nsource gaps:")
+				for _, g := range report.SourceGaps {
+					fmt.Printf("  - %s %s: %s\n", g.Kind, g.ID, g.Reason)
+				}
 			}
 			if len(report.Next) > 0 {
 				fmt.Println("\nnext:")
@@ -219,6 +379,142 @@ func newContextCoverageCmd() *cobra.Command {
 	cmd.Flags().StringVar(&asOf, "as-of", "", "reference date for age checks (YYYY-MM-DD, default today UTC)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the report as JSON")
 	return cmd
+}
+
+func newContextResolveCmd() *cobra.Command {
+	var (
+		asJSON   bool
+		asOf     string
+		query    string
+		subjects []string
+		limit    int
+	)
+	cmd := &cobra.Command{
+		Use:   "resolve",
+		Short: "resolve task-scoped decisions, fixes, conventions and gaps from a pack",
+		Long: "Resolve task-scoped context from a pack: keyword matches and named subject\n" +
+			"seeds, relation traversal up to two hops, and the decisions, fixes,\n" +
+			"conventions, source references, and named gaps reachable from them.\n" +
+			"Deterministic and offline; no embeddings or model calls.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(query) == "" && len(subjects) == 0 {
+				return fmt.Errorf("one of --query or --subject is required")
+			}
+			dir, _ := cmd.Flags().GetString("pack")
+			p, err := contextpack.LoadDir(dir)
+			if err != nil {
+				return err
+			}
+			ref := time.Now().UTC()
+			if asOf != "" {
+				ref, err = time.Parse("2006-01-02", asOf)
+				if err != nil {
+					return fmt.Errorf("--as-of: want YYYY-MM-DD: %w", err)
+				}
+			}
+			res, err := contextpack.ResolveTask(p, contextpack.ResolveInput{
+				Query:    query,
+				Subjects: subjects,
+				AsOf:     ref,
+				Limit:    limit,
+			})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return emitContextJSON(res)
+			}
+			fmt.Printf("resolve   %s\n", res.Query)
+			fmt.Printf("as of     %s\n", res.AsOf)
+			if len(res.Matched) == 0 {
+				fmt.Println("matched   none")
+			} else {
+				fmt.Printf("matched   %s\n", strings.Join(res.Matched, ", "))
+			}
+			if res.Truncated {
+				fmt.Println("truncated true")
+			}
+			renderResolvedRecordGroup("decisions", res.Decisions)
+			renderResolvedRecordGroup("fixes", res.Fixes)
+			renderResolvedRecordGroup("conventions", res.Conventions)
+			if len(res.Gaps) == 0 {
+				fmt.Println("\ngaps: none")
+			} else {
+				fmt.Println("\ngaps:")
+				for _, g := range res.Gaps {
+					line := fmt.Sprintf("  - [%s]", g.Kind)
+					if g.Subject != "" {
+						line += " " + g.Subject
+					}
+					if g.ID != "" {
+						line += " " + g.ID
+					}
+					if g.Status != "" {
+						line += " (" + g.Status + ")"
+					}
+					line += ": " + g.Reason
+					if g.Settle != nil && g.Settle.Action != "" {
+						line += " -> " + g.Settle.Action
+					}
+					fmt.Println(line)
+				}
+			}
+			return nil
+		},
+	}
+	packFlag(cmd)
+	cmd.Flags().StringVar(&query, "query", "", "task description keywords")
+	cmd.Flags().StringArrayVar(&subjects, "subject", nil, "named subject id to seed resolution (repeatable)")
+	cmd.Flags().StringVar(&asOf, "as-of", "", "reference date for checks (YYYY-MM-DD, default today UTC)")
+	cmd.Flags().IntVar(&limit, "limit", contextpack.DefaultResolveLimit, "maximum records to return")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the resolution as JSON")
+	return cmd
+}
+
+func renderResolvedRecordGroup(label string, records []contextpack.ResolvedRecord) {
+	if len(records) == 0 {
+		fmt.Printf("\n%s: none\n", label)
+		return
+	}
+	fmt.Printf("\n%s:\n", label)
+	for _, r := range records {
+		fmt.Printf("  %s (%s, %s, score %d)\n", r.ID, r.Type, r.Match, r.Score)
+		if r.Title != "" && r.Title != r.ID {
+			fmt.Printf("    %s\n", r.Title)
+		}
+		if r.Summary != "" {
+			fmt.Printf("    %s\n", r.Summary)
+		}
+		if len(r.Relations) > 0 {
+			preds := make([]string, 0, len(r.Relations))
+			for pred := range r.Relations {
+				preds = append(preds, pred)
+			}
+			sort.Strings(preds)
+			for _, pred := range preds {
+				fmt.Printf("    %s: %s\n", pred, strings.Join(r.Relations[pred], ", "))
+			}
+		}
+		for _, c := range r.Claims {
+			src := c.Source
+			if src == "" {
+				src = "-"
+			}
+			fmt.Printf("    claim %s = %s [%s, %s] source=%s\n",
+				c.Predicate, formatResolvedValue(c.Value), c.Grade, c.State, src)
+		}
+	}
+}
+
+func formatResolvedValue(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
 }
 
 func newContextClaimsCmd() *cobra.Command {

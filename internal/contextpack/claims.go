@@ -118,6 +118,61 @@ func (p *Pack) LoadSubject(id string) (*Subject, error) {
 	return LoadSubject(filepath.Join(p.Dir, "subjects", id+".json"))
 }
 
+// LoadSubjects reads every subject record in the pack's subjects directory,
+// sorted by subject id. A missing subjects directory means the pack declares
+// no subject records.
+func (p *Pack) LoadSubjects() ([]*Subject, error) {
+	if p == nil {
+		return nil, fmt.Errorf("contextpack: nil pack")
+	}
+	if p.Dir == "" {
+		return nil, fmt.Errorf("contextpack: pack directory unavailable")
+	}
+	dir := filepath.Join(p.Dir, "subjects")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return []*Subject{}, nil
+		}
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	types := make(map[string]bool, len(p.SubjectTypes))
+	for _, t := range p.SubjectTypes {
+		types[t] = true
+	}
+	seen := make(map[string]bool, len(entries))
+	subjects := make([]*Subject, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		s, err := LoadSubject(path)
+		if err != nil {
+			return nil, err
+		}
+		if s.ID == "" {
+			return nil, fmt.Errorf("%s: empty subject id", path)
+		}
+		if s.ID != strings.TrimSuffix(entry.Name(), ".json") {
+			return nil, fmt.Errorf("%s: subject id %q does not match file name", path, s.ID)
+		}
+		if seen[s.ID] {
+			return nil, fmt.Errorf("%s: duplicate subject id %q", path, s.ID)
+		}
+		if s.Type == "" {
+			return nil, fmt.Errorf("%s: subject type is empty", path)
+		}
+		if !types[s.Type] {
+			return nil, fmt.Errorf("%s: subject type %q is not declared by the pack", path, s.Type)
+		}
+		seen[s.ID] = true
+		subjects = append(subjects, s)
+	}
+	sort.Slice(subjects, func(i, j int) bool { return subjects[i].ID < subjects[j].ID })
+	return subjects, nil
+}
+
 // loadClaims reads the optional claims/*.json documents in file-name order.
 // A missing claims directory means the pack declares no claims.
 func loadClaims(dir string) ([]Claim, []string, error) {
@@ -159,7 +214,7 @@ func loadClaims(dir string) ([]Claim, []string, error) {
 // subject record id (not a subject type), so it is only required to be
 // non-empty: a claim may describe a subject whose record is not stored in
 // this pack. The caller wraps the error with the claim's source path.
-func validateClaim(c Claim, grades map[string]int) error {
+func validateClaim(c Claim, grades map[string]int, allowedDefinitions map[string]bool) error {
 	name := "claim"
 	if c.ID != "" {
 		name = fmt.Sprintf("claim %q", c.ID)
@@ -205,7 +260,7 @@ func validateClaim(c Claim, grades map[string]int) error {
 
 	seenDefinitions := make(map[string]bool, len(c.Binding.Definitions))
 	for i, d := range c.Binding.Definitions {
-		if !definitionPaths[d.Path] {
+		if !allowedDefinitions[d.Path] {
 			return fmt.Errorf("%s: definitions[%d]: path %q is not a pack file", name, i, d.Path)
 		}
 		if seenDefinitions[d.Path] {
@@ -305,7 +360,7 @@ func (p *Pack) ClaimStatus(c Claim) ClaimStatus {
 			ds.Reason = "pack directory unavailable"
 			status.Reasons = appendReason(status.Reasons, "pack directory unavailable")
 		} else {
-			actual, err := hashFile(filepath.Join(p.Dir, d.Path))
+			actual, err := hashFile(filepath.Join(p.Dir, filepath.FromSlash(d.Path)))
 			switch {
 			case err != nil:
 				ds.State = EvidenceMissing
@@ -349,7 +404,7 @@ func (p *Pack) ClaimStatus(c Claim) ClaimStatus {
 				es.Reason = "pack directory unavailable"
 				status.Reasons = appendReason(status.Reasons, "pack directory unavailable")
 			} else {
-				actual, err := hashFile(filepath.Join(p.Dir, e.Path))
+				actual, err := hashFile(filepath.Join(p.Dir, filepath.FromSlash(e.Path)))
 				switch {
 				case err != nil:
 					es.State = EvidenceMissing

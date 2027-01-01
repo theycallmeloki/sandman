@@ -308,7 +308,10 @@ var commandRegistryData = withCommandExamples([]CommandMetadata{
 	{Path: "context claims list", Short: "list a pack's claim verification states"},
 	{Path: "context claims verify", Short: "verify claim bindings against the pack's current bytes", Long: "Verify every claim's stored status, evaluator contract, definition hashes,\nand file evidence. Exits non-zero when any claim is not current."},
 	{Path: "context coverage", Short: "evaluate a subject record against a pack"},
+	{Path: "context diff", Short: "report pack-change impact against a baseline revision or pack directory", Long: "Compare the current pack (--pack) with a baseline pack and report affected\nrequirements, relations, and terms; subjects whose coverage or requirement\nstatuses change; and claims whose bindings become stale or are removed.\n--against accepts a baseline pack directory or a git revision of the\nrepository containing the pack directory. The comparison uses the same\nevaluator as `context coverage`, is deterministic and offline, and never\ncontacts the daemon."},
+	{Path: "context import", Use: "import", Short: "convert Ossie ontology and mapping documents into pack vocabulary", Long: "Convert local Apache Ossie ontology and mapping documents into context/v1\nterms and relations. The import is deterministic, offline, and read-only: it\nprints the converted vocabulary and source hashes, never executes expressions,\nand never fetches referenced documents. See docs/guides/context-packs.md."},
 	{Path: "context list", Short: "list a pack's terms, relations and requirements"},
+	{Path: "context resolve", Short: "resolve task-scoped decisions, fixes, conventions and gaps from a pack", Long: "Resolve task-scoped context from a pack: keyword matches and named subject\nseeds, relation traversal up to two hops, and the decisions, fixes,\nconventions, source references, and named gaps reachable from them.\nDeterministic and offline; no embeddings or model calls."},
 	{Path: "context trace", Short: "show one claim's evidence and definition trace"},
 	{Path: "context validate", Short: "validate a context pack"},
 	{Path: "init", Use: "init [template] [directory]", Group: GroupGettingStarted, Short: "scaffold a deterministic local project from a template", Long: "Create a project directory from one of six offline templates:\n  python-etl, document-ocr, embeddings, model-evaluation, image-processing, repository-analysis\nInit writes sandman.yaml, README.md, .gitignore, deterministic sample data\nunder data/, .sandman/contexts.yaml, and .sandman/template.json. It never\ncontacts a daemon or the network. Rerunning the same template is idempotent;\nmodified managed files conflict unless --force is set, and seeded files are\nnever overwritten. See docs/reference/templates.md."},
@@ -348,6 +351,7 @@ var commandExampleData = map[string]string{
 	"status": `  sandman status
   sandman status sandman.yaml --json`,
 	"context": `  sandman context validate --pack ./context
+  sandman context resolve --pack ./context --query "retry backoff"
   sandman context claims verify --pack ./context --json`,
 
 	// Developing pipelines.

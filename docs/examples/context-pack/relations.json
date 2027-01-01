@@ -1,0 +1,39 @@
+{
+  "relations": [
+    {
+      "from": "decision",
+      "predicate": "governs",
+      "to": "component",
+      "validatedBy": "context/relations.json",
+      "note": "A decision record names the components its rationale governs."
+    },
+    {
+      "from": "fix",
+      "predicate": "governs",
+      "to": "component",
+      "validatedBy": "context/relations.json",
+      "note": "A fix record names the components its resolution changed."
+    },
+    {
+      "from": "convention",
+      "predicate": "governs",
+      "to": "component",
+      "validatedBy": "context/relations.json",
+      "note": "A convention record names the components that must follow it."
+    },
+    {
+      "from": "component",
+      "predicate": "depends_on",
+      "to": "component",
+      "validatedBy": "context/relations.json",
+      "note": "Component dependency edge used by resolve traversal."
+    },
+    {
+      "from": "component",
+      "predicate": "owned_by",
+      "to": "team",
+      "validatedBy": "context/relations.json",
+      "note": "A component has exactly one accountable owner."
+    }
+  ]
+}
