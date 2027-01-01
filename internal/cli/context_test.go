@@ -884,6 +884,12 @@ func TestContextImportJSONDeterministic(t *testing.T) {
 	if imp.Mappings[0].Expression != "EMPLOYEE.EMPLOYEE_ID" || imp.Mappings[0].Relationship != "nr" {
 		t.Fatalf("mapping = %+v", imp.Mappings[0])
 	}
+	for _, rel := range imp.Relations {
+		if rel.Cardinality != contextpack.CardinalityOne || rel.Inverse != "" {
+			t.Fatalf("imported relation %s.%s = cardinality %q inverse %q, want one and empty",
+				rel.From, rel.Predicate, rel.Cardinality, rel.Inverse)
+		}
+	}
 	foundSynonym := false
 	for _, term := range imp.Terms {
 		if term.ID == "Employee" && len(term.Synonyms) == 1 && term.Synonyms[0] == "Worker" {
@@ -944,7 +950,8 @@ func TestContextListAndValidateWithOntology(t *testing.T) {
 		}
 	}
 	for _, rel := range summary.Relations {
-		if rel.From == "Employee" && rel.Predicate == "works_in" && rel.To == "Department" && rel.Multiplicity == "ManyToOne" {
+		if rel.From == "Employee" && rel.Predicate == "works_in" && rel.To == "Department" &&
+			rel.Multiplicity == "ManyToOne" && rel.Cardinality == contextpack.CardinalityOne && rel.Inverse == "" {
 			hasWorksIn = true
 		}
 	}
@@ -987,6 +994,23 @@ func TestContextListAndValidateWithOntology(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("validate output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestContextValidateEnforcesImportedOntologyCardinality(t *testing.T) {
+	packDir := writeCLIPack(t)
+	writeFile(t, packDir, "pack.json", `{"schemaVersion":"context/v1","grades":[{"id":"unknown","rank":0},{"id":"observed","rank":2}],"subjectTypes":["Employee","Department"],"thresholds":{"answerable":0.75}}`)
+	writeFile(t, packDir, "requirements.json", `{"requirements":[{"id":"employee.works_in","appliesTo":"Employee","kind":"relation","predicate":"works_in","weight":1,"settle":{"action":"fix"}}]}`)
+	writeFile(t, packDir, "subjects/e1.json", `{"id":"e1","type":"Employee","record":{},"relations":{"works_in":[{"id":"d1"},{"id":"d2"}]}}`)
+	ontologyPath := writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology)
+
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "validate", "--pack", packDir, "--ontology", ontologyPath)
+	if code == 0 {
+		t.Fatalf("validate should fail on imported cardinality violation\nstdout: %s", out)
+	}
+	if !strings.Contains(errOut, "subjects/e1.json") || !strings.Contains(errOut, "relation_cardinality") {
+		t.Fatalf("stderr missing cardinality violation: %s", errOut)
 	}
 }
 

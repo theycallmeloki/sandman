@@ -84,8 +84,10 @@ type RelationRole struct {
 // RelationDecl declares a relation allowed between subject types. Cardinality
 // ("one" or "many") and Inverse (a reciprocal predicate) are optional
 // ontology-integrity constraints; omitted fields keep the unconstrained
-// context/v1 behavior. Roles, Multiplicity, and Verbalizes preserve Ossie
-// relationship metadata for later constraint checks.
+// context/v1 behavior. Ossie imports derive Cardinality "one" from both
+// "ManyToOne" and "OneToOne" multiplicity; Inverse is not derived from
+// multiplicity. Roles, Multiplicity, and Verbalizes preserve Ossie
+// relationship metadata.
 type RelationDecl struct {
 	From         string         `json:"from"`
 	Predicate    string         `json:"predicate"`
