@@ -106,7 +106,7 @@ var packageForbiddenImports = map[string]map[string]bool{
 	},
 	"internal/workspace": {
 		"net/http": true,
-		"os/exec": true,
+		"os/exec":  true,
 	},
 	"internal/investigation": {
 		"net/http": true,
