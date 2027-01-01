@@ -137,6 +137,7 @@ sandman context validate --pack ./context
 sandman context coverage --pack ./context --subject ./subject.json
 sandman context claims verify --pack ./context --json
 sandman context trace --pack ./context --claim dataset.example.quality
+sandman context diff --pack ./context --against <rev-or-dir> --json
 ```
 
 See [context-packs.md](../guides/context-packs.md) for the pack contract, pipeline

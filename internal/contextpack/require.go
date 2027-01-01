@@ -173,7 +173,7 @@ func CheckPipelineRequires(r *client.ContextRequires, src RequirementSource, now
 	if err != nil {
 		return fmt.Sprintf("pack %s: %v", r.Pack, err)
 	}
-	if report.Missing+report.Unknown+report.Stale+report.Revoked == 0 {
+	if report.Missing+report.Unknown+report.Stale+report.Revoked+report.Invalid == 0 {
 		return ""
 	}
 	return RequirementGaps(r, report)

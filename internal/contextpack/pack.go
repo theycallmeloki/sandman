@@ -30,6 +30,16 @@ const (
 	StatusUnknown   = "unknown"
 	StatusStale     = "stale"
 	StatusRevoked   = "revoked"
+	// StatusInvalid reports a subject that violates a declared relation
+	// constraint (cardinality, target type, or inverse). It is distinct from
+	// missing/unknown so ontology violations are never silently satisfied.
+	StatusInvalid = "invalid"
+)
+
+// Relation cardinalities accepted by RelationDecl.Cardinality.
+const (
+	CardinalityOne  = "one"
+	CardinalityMany = "many"
 )
 
 // Grade is a trust grade with a total order given by Rank.
@@ -61,11 +71,16 @@ type Term struct {
 	Status       string   `json:"status"`
 }
 
-// RelationDecl declares a relation allowed between subject types.
+// RelationDecl declares a relation allowed between subject types. Cardinality
+// ("one" or "many") and Inverse (a reciprocal predicate) are optional
+// ontology-integrity constraints; omitted fields keep the unconstrained
+// context/v1 behavior.
 type RelationDecl struct {
 	From        string `json:"from"`
 	Predicate   string `json:"predicate"`
 	To          string `json:"to"`
+	Cardinality string `json:"cardinality,omitempty"`
+	Inverse     string `json:"inverse,omitempty"`
 	ValidatedBy string `json:"validatedBy"`
 	Note        string `json:"note"`
 }
@@ -250,6 +265,33 @@ func (p *Pack) Validate() error {
 	for i, r := range p.Relations {
 		if r.From == "" || r.Predicate == "" || r.To == "" {
 			return fmt.Errorf("pack: relations[%d]: from, predicate, and to are required", i)
+		}
+		switch r.Cardinality {
+		case "", CardinalityOne, CardinalityMany:
+		default:
+			return fmt.Errorf("pack: relations[%d] (%s.%s): invalid cardinality %q (want %q or %q)",
+				i, r.From, r.Predicate, r.Cardinality, CardinalityOne, CardinalityMany)
+		}
+	}
+	for i, r := range p.Relations {
+		if r.Inverse == "" {
+			continue
+		}
+		var match *RelationDecl
+		for j := range p.Relations {
+			cand := &p.Relations[j]
+			if cand.Predicate == r.Inverse && cand.From == r.To && cand.To == r.From {
+				match = cand
+				break
+			}
+		}
+		if match == nil {
+			return fmt.Errorf("pack: relations[%d] (%s.%s -> %s): inverse %q must name a declared relation %s.%s -> %s",
+				i, r.From, r.Predicate, r.To, r.Inverse, r.To, r.Inverse, r.From)
+		}
+		if match.Inverse != "" && match.Inverse != r.Predicate {
+			return fmt.Errorf("pack: relations[%d] (%s.%s): inverse %q declares inverse %q; want %q",
+				i, r.From, r.Predicate, r.Inverse, match.Inverse, r.Predicate)
 		}
 	}
 

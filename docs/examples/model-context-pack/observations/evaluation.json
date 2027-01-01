@@ -1,0 +1,6 @@
+{
+  "dataset": "dataset-holdout",
+  "model": "example-model",
+  "accuracy": 0.91,
+  "samples": 500
+}

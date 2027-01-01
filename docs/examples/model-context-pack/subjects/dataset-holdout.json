@@ -1,0 +1,10 @@
+{
+  "id": "dataset-holdout",
+  "type": "dataset",
+  "record": {},
+  "claims": [],
+  "artifacts": [],
+  "relations": {
+    "has_evaluation": [{"id": "example-model", "type": "model"}]
+  }
+}

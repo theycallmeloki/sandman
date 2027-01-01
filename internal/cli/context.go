@@ -23,7 +23,7 @@ func newContextCmd() *cobra.Command {
 			"offline; see docs/guides/context-packs.md.",
 	}
 	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextCoverageCmd(),
-		newContextClaimsCmd(), newContextTraceCmd())
+		newContextClaimsCmd(), newContextTraceCmd(), newContextDiffCmd())
 	return cmd
 }
 
@@ -42,6 +42,13 @@ func newContextValidateCmd() *cobra.Command {
 			p, err := contextpack.LoadDir(dir)
 			if err != nil {
 				return err
+			}
+			diags := p.ValidateSubjects()
+			if len(diags) > 0 {
+				for _, d := range diags {
+					fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s: %s\n", d.Path, d.Code, d.Message)
+				}
+				return fmt.Errorf("%d relation constraint violation(s)", len(diags))
 			}
 			fmt.Printf("ok: %s\n", dir)
 			fmt.Printf("  subject types: %d\n", len(p.SubjectTypes))
@@ -117,9 +124,12 @@ func newContextListCmd() *cobra.Command {
 				fmt.Println("\nrelations:")
 				rows := make([][]string, 0, len(p.Relations))
 				for _, r := range p.Relations {
-					rows = append(rows, []string{r.From, r.Predicate, r.To})
+					rows = append(rows, []string{
+						r.From, r.Predicate, r.To,
+						orDash(r.Cardinality), orDash(r.Inverse),
+					})
 				}
-				RenderTable([]string{"FROM", "PREDICATE", "TO"}, rows)
+				RenderTable([]string{"FROM", "PREDICATE", "TO", "CARDINALITY", "INVERSE"}, rows)
 			}
 			return nil
 		},
@@ -171,11 +181,14 @@ func newContextCoverageCmd() *cobra.Command {
 				fmt.Printf("  (threshold %.3f)", *p.Thresholds.Answerable)
 			}
 			fmt.Println()
-			if report.Missing+report.Unknown+report.Stale+report.Revoked > 0 {
+			if report.Missing+report.Unknown+report.Stale+report.Revoked+report.Invalid > 0 {
 				line := fmt.Sprintf("gaps       missing %d, unknown %d, stale %d",
 					report.Missing, report.Unknown, report.Stale)
 				if report.Revoked > 0 {
 					line += fmt.Sprintf(", revoked %d", report.Revoked)
+				}
+				if report.Invalid > 0 {
+					line += fmt.Sprintf(", invalid %d", report.Invalid)
 				}
 				fmt.Println(line)
 			}

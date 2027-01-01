@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -362,5 +363,250 @@ func TestContextCoverageRevokedClaim(t *testing.T) {
 	}
 	if len(report.Items) != 1 || report.Items[0].Status != "revoked" {
 		t.Fatalf("items = %#v", report.Items)
+	}
+}
+
+const cliConstraintPackJSON = `{"schemaVersion":"context/v1","grades":[{"id":"unknown","rank":0},{"id":"observed","rank":2}],"subjectTypes":["model","team"],"thresholds":{"answerable":0.75}}`
+
+const cliConstraintRelationsJSON = `{"relations":[{"from":"model","predicate":"owned_by","to":"team","cardinality":"one"}]}`
+
+const cliConstraintRequirementsJSON = `{"requirements":[{"id":"model.owner","appliesTo":"model","kind":"relation","predicate":"owned_by","minCount":1,"weight":1,"settle":{"action":"name the owning team"}}]}`
+
+func writeCLIConstraintPack(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFile(t, dir, "pack.json", cliConstraintPackJSON)
+	writeFile(t, dir, "terms.json", cliClaimTerms)
+	writeFile(t, dir, "relations.json", cliConstraintRelationsJSON)
+	writeFile(t, dir, "requirements.json", cliConstraintRequirementsJSON)
+	return dir
+}
+
+func TestContextValidateRelationConstraints(t *testing.T) {
+	example := filepath.Join(moduleRoot(), "docs", "examples", "model-context-pack")
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", example)
+	if code != 0 {
+		t.Fatalf("validate example pack exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(out, "relations:     4") {
+		t.Fatalf("validate output missing relation count:\n%s", out)
+	}
+
+	dir := writeCLIConstraintPack(t)
+	writeFile(t, dir, "subjects/bad.json", `{"id":"bad","type":"model","record":{},"relations":{"owned_by":[{"id":"team-a","type":"team"},{"id":"team-b","type":"team"}]}}`)
+	_, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", dir)
+	if code == 0 {
+		t.Fatal("validate accepted a cardinality violation")
+	}
+	for _, want := range []string{"subjects/bad.json", "relation_cardinality", `cardinality is "one"`} {
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("validate stderr missing %q:\n%s", want, errOut)
+		}
+	}
+
+	writeFile(t, dir, "subjects/bad.json", `{"id":"bad","type":"model","record":{},"relations":{"owned_by":[{"id":"team-a","type":"team"}]}}`)
+	out, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", dir)
+	if code != 0 {
+		t.Fatalf("validate rejected valid subject exit %d: %s\n%s", code, errOut, out)
+	}
+}
+
+func TestContextCoverageReportsInvalidRelation(t *testing.T) {
+	dir := writeCLIConstraintPack(t)
+	subject := filepath.Join(dir, "subject.json")
+	writeFile(t, dir, "subject.json", `{"id":"bad","type":"model","record":{},"relations":{"owned_by":[{"id":"team-a","type":"team"},{"id":"team-b","type":"team"}]}}`)
+
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "coverage", "--pack", dir, "--subject", subject, "--as-of", "2026-12-10")
+	if code != 0 {
+		t.Fatalf("coverage exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"invalid 1", "invalid", `cardinality is "one"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("coverage output missing %q:\n%s", want, out)
+		}
+	}
+
+	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "coverage", "--pack", dir, "--subject", subject, "--as-of", "2026-12-10", "--json")
+	if code != 0 {
+		t.Fatalf("coverage --json exit %d: %s", code, errOut)
+	}
+	var report struct {
+		Coverage  float64 `json:"coverage"`
+		Satisfied int     `json:"satisfied"`
+		Invalid   int     `json:"invalid"`
+		Items     []struct {
+			Status string `json:"status"`
+			Reason string `json:"reason"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("coverage --json is not JSON: %v\n%s", err, out)
+	}
+	if report.Invalid != 1 || report.Satisfied != 0 || report.Coverage != 0 {
+		t.Fatalf("report = %+v", report)
+	}
+	if len(report.Items) != 1 || report.Items[0].Status != "invalid" || !strings.Contains(report.Items[0].Reason, "cardinality") {
+		t.Fatalf("items = %#v", report.Items)
+	}
+}
+
+const cliDiffPackJSON = `{"schemaVersion":"context/v1","grades":[{"id":"unknown","rank":0},{"id":"observed","rank":2}],"subjectTypes":["dataset"]}`
+
+const cliDiffBaseReqs = `{"requirements":[
+	{"id":"r.keep","appliesTo":"dataset","kind":"fact","selector":"profile.row_count","weight":1,"settle":{"action":"keep"}},
+	{"id":"r.change","appliesTo":"dataset","kind":"fact","selector":"profile.old_count","weight":1,"settle":{"action":"refresh old"}}
+]}`
+
+const cliDiffCurrentReqs = `{"requirements":[
+	{"id":"r.keep","appliesTo":"dataset","kind":"fact","selector":"profile.row_count","weight":1,"settle":{"action":"keep"}},
+	{"id":"r.change","appliesTo":"dataset","kind":"fact","selector":"profile.new_count","weight":1,"settle":{"action":"refresh new"}}
+]}`
+
+const cliDiffSubjectJSON = `{"id":"demo","type":"dataset","record":{"profile":{
+	"row_count":{"value":10,"evidence":"observed","as_of":"2026-12-01"},
+	"old_count":{"value":5,"evidence":"observed","as_of":"2026-12-01"}
+}},"relations":{}}`
+
+func writeCLIDiffPackAt(t *testing.T, dir, reqs string) {
+	t.Helper()
+	writeFile(t, dir, "pack.json", cliDiffPackJSON)
+	writeFile(t, dir, "terms.json", cliClaimTerms)
+	writeFile(t, dir, "relations.json", `{"relations":[]}`)
+	writeFile(t, dir, "requirements.json", reqs)
+	writeFile(t, dir, "subjects/demo.json", cliDiffSubjectJSON)
+	writeFile(t, dir, "observations/eval.json", `{"grade":0.8}`)
+	claim := contextpack.Claim{
+		ID:        "quality.grade",
+		Subject:   "demo",
+		Predicate: "quality.grade",
+		Value:     0.8,
+		Grade:     "observed",
+		Status:    "current",
+		AsOf:      "2026-12-01",
+		Source:    "fixture",
+		Binding: &contextpack.Binding{
+			Evaluator: contextpack.EvaluatorVersion,
+			Evidence: []contextpack.EvidenceRef{
+				{Kind: contextpack.EvidenceFile, Path: "observations/eval.json", SHA256: readSHA(t, filepath.Join(dir, "observations/eval.json"))},
+			},
+			Definitions: []contextpack.DefinitionRef{
+				{Path: "requirements.json", SHA256: readSHA(t, filepath.Join(dir, "requirements.json"))},
+			},
+		},
+	}
+	selfHash, err := contextpack.ClaimSelfHash(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim.SelfHash = selfHash
+	body, err := json.MarshalIndent(claim, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "claims/quality.grade.json", string(body))
+}
+
+func TestContextDiffDirectory(t *testing.T) {
+	baseDir := t.TempDir()
+	currentDir := t.TempDir()
+	writeCLIDiffPackAt(t, baseDir, cliDiffBaseReqs)
+	writeCLIDiffPackAt(t, currentDir, cliDiffCurrentReqs)
+	baseClaim, err := os.ReadFile(filepath.Join(baseDir, "claims", "quality.grade.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, currentDir, "claims/quality.grade.json", string(baseClaim))
+
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "diff", "--pack", currentDir, "--against", baseDir, "--as-of", "2026-12-10", "--json")
+	if code != 0 {
+		t.Fatalf("diff --json exit %d: %s", code, errOut)
+	}
+	var report contextpack.DiffReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("diff --json is not JSON: %v\n%s", err, out)
+	}
+	if !report.Impacted || report.Pack != currentDir || report.Against != baseDir {
+		t.Fatalf("report header = %#v", report)
+	}
+	if len(report.Requirements) != 1 || report.Requirements[0].ID != "r.change" || report.Requirements[0].Change != "changed" {
+		t.Fatalf("requirements = %#v", report.Requirements)
+	}
+	if len(report.Subjects) != 1 || report.Subjects[0].Subject != "demo" {
+		t.Fatalf("subjects = %#v", report.Subjects)
+	}
+	if len(report.Subjects[0].Changes) != 1 || report.Subjects[0].Changes[0].From != "satisfied" || report.Subjects[0].Changes[0].To != "missing" {
+		t.Fatalf("subject changes = %#v", report.Subjects[0].Changes)
+	}
+	if len(report.Claims) != 1 || report.Claims[0].OldState != "current" || report.Claims[0].NewState != "stale" {
+		t.Fatalf("claims = %#v", report.Claims)
+	}
+
+	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "diff", "--pack", currentDir, "--against", baseDir, "--as-of", "2026-12-10")
+	if code != 0 {
+		t.Fatalf("diff text exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"impacted   true", "requirements:", "r.change", "changed",
+		"subjects:", "demo", "satisfied -> missing", "claims:", "quality.grade", "current", "stale",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("diff output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestContextDiffGitRevision(t *testing.T) {
+	repo := t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-q", "-b", "master")
+	runGit("config", "user.email", "test@sandman")
+	runGit("config", "user.name", "sandman test")
+	packDir := filepath.Join(repo, "context")
+	writeCLIDiffPackAt(t, packDir, cliDiffBaseReqs)
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "base pack")
+	baseSHA := runGit("rev-parse", "HEAD")
+
+	// Edit only requirements.json in the worktree; the claim still binds the
+	// committed requirements.json, so it must report stale.
+	writeFile(t, packDir, "requirements.json", cliDiffCurrentReqs)
+
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "diff", "--pack", packDir, "--against", baseSHA, "--as-of", "2026-12-10", "--json")
+	if code != 0 {
+		t.Fatalf("diff --against rev exit %d: %s", code, errOut)
+	}
+	var report contextpack.DiffReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("diff --json is not JSON: %v\n%s", err, out)
+	}
+	if !report.Impacted || report.Against != baseSHA {
+		t.Fatalf("report = %#v", report)
+	}
+	if len(report.Requirements) != 1 || report.Requirements[0].ID != "r.change" {
+		t.Fatalf("requirements = %#v", report.Requirements)
+	}
+	if len(report.Claims) != 1 || report.Claims[0].NewState != "stale" {
+		t.Fatalf("claims = %#v", report.Claims)
+	}
+	if len(report.Subjects) != 1 || len(report.Subjects[0].Changes) != 1 {
+		t.Fatalf("subjects = %#v", report.Subjects)
+	}
+
+	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "diff", "--pack", packDir, "--against", "no-such-rev")
+	if code == 0 || !strings.Contains(errOut, "unknown revision") {
+		t.Fatalf("unknown revision should fail: code=%d err=%s", code, errOut)
 	}
 }

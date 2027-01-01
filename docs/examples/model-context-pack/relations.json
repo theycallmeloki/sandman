@@ -1,0 +1,40 @@
+{
+  "relations": [
+    {
+      "from": "model",
+      "predicate": "owned_by",
+      "to": "team",
+      "cardinality": "one",
+      "inverse": "owns",
+      "validatedBy": "model registry",
+      "note": "A model has one accountable owning team."
+    },
+    {
+      "from": "team",
+      "predicate": "owns",
+      "to": "model",
+      "cardinality": "many",
+      "inverse": "owned_by",
+      "validatedBy": "model registry",
+      "note": "A team may own several models."
+    },
+    {
+      "from": "model",
+      "predicate": "evaluated_on",
+      "to": "dataset",
+      "cardinality": "many",
+      "inverse": "has_evaluation",
+      "validatedBy": "evaluation registry",
+      "note": "A model may be evaluated on one or more datasets."
+    },
+    {
+      "from": "dataset",
+      "predicate": "has_evaluation",
+      "to": "model",
+      "cardinality": "many",
+      "inverse": "evaluated_on",
+      "validatedBy": "evaluation registry",
+      "note": "An evaluation dataset may back several models."
+    }
+  ]
+}

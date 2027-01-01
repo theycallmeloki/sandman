@@ -101,6 +101,7 @@ type Report struct {
 	Unknown       int      `json:"unknown"`
 	Stale         int      `json:"stale"`
 	Revoked       int      `json:"revoked,omitempty"`
+	Invalid       int      `json:"invalid,omitempty"`
 	Items         []Item   `json:"items"`
 	Next          []Settle `json:"next"`
 }
@@ -166,6 +167,8 @@ func Evaluate(p *Pack, s *Subject, asOf time.Time) (*Report, error) {
 			report.Stale++
 		case StatusRevoked:
 			report.Revoked++
+		case StatusInvalid:
+			report.Invalid++
 		}
 		if item.Status != StatusSatisfied {
 			pendingNext = append(pendingNext, pending{weight: item.Weight, id: item.ID, settle: item.Settle})
@@ -205,7 +208,7 @@ func evaluateRequirement(p *Pack, s *Subject, req Requirement, asOf time.Time) I
 	case KindArtifact:
 		return evaluateArtifact(s, req)
 	case KindRelation:
-		return evaluateRelation(s, req)
+		return evaluateRelation(p, s, req)
 	}
 	// Validate rejects unknown kinds, so this is unreachable.
 	return Item{ID: req.ID, Kind: req.Kind, Weight: req.Weight, Status: StatusMissing, Reason: "unknown requirement kind", Settle: req.Settle}
@@ -449,7 +452,7 @@ func evaluateArtifact(s *Subject, req Requirement) Item {
 	return item
 }
 
-func evaluateRelation(s *Subject, req Requirement) Item {
+func evaluateRelation(p *Pack, s *Subject, req Requirement) Item {
 	item := Item{
 		ID:     req.ID,
 		Kind:   req.Kind,
@@ -460,11 +463,19 @@ func evaluateRelation(s *Subject, req Requirement) Item {
 	if min <= 0 {
 		min = 1
 	}
-	count := len(s.Relations[req.Predicate])
+	entries := s.Relations[req.Predicate]
+	count := len(entries)
 	if count < min {
 		item.Status = StatusMissing
 		item.Reason = fmt.Sprintf("relation %q has %d entries; need at least %d", req.Predicate, count, min)
 		return item
+	}
+	if decl, ok := p.relationDeclFor(s.Type, req.Predicate); ok {
+		if violations := relationViolations(p, s, decl, entries); len(violations) > 0 {
+			item.Status = StatusInvalid
+			item.Reason = violations[0].message
+			return item
+		}
 	}
 	item.Status = StatusSatisfied
 	return item

@@ -1,0 +1,41 @@
+{
+  "id": "model.evaluation.accuracy",
+  "subject": "example-model",
+  "predicate": "evaluation.accuracy",
+  "value": 0.91,
+  "grade": "observed",
+  "status": "current",
+  "asOf": "2026-12-01",
+  "source": "neutral evaluation harness",
+  "note": "Accuracy on dataset-holdout, bound to this pack revision.",
+  "certifiedBy": "ml-platform",
+  "selfHash": "e14462de0d4136d8a80eb25c065ac8df6ca721ff3490e4fa92dc87cf06cc8795",
+  "binding": {
+    "evidence": [
+      {
+        "kind": "file",
+        "path": "observations/evaluation.json",
+        "sha256": "411885f4fa8a7ed85edf5fd39722b351b1787384a5728975b43500d312664c84"
+      }
+    ],
+    "definitions": [
+      {
+        "path": "pack.json",
+        "sha256": "5f80c155b0ca0708830d1ea4f6d4630cb17b079400073f85bac0bbe12d22debf"
+      },
+      {
+        "path": "terms.json",
+        "sha256": "0f981a0a7b67546259582721fdea3d9e5403396bc0daf60ec52d380e71ad6fc6"
+      },
+      {
+        "path": "relations.json",
+        "sha256": "20209fb961c3014ede09b2290cd6b4d47ff7c5479ad8ca475566b9b75614eafb"
+      },
+      {
+        "path": "requirements.json",
+        "sha256": "df90e40057d8f1a54cd4f01b9d28c2a3adf57aaa7c21ebcf66764b3e673cc521"
+      }
+    ],
+    "evaluator": "context/v1"
+  }
+}

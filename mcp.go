@@ -1847,7 +1847,7 @@ func (s *mcpServer) registerTools() {
 		Name: "coverage_get",
 		Description: "Evaluate one subject record against the context pack and return its coverage report: " +
 			"coverage, answerability, and every required item with its status, reason, and settle action. " +
-			"Unmet requirements stay unknown, missing, stale, or revoked with a reason; a gap is never reported as zero. Read-only.",
+			"Unmet requirements stay unknown, missing, stale, revoked, or invalid (a relation constraint violation) with a reason; a gap is never reported as zero. Read-only.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

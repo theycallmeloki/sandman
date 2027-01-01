@@ -107,6 +107,21 @@ They do not affect coverage, claims, or requirement evaluation.
 }
 ```
 
+Relation `from`, `predicate`, and `to` are required. Three optional
+ontology-integrity constraints reject malformed links instead of silently
+satisfying coverage:
+
+| Field | Meaning |
+|---|---|
+| `cardinality` | `one` rejects a subject with more than one entry for the predicate; `many` (or omitted) allows any count. Presence remains a requirement's job (`minCount`), so `one` is an upper bound and zero entries is `missing`, not `invalid`. |
+| `inverse` | Names the reciprocal predicate. The inverse must be declared with reversed endpoints (`to` -> `from`), and if it declares an inverse it must name this predicate back. When a subject uses a predicate with an inverse, each target must resolve to `subjects/<id>.json` and carry the inverse link back to the subject. |
+| target type | Each relation entry may carry `type` (alongside `id`). When present, `type` must match the declaration's `to`; when the target subject record exists in the pack, its `type` must match too. |
+
+Entries that omit `type` and point at targets with no subject record in the
+pack remain valid unless the declaration has an `inverse` (which needs the
+target record to verify reciprocity). This keeps existing unconstrained
+`context/v1` packs compatible.
+
 `requirements.json`:
 
 ```json
@@ -199,6 +214,7 @@ errors, not empty results.
 | `unknown` | declared as unknown (no value, no grade, or a non-Estimate leaf) |
 | `stale` | present but older than `maxAgeDays`, or a claim whose selfHash/binding changed |
 | `revoked` | a claim explicitly revoked by the certifier |
+| `invalid` | a subject violates a declared relation constraint (cardinality, target type, or inverse) |
 
 A claim requirement is satisfied only when the matching claim is current, meets
 `minGrade`, has a non-null value, and (when `maxAgeDays` is non-zero) its
@@ -206,9 +222,14 @@ A claim requirement is satisfied only when the matching claim is current, meets
 selfHash/binding drifted is `stale`; stored `status: revoked` is `revoked`
 (revocation wins); a missing claim or one below `minGrade` blocks the
 requirement as `missing`. A relation requirement is satisfied when the subject
-record has at least `minCount` entries under `relations[predicate]`, and is
-`missing` (blocking) otherwise. Coverage and pipeline qualification both treat
-any `missing`, `unknown`, `stale`, or `revoked` requirement as unsatisfied.
+record has at least `minCount` entries under `relations[predicate]`, matches
+the declaration's `cardinality`/target-type/`inverse` constraints when
+declared, and is `missing` (blocking) or `invalid` (constraint violation,
+blocking) otherwise. Coverage and pipeline qualification both treat any
+`missing`, `unknown`, `stale`, `revoked`, or `invalid` requirement as
+unsatisfied. `context validate` also scans `subjects/*.json` and reports
+relation violations as deterministic diagnostics with codes
+`relation_cardinality`, `relation_target_type`, and `relation_inverse`.
 
 `unknown` and `missing` are deliberately distinct: “we have not measured it”
 is not “the value is zero”. `stale` and `revoked` are also distinct: drift is
@@ -276,6 +297,7 @@ sandman context coverage --pack ./context --subject ./subject.json --json
 sandman context claims list   --pack ./context
 sandman context claims verify --pack ./context --json
 sandman context trace --pack ./context --claim dataset.example.quality
+sandman context diff --pack ./context --against <rev-or-dir> [--as-of YYYY-MM-DD] [--json]
 ```
 
 `coverage` prints the weighted result, the per-requirement statuses, and the
@@ -288,6 +310,15 @@ definition shows up as `stale` immediately.
 usable as a CI gate. `trace` prints the claim's evidence references (file,
 commit, observation, content hash) and definition hashes, including missing
 and changed entries.
+
+`diff` answers "if I change this pack, what breaks?" using the same
+evaluator as coverage. `--against` accepts a baseline pack directory or a git
+revision of the repository containing `--pack` (read locally with `git`; no
+network). It reports added/removed/changed requirements, relations, and
+terms; subjects whose coverage, answerability, or requirement statuses
+change; and claims whose bindings are stale or removed. The comparison is
+deterministic for the same packs and `--as-of` date, and `--json` emits the
+complete report.
 
 ## Determinism
 
@@ -304,6 +335,14 @@ neutral examples only. A deployment's pack — terms, requirements, thresholds,
 settling actions, subject records — is private state. Do not commit customer
 names, supplier data, private endpoints, credentials, or economics to the
 public pack examples.
+
+## Example pack
+
+[model-context-pack](../examples/model-context-pack/README.md) is a neutral
+model-as-subject example using only these primitives: a model is a subject,
+its evaluation results are graded claims bound to the pack definitions, and
+deployment constraints are requirements. It also demonstrates relation
+`cardinality`, `inverse`, and target-type constraints.
 
 ## Claims and drift
 
