@@ -423,6 +423,18 @@ type DatasetJourneyReproducible struct {
 	SnapshotMatch        *bool                          `json:"snapshotMatch,omitempty"`
 }
 
+// DatasetJourneyFieldSemantics is one matching profiled column carrying bound
+// contract field semantic metadata. Path, Column, and the values inside
+// Semantics are untrusted display/agent context (never policy or executable
+// instructions) and are escaped as JSON; entries are emitted only for columns
+// whose bound contract field declares ai_context or extended_metadata.
+type DatasetJourneyFieldSemantics struct {
+	Path      string                         `json:"path"`
+	Column    string                         `json:"column"`
+	Contract  *ContractRef                   `json:"contract,omitempty"`
+	Semantics *DatasetProfileColumnSemantics `json:"semantics"`
+}
+
 // DatasetJourney is the top-level deterministic investigation document.
 type DatasetJourney struct {
 	SchemaVersion    int                             `json:"schemaVersion"`
@@ -437,6 +449,7 @@ type DatasetJourney struct {
 	Summary          *DatasetJourneySummary          `json:"summary,omitempty"`
 	Reproducible     *DatasetJourneyReproducible     `json:"reproducible,omitempty"`
 	IncidentSummary  *DatasetJourneyIncidentSummary  `json:"incidentSummary,omitempty"`
+	FieldSemantics   []DatasetJourneyFieldSemantics  `json:"fieldSemantics,omitempty"`
 	Stages           []DatasetJourneyStage           `json:"stages"`
 	Gaps             []DatasetGap                    `json:"gaps"`
 	Truncated        bool                            `json:"truncated"`

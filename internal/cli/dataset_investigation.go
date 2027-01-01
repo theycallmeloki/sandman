@@ -7,6 +7,7 @@ package cli
 // journey document with --json. It never mutates state.
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -293,6 +294,7 @@ func renderDatasetJourneyConcise(w io.Writer, r client.DatasetJourney) {
 	if r.Reproducible != nil {
 		renderDatasetJourneyReproducible(w, *r.Reproducible)
 	}
+	renderDatasetJourneyFieldSemantics(w, r.FieldSemantics)
 	counts := map[string]int{}
 	for _, st := range r.Stages {
 		counts[st.Status]++
@@ -403,6 +405,7 @@ func renderDatasetJourney(w io.Writer, r client.DatasetJourney) {
 	if r.Reproducible != nil {
 		renderDatasetJourneyReproducible(w, *r.Reproducible)
 	}
+	renderDatasetJourneyFieldSemantics(w, r.FieldSemantics)
 	if r.IncidentSummary != nil && strings.TrimSpace(r.IncidentSummary.Text) != "" {
 		fmt.Fprintf(w, "incident_summary:\n")
 		for _, line := range strings.Split(strings.TrimRight(r.IncidentSummary.Text, "\n"), "\n") {
@@ -504,6 +507,70 @@ func renderDatasetJourneySummary(w io.Writer, s client.DatasetJourneySummary) {
 		for _, step := range s.NextSteps {
 			fmt.Fprintf(w, "    - [%s] %s -> %s (stage=%s kind=%s mode=%s)\n",
 				step.Rel, step.Label, step.Href, step.Stage, step.Kind, firstNonEmptyCLI(step.Mode, "link"))
+		}
+	}
+}
+
+// renderDatasetJourneyFieldSemantics renders bound contract field semantic
+// metadata in a stable, escaped human-readable form. Every value is
+// JSON-quoted so untrusted text (control characters, markup) cannot break
+// the console layout; the caller applies credential redaction.
+func renderDatasetJourneyFieldSemantics(w io.Writer, items []client.DatasetJourneyFieldSemantics) {
+	if len(items) == 0 {
+		return
+	}
+	quote := func(s string) string {
+		b, _ := json.Marshal(s)
+		return string(b)
+	}
+	quoteList := func(v []string) string {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	fmt.Fprintln(w, "field_semantics:")
+	for _, item := range items {
+		fmt.Fprintf(w, "  %s column=%s", quote(item.Path), quote(item.Column))
+		if c := item.Contract; c != nil {
+			fmt.Fprintf(w, " contract=%s hash=%s", quote(fmt.Sprintf("%s@%d", c.Name, c.Version)), quote(c.Hash))
+		}
+		fmt.Fprintln(w)
+		if item.Semantics == nil {
+			continue
+		}
+		if a := item.Semantics.AIContext; a != nil {
+			if a.Text != "" && a.Instructions == "" && len(a.Synonyms) == 0 && len(a.Examples) == 0 {
+				fmt.Fprintf(w, "    ai_context: %s\n", quote(a.Text))
+			} else {
+				if a.Instructions != "" {
+					fmt.Fprintf(w, "    instructions: %s\n", quote(a.Instructions))
+				}
+				if len(a.Synonyms) > 0 {
+					fmt.Fprintf(w, "    synonyms: %s\n", quoteList(a.Synonyms))
+				}
+				if len(a.Examples) > 0 {
+					fmt.Fprintf(w, "    examples: %s\n", quoteList(a.Examples))
+				}
+			}
+		}
+		if m := item.Semantics.ExtendedMetadata; m != nil {
+			if m.DisplayName != "" {
+				fmt.Fprintf(w, "    display_name: %s\n", quote(m.DisplayName))
+			}
+			if len(m.GroupLabels) > 0 {
+				fmt.Fprintf(w, "    group_labels: %s\n", quoteList(m.GroupLabels))
+			}
+			if m.Hidden != nil {
+				fmt.Fprintf(w, "    hidden: %t\n", *m.Hidden)
+			}
+			if m.DefaultAggregation != "" {
+				fmt.Fprintf(w, "    default_aggregation: %s\n", quote(m.DefaultAggregation))
+			}
+			if m.DefaultTimeGranularity != "" {
+				fmt.Fprintf(w, "    default_time_granularity: %s\n", quote(m.DefaultTimeGranularity))
+			}
+			if m.DesiredDirection != "" {
+				fmt.Fprintf(w, "    desired_direction: %s\n", quote(m.DesiredDirection))
+			}
 		}
 	}
 }
