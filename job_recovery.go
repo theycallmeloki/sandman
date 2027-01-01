@@ -40,6 +40,10 @@ func (d *daemon) markStaleJobsFailed() {
 			// delivery retried after the restart reads it back and does not
 			// spawn a duplicate for a wave already recorded.
 			rec := d.jobFiles().RestartRecord(j)
+			// Startup recovery must stay bounded by the durable job record:
+			// building its manifest from the live pipeline dedup table would
+			// parse a large dedup JSON per stale job.
+			rec.ManifestFromDurableOnly = true
 			if err := d.jobRecorder(&rec).Fail(reasonDaemonRestarted, "restart failure"); err != nil {
 				// persistJob logged the failure and recorded it on the
 				// pipeline when possible; continue recovering other jobs.
@@ -170,6 +174,7 @@ func (d *daemon) settlePanicJob(id string) {
 	if err != nil || (rec.State != stateRunning && rec.State != stateQueued) {
 		return // already terminal: nothing to settle
 	}
+	rec.ManifestFromDurableOnly = true
 	if err := d.jobRecorder(&rec).Fail("internal error: job goroutine panicked", "panic failure"); err != nil {
 		// persistJob logged the failure and recorded it on the pipeline when
 		// possible; still attempt to close the output commit below.
