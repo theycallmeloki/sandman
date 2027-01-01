@@ -149,8 +149,12 @@ guard above are denied at the root so extraction does not silently regress.
   The daemon assembles job and policy evidence, checks approvals and applies changes.
 - [Dataset reads](../../internal/dataset/) resolve revisions and compute
   diffs, previews and profiles from the store. Revision comparisons use the
-  same bounded profile scan. Root handlers register routes, record metrics
-  and map [typed errors](../../internal/apierr/) to HTTP responses.
+  same bounded profile scan. Pure profile contract-semantics projection
+  (binding selection and contract field metadata attachment over
+  already-loaded bindings and decoded contract documents) also lives here;
+  the daemon keeps contract store lookups and document decoding. Root
+  handlers register routes, record metrics and map
+  [typed errors](../../internal/apierr/) to HTTP responses.
 - [Peer networking](../../internal/peer/) owns the peer registry, mDNS,
   text protocol and fleet polling. The daemon and worker supply callbacks
   for the operations each supports. Scheduling uses the separate host registry.
@@ -206,6 +210,7 @@ Prefer the existing package that owns the behavior:
 | Retention and GC planning, durable evidence-reference scanning | `internal/retention` |
 | State root registry and generated state-ownership doc | `internal/stateinventory` |
 | Dataset contracts, evaluation, expectations, and drift | `internal/contracts` |
+| Dataset reads, bounded profiles, and pure profile contract-semantics projection | `internal/dataset` |
 | Workspace ownership and policy | `internal/workspace` |
 | Quality checks, quarantine, and outcome policy | `internal/quality` |
 | Backup capture/restore planning and drills | `internal/backup` |

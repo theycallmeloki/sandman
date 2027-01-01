@@ -83,6 +83,13 @@ func (d *daemon) datasetProfileH(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// profileContractStore is the narrow contract-store surface used by profile
+// semantics: repo/branch binding lookup and exact contract resolution.
+type profileContractStore interface {
+	BindingsFor(repo, branch, glob string) ([]client.ContractBinding, error)
+	Resolve(ref string) (client.ContractRecord, error)
+}
+
 func (d *daemon) attachProfileContractSemantics(prof *client.DatasetProfile) {
 	if prof == nil || len(prof.Tables) == 0 {
 		return
@@ -91,50 +98,50 @@ func (d *daemon) attachProfileContractSemantics(prof *client.DatasetProfile) {
 	if store == nil {
 		return
 	}
-	repo := prof.Revision.Repo
-	branch := dataset.EffectiveBranch(prof.Revision.Branch)
+	attachProfileContractSemanticsWith(prof, store)
+}
+
+// attachProfileContractSemanticsWith lists the profile's repo/branch bindings
+// once, resolves each distinct bound contract ref at most once, and projects
+// field metadata with the pure internal/dataset helpers.
+func attachProfileContractSemanticsWith(prof *client.DatasetProfile, store profileContractStore) {
+	bindings, err := store.BindingsFor(prof.Revision.Repo, dataset.EffectiveBranch(prof.Revision.Branch), "")
+	if err != nil {
+		return
+	}
+	type resolvedProfileContract struct {
+		rec client.ContractRecord
+		doc *client.DatasetContract
+		ok  bool
+	}
+	resolved := make(map[string]resolvedProfileContract)
+	resolve := func(ref string) resolvedProfileContract {
+		if got, seen := resolved[ref]; seen {
+			return got
+		}
+		got := resolvedProfileContract{}
+		if rec, rerr := store.Resolve(ref); rerr == nil {
+			if doc, derr := decodeContractRecordDoc(rec); derr == nil && doc.Schema != nil {
+				got = resolvedProfileContract{rec: rec, doc: doc, ok: true}
+			}
+		}
+		resolved[ref] = got
+		return got
+	}
 	for i := range prof.Tables {
 		table := &prof.Tables[i]
 		if table.Path == "" {
 			continue
 		}
-		bindings, err := store.BindingsFor(repo, branch, table.Path)
-		if err != nil {
-			continue
-		}
-		var chosen *client.ContractBinding
-		for j := range bindings {
-			if contracts.MatchPathGlob(bindings[j].Selector.PathGlob, table.Path) {
-				chosen = &bindings[j]
-				break
-			}
-		}
+		chosen := dataset.ProfileContractBinding(bindings, table.Path)
 		if chosen == nil {
 			continue
 		}
-		rec, err := store.Resolve(chosen.Contract)
-		if err != nil {
+		got := resolve(chosen.Contract)
+		if !got.ok {
 			continue
 		}
-		doc, err := decodeContractRecordDoc(rec)
-		if err != nil || doc.Schema == nil {
-			continue
-		}
-		fields := make(map[string]client.ContractField, len(doc.Schema.Fields))
-		for _, f := range doc.Schema.Fields {
-			fields[f.Name] = f
-		}
-		table.Contract = &client.ContractRef{Name: rec.Name, Version: rec.Version, Hash: rec.Hash}
-		for k := range table.Columns {
-			f, ok := fields[table.Columns[k].Name]
-			if !ok || (f.AIContext == nil && f.ExtendedMetadata == nil) {
-				continue
-			}
-			table.Columns[k].Semantics = &client.DatasetProfileColumnSemantics{
-				AIContext:        f.AIContext,
-				ExtendedMetadata: f.ExtendedMetadata,
-			}
-		}
+		dataset.ApplyProfileContractSemantics(table, got.rec, got.doc)
 	}
 }
 
