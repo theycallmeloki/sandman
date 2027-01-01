@@ -40,6 +40,9 @@ var architectureBoundaryPackages = []string{
 // shared wire-type leaf, store is the persistence owner, and the others must
 // not reach back up into API surfaces, execution, connectors, or scheduler
 // packages that would couple a pure derivation to a runtime adapter.
+// Investigation is the pure derivation package for journey and trace
+// projections; it may depend on client wire types and the datum transform
+// identity only.
 var packageImportAllowlist = map[string]map[string]bool{
 	"internal/revision": {
 		"sandman/client":              true,
@@ -68,6 +71,10 @@ var packageImportAllowlist = map[string]map[string]bool{
 	"internal/workspace": {
 		"sandman/client":             true,
 		"sandman/internal/approvals": true,
+	},
+	"internal/investigation": {
+		"sandman/client":         true,
+		"sandman/internal/datum": true,
 	},
 }
 
@@ -99,6 +106,11 @@ var packageForbiddenImports = map[string]map[string]bool{
 	},
 	"internal/workspace": {
 		"net/http": true,
+		"os/exec": true,
+	},
+	"internal/investigation": {
+		"net/http": true,
+		"net":      true,
 		"os/exec":  true,
 	},
 }
@@ -234,6 +246,10 @@ var extractedRootHelperSymbols = map[string]bool{
 	"OwnershipKindLabel":                true,
 	"normalizeOwnershipKind":            true,
 	"NormalizeOwnershipKind":            true,
+	"traceWorkerFrom":                   true,
+	"traceTransformFrom":                true,
+	"TraceWorkerFrom":                   true,
+	"TraceTransformFrom":                true,
 }
 
 // TestArchitectureBoundaryImportDirections enforces the module import
