@@ -3,7 +3,13 @@ package client
 import (
 	"fmt"
 	"net/url"
+	"time"
 )
+
+// DefaultFinishTimeout bounds a commit-finish request. Finalizing a large
+// tree can replay a large resolved view and notify downstream work, so it
+// gets a longer default than the shared 60s control-plane timeout.
+const DefaultFinishTimeout = 5 * time.Minute
 
 type Commit struct {
 	ID          string `json:"id"`
@@ -76,8 +82,21 @@ func (c *Client) StartCommit(repo, branch, description string) (Commit, error) {
 }
 
 func (c *Client) FinishCommit(id, description string, empty bool) (Commit, error) {
+	return c.FinishCommitWithTimeout(id, description, empty, DefaultFinishTimeout)
+}
+
+// FinishCommitWithTimeout is FinishCommit with an explicit request deadline;
+// timeout <= 0 uses DefaultFinishTimeout. A client timeout leaves the commit
+// potentially still finalizing server-side, so callers must not compensate
+// a failed finish by deleting the open commit.
+func (c *Client) FinishCommitWithTimeout(id, description string, empty bool, timeout time.Duration) (Commit, error) {
+	if timeout <= 0 {
+		timeout = DefaultFinishTimeout
+	}
+	cp := *c.hc
+	cp.Timeout = timeout
 	var out Commit
-	err := c.do("POST", "/api/v1/commits/"+url.PathEscape(id)+"/finish",
+	err := c.doClient(&cp, "POST", "/api/v1/commits/"+url.PathEscape(id)+"/finish",
 		map[string]any{"description": description, "empty": empty}, &out)
 	return out, err
 }
