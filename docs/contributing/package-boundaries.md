@@ -56,7 +56,7 @@ Other module imports are disallowed.
 - `TestArchitectureBoundaryPackages` — dependency-light packages
   (`internal/execution`, `internal/datum`, `internal/jobs`, `internal/jobs/explain`, `internal/backfill`,
   `internal/cache`, `internal/transactions`, `internal/recovery`,
-  `internal/retention`, `internal/publication`, `internal/project`,
+  `internal/retention`, `internal/logs`, `internal/publication`, `internal/project`,
   `internal/workspace`, `internal/watch`, `internal/hoststats`, `internal/placement`) must not import
   the root package or `internal/cli`, and
   must not declare mutable package-level variables. The immutable schema trees
@@ -177,8 +177,9 @@ guard above are denied at the root so extraction does not silently regress.
   persists status. The daemon supplies storage observations and runs retention.
 - [Backup scheduling](../../internal/backup/) owns deadlines, history, archive
   publication, and retention. The daemon runs the scheduler and verifies backups.
-- [Job logs](../../internal/logs/) handles capture, rotation, and reading.
-  The daemon supplies job metadata and serves HTTP requests.
+- [Job logs](../../internal/logs/) handles capture, rotation, bounded tail
+  reading across rotated segments, and queries. The daemon supplies job
+  metadata and serves HTTP requests.
 - [Usage reports](../../internal/report/) computes usage totals and cost
   estimates and redacts report fields. The daemon supplies records and secrets.
 - [Placement](../../internal/placement/) evaluates frozen snapshots. The daemon
@@ -209,6 +210,7 @@ Prefer the existing package that owns the behavior:
 | Job explain datum dedup, result and attempt projections | `internal/jobs/explain` |
 | Publication delivery ordering and recovery ledger | `internal/publication` |
 | Retention and GC planning, durable evidence-reference scanning | `internal/retention` |
+| Job log capture, rotation, bounded tails, and queries | `internal/logs` |
 | State root registry and generated state-ownership doc | `internal/stateinventory` |
 | Dataset contracts, evaluation, expectations, and drift | `internal/contracts` |
 | Dataset reads, bounded profiles, and pure profile contract-semantics projection | `internal/dataset` |

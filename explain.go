@@ -7,19 +7,17 @@ package main
 // live in client/explain.go so the CLI and API share one stable shape.
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"sandman/client"
 	jobexplain "sandman/internal/jobs/explain"
 	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/jobs/recovery"
+	"sandman/internal/logs"
 	"sandman/internal/resources"
 	"sandman/internal/store"
 )
@@ -529,57 +527,12 @@ func (d *daemon) explainLogTail(jobID string) client.ExplainLogTail {
 		MaxLines: explainMaxLogLines,
 		MaxBytes: explainMaxLogBytes,
 	}
-	f, err := os.Open(d.logPath(jobID))
-	if err != nil {
-		return out
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return out
-	}
-	out.FileBytes = fi.Size()
-	var offset int64
-	if fi.Size() > int64(explainMaxLogBytes) {
-		offset = fi.Size() - int64(explainMaxLogBytes)
-		out.Truncated = true
-	}
-	if offset > 0 {
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
-			return out
-		}
-	}
-	data, err := io.ReadAll(io.LimitReader(f, int64(explainMaxLogBytes)+1))
-	if err != nil {
-		return out
-	}
-	if len(data) > explainMaxLogBytes {
-		data = data[:explainMaxLogBytes]
-		out.Truncated = true
-	}
-	rawLines := strings.Split(string(data), "\n")
-	if offset > 0 && len(rawLines) > 0 {
-		rawLines = rawLines[1:] // first line may start mid-record
-	}
-	var lines []string
-	for _, raw := range rawLines {
-		raw = strings.TrimSuffix(raw, "\r")
-		if raw == "" {
-			continue
-		}
-		var lr logLineRec
-		if json.Unmarshal([]byte(raw), &lr) != nil {
-			continue
-		}
-		lines = append(lines, lr.Line)
-	}
-	if len(lines) > explainMaxLogLines {
-		lines = lines[len(lines)-explainMaxLogLines:]
-		out.Truncated = true
-	}
-	out.Lines = lines
-	out.LineCount = len(lines)
-	for _, l := range lines {
+	tail := logs.Tail(d.logPath(jobID), explainMaxLogLines, explainMaxLogBytes)
+	out.Lines = tail.Lines
+	out.Truncated = tail.Truncated
+	out.FileBytes = tail.FileBytes
+	out.LineCount = len(tail.Lines)
+	for _, l := range tail.Lines {
 		out.ByteCount += len(l)
 	}
 	return out
