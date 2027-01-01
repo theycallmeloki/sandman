@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -948,4 +949,139 @@ func TestExplainJSONEndpointStable(t *testing.T) {
 	getJSON("/api/v1/explain/pipeline/nope", 404)
 	getJSON("/api/v1/explain/job/nope", 404)
 	getJSON("/api/v1/explain/commit/nope", 404)
+}
+
+// TestScanJobRecsBoundedPrioritizesRelevantJobs proves that bounded explain
+// scans over more than the 2,000-job cap still include active jobs and exact
+// commit producers, order deterministically, leave durable state read-only,
+// and report truncation honestly at the cap boundary.
+func TestScanJobRecsBoundedPrioritizesRelevantJobs(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	writeJob := func(rec *jobRec) {
+		t.Helper()
+		dir := d.jobDir(rec.ID)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "job.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeJob(&jobRec{ID: "z-active-a", Pipeline: "gp", State: stateQueued,
+		Started: "2027-01-01T00:00:02Z", Version: 1})
+	writeJob(&jobRec{ID: "z-active-b", Pipeline: "gp", State: stateRunning,
+		Started: "2027-01-01T00:00:03Z", Version: 1})
+	writeJob(&jobRec{ID: "z-producer", Pipeline: "gp", State: stateSuccess,
+		OutputCommit: "target-commit", Started: "2020-01-01T00:00:00Z",
+		Finished: "2020-01-01T00:00:01Z", Version: 1})
+
+	const fillerCount = explainMaxJobScan + 5
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range fillerCount {
+		id := fmt.Sprintf("a-%04d", i)
+		started := base.Add(-time.Duration(i) * time.Second).Format(time.RFC3339)
+		writeJob(&jobRec{ID: id, Pipeline: "other", State: stateSuccess,
+			Started: started, Finished: started, Version: 1})
+	}
+
+	indexPath := d.jobIndex().Path()
+	if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+		t.Fatalf("fresh explain daemon unexpectedly has a job index: %v", err)
+	}
+
+	// Without a durable index the fallback must still select by priority
+	// deterministically and must not create durable state.
+	first, truncated := d.scanJobRecsBounded("target-commit")
+	if !truncated {
+		t.Fatal("scan over >2000 jobs reported truncated=false")
+	}
+	if len(first) != explainMaxJobScan {
+		t.Fatalf("bounded scan returned %d records, want %d", len(first), explainMaxJobScan)
+	}
+	wantPrefix := []string{"z-active-b", "z-active-a", "z-producer"}
+	for i, want := range wantPrefix {
+		if first[i].ID != want {
+			t.Fatalf("fallback scan[%d] = %q, want %q; order=%v", i, first[i].ID, want, first[:3])
+		}
+	}
+	firstIDs := make([]string, len(first))
+	for i := range first {
+		firstIDs[i] = first[i].ID
+	}
+	if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+		t.Fatalf("read-only fallback scan created job index: %v", err)
+	}
+	second, truncatedAgain := d.scanJobRecsBounded("target-commit")
+	if !truncatedAgain || second[0].ID != first[0].ID || second[len(second)-1].ID != first[len(first)-1].ID {
+		t.Fatal("fallback scan ordering is not deterministic")
+	}
+	for i := range second {
+		if second[i].ID != firstIDs[i] {
+			t.Fatalf("fallback scan order differs at %d: \nfirst=%v\nsecond=%v", i, firstIDs, second)
+		}
+	}
+
+	// Build the durable index and prove the indexed path selects the same
+	// priority order without rewriting the index.
+	if err := d.jobIndex().Ensure(); err != nil {
+		t.Fatalf("build job index: %v", err)
+	}
+	indexBefore, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexed, indexedTruncated := d.scanJobRecsBounded("target-commit")
+	if !indexedTruncated {
+		t.Fatal("indexed scan over >2000 jobs reported truncated=false")
+	}
+	if len(indexed) != explainMaxJobScan {
+		t.Fatalf("indexed scan returned %d records, want %d", len(indexed), explainMaxJobScan)
+	}
+	for i := range indexed {
+		if indexed[i].ID != firstIDs[i] {
+			t.Fatalf("indexed scan order differs at %d: got %q want %q", i, indexed[i].ID, firstIDs[i])
+		}
+	}
+	d.scanJobRecsBounded("target-commit")
+	indexAfter, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(indexBefore) != string(indexAfter) {
+		t.Fatal("read-only bounded scan rewrote the durable job index")
+	}
+
+	// Exact output-commit lookup must still resolve the priority producer
+	// when the commit id is not a job id and history exceeds the cap.
+	out, err := d.explainJob("target-commit")
+	if err != nil {
+		t.Fatalf("explain job by output commit: %v", err)
+	}
+	if out.ID != "z-producer" {
+		t.Fatalf("explain job by output commit resolved %q, want z-producer", out.ID)
+	}
+
+	// Removing just enough jobs to reach the cap must clear truncation
+	// honestly; the changed directory also forces the stale-index fallback.
+	for i := fillerCount - 8; i < fillerCount; i++ {
+		if err := os.RemoveAll(d.jobDir(fmt.Sprintf("a-%04d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	atCap, atCapTruncated := d.scanJobRecsBounded("target-commit")
+	if atCapTruncated {
+		t.Fatal("scan at exactly the cap reported truncated=true")
+	}
+	if len(atCap) != explainMaxJobScan {
+		t.Fatalf("scan at cap returned %d records, want %d", len(atCap), explainMaxJobScan)
+	}
+	for i, want := range wantPrefix {
+		if atCap[i].ID != want {
+			t.Fatalf("at-cap scan[%d] = %q, want %q", i, atCap[i].ID, want)
+		}
+	}
 }

@@ -42,26 +42,31 @@ var (
 
 // ---- shared bounded readers ----
 
-// scanJobRecsBounded reads at most explainMaxJobScan job records. It lists
-// only the first cap directory entries instead of walking job history.
-func (d *daemon) scanJobRecsBounded() ([]jobRec, bool) {
-	f, err := os.Open(filepath.Join(d.state, "jobs"))
-	if err != nil {
+// scanJobRecsBounded reads at most explainMaxJobScan job records in a
+// deterministic priority order: active (queued/running) jobs, then producers
+// of the exact focus commits, then recent history in listing order. It uses
+// the durable job index read-only and never rebuilds or rewrites it; when the
+// index is missing, corrupt, or stale relative to the job directory it falls
+// back to an explicit read-only directory selection with the same priority.
+func (d *daemon) scanJobRecsBounded(focusCommits ...string) ([]jobRec, bool) {
+	if d == nil || d.state == "" {
 		return nil, false
 	}
-	defer f.Close()
-	names, err := f.Readdirnames(explainMaxJobScan + 1)
-	if err != nil && len(names) == 0 {
-		return nil, false
+	if !d.jobIndexMayMissOutOfBandRecord() {
+		ids, truncated, err := d.jobIndex().SelectBoundedReadOnly(explainMaxJobScan, focusCommits...)
+		if err == nil {
+			return d.loadExplainJobRecs(ids), truncated
+		}
 	}
-	truncated := len(names) > explainMaxJobScan
-	if truncated {
-		names = names[:explainMaxJobScan]
-	}
-	sort.Strings(names)
-	out := make([]jobRec, 0, len(names))
-	for _, name := range names {
-		b, err := os.ReadFile(filepath.Join(d.state, "jobs", name, "job.json"))
+	return d.scanJobRecsBoundedFromDirectory(focusCommits...)
+}
+
+// loadExplainJobRecs decodes the selected job records, skipping records that
+// vanished or fail to decode just as the bounded directory scan did.
+func (d *daemon) loadExplainJobRecs(ids []string) []jobRec {
+	out := make([]jobRec, 0, len(ids))
+	for _, id := range ids {
+		b, err := os.ReadFile(filepath.Join(d.state, "jobs", id, "job.json"))
 		if err != nil {
 			continue
 		}
@@ -71,7 +76,103 @@ func (d *daemon) scanJobRecsBounded() ([]jobRec, bool) {
 		}
 		out = append(out, *rec)
 	}
-	return out, truncated
+	return out
+}
+
+type explainJobMeta struct {
+	id           string
+	dir          string
+	state        string
+	outputCommit string
+	started      string
+}
+
+// scanJobRecsBoundedFromDirectory is the legacy/out-of-band fallback for
+// states without a usable durable job index. It reads lightweight listing
+// projections from the job directory and selects ids deterministically by
+// priority before decoding only the bounded selected records.
+func (d *daemon) scanJobRecsBoundedFromDirectory(focusCommits ...string) ([]jobRec, bool) {
+	listings, err := d.jobFiles().Scan()
+	if err != nil || len(listings) == 0 {
+		return nil, false
+	}
+	metas := make([]explainJobMeta, 0, len(listings))
+	for id, listing := range listings {
+		metas = append(metas, explainJobMeta{
+			id:           id,
+			dir:          id,
+			state:        listing.State,
+			outputCommit: listing.OutputCommit,
+			started:      listing.Started,
+		})
+	}
+	selected := selectExplainJobMetas(metas, explainMaxJobScan, focusCommits...)
+	ids := make([]string, 0, len(selected))
+	for _, meta := range selected {
+		ids = append(ids, meta.dir)
+	}
+	return d.loadExplainJobRecs(ids), len(metas) > len(selected)
+}
+
+func selectExplainJobMetas(metas []explainJobMeta, limit int, focusCommits ...string) []explainJobMeta {
+	if limit <= 0 || len(metas) == 0 {
+		return nil
+	}
+	capacity := limit
+	if capacity > len(metas) {
+		capacity = len(metas)
+	}
+	selected := make([]explainJobMeta, 0, capacity)
+	seen := make(map[string]struct{}, capacity)
+	add := func(candidates []explainJobMeta) {
+		sort.Slice(candidates, func(i, j int) bool {
+			a, b := candidates[i], candidates[j]
+			if a.started != b.started {
+				return a.started > b.started
+			}
+			if a.id != b.id {
+				return a.id < b.id
+			}
+			return a.dir < b.dir
+		})
+		for _, meta := range candidates {
+			if len(selected) >= limit {
+				return
+			}
+			if _, dup := seen[meta.dir]; dup {
+				continue
+			}
+			seen[meta.dir] = struct{}{}
+			selected = append(selected, meta)
+		}
+	}
+	active := make([]explainJobMeta, 0)
+	for _, meta := range metas {
+		if meta.state == stateQueued || meta.state == stateRunning {
+			active = append(active, meta)
+		}
+	}
+	add(active)
+	if len(selected) < limit && len(focusCommits) > 0 {
+		focus := make(map[string]struct{}, len(focusCommits))
+		for _, commit := range focusCommits {
+			if commit != "" {
+				focus[commit] = struct{}{}
+			}
+		}
+		producers := make([]explainJobMeta, 0)
+		for _, meta := range metas {
+			if _, ok := focus[meta.outputCommit]; ok {
+				producers = append(producers, meta)
+			}
+		}
+		add(producers)
+	}
+	if len(selected) < limit {
+		all := append([]explainJobMeta(nil), metas...)
+		add(all)
+	}
+	return selected
 }
 
 type hostSnapshot struct {
@@ -766,12 +867,15 @@ func (d *daemon) explainJob(id string) (client.ExplainJob, error) {
 	}
 	rec, err := d.loadJobRec(id)
 	if err != nil {
-		all, _ := d.scanJobRecsBounded()
+		all, _ := d.scanJobRecsBounded(id)
+		bestID := ""
 		for i := range all {
-			if all[i].OutputCommit == id {
-				rec, err = d.loadJobRec(all[i].ID)
-				break
+			if all[i].OutputCommit == id && (bestID == "" || all[i].ID < bestID) {
+				bestID = all[i].ID
 			}
+		}
+		if bestID != "" {
+			rec, err = d.loadJobRec(bestID)
 		}
 	}
 	if err != nil || rec == nil {
@@ -1184,7 +1288,7 @@ func (d *daemon) explainCommit(id string) (client.ExplainCommit, error) {
 	}
 	out.Stale = len(out.StaleReasons) > 0
 
-	jobRecs, scanTrunc := d.scanJobRecsBounded()
+	jobRecs, scanTrunc := d.scanJobRecsBounded(cm.ID)
 	out.ScanTruncated = scanTrunc
 	out.Assessment = d.explainCommitAssessment(rec, cm.ID, jobRecs, out.Disposition)
 	if out.Assessment != nil {
