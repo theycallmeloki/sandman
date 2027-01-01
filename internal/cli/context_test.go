@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,46 @@ import (
 	"sandman/internal/contextpack"
 )
 
+// runContextCLI runs the real binary for the local context-pack commands.
+// Those commands are offline and never contact the daemon, so no fake HTTP
+// server is started. The control-plane address points at an unlistening
+// loopback port and proxy settings are cleared so any accidental network
+// use fails fast instead of reaching a real daemon.
+func runContextCLI(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		switch {
+		case strings.HasPrefix(name, "SANDMAN_"):
+			continue
+		case strings.EqualFold(name, "HTTP_PROXY"),
+			strings.EqualFold(name, "HTTPS_PROXY"),
+			strings.EqualFold(name, "ALL_PROXY"),
+			strings.EqualFold(name, "NO_PROXY"):
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "SANDMAN_ADDR=127.0.0.1:1")
+
+	cmd := exec.Command(binPath, append([]string{"-addr", "127.0.0.1:1"}, args...)...)
+	cmd.Env = env
+	var outB, errB bytes.Buffer
+	cmd.Stdout = &outB
+	cmd.Stderr = &errB
+	err := cmd.Run()
+	code = 0
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			t.Fatalf("running %s: %v", binPath, err)
+		}
+	}
+	return outB.String(), errB.String(), code
+}
+
 func contextExample(t *testing.T) (pack, subject string) {
 	t.Helper()
 	pack = filepath.Join(moduleRoot(), "internal", "contextpack", "testdata", "example")
@@ -22,7 +63,7 @@ func contextExample(t *testing.T) (pack, subject string) {
 
 func TestContextCoverageExample(t *testing.T) {
 	pack, subject := contextExample(t)
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "coverage", "--pack", pack, "--subject", subject, "--as-of", "2026-12-10")
 	if code != 0 {
 		t.Fatalf("coverage exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
@@ -41,7 +82,7 @@ func TestContextCoverageExample(t *testing.T) {
 
 func TestContextCoverageJSON(t *testing.T) {
 	pack, subject := contextExample(t)
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "coverage", "--pack", pack, "--subject", subject, "--as-of", "2026-12-10", "--json")
 	if code != 0 {
 		t.Fatalf("coverage --json exit %d: %s", code, errOut)
@@ -74,7 +115,7 @@ func TestContextCoverageJSON(t *testing.T) {
 }
 
 func TestContextValidateRejectsMissingPackFiles(t *testing.T) {
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "validate", "--pack", t.TempDir())
 	if code == 0 {
 		t.Fatalf("expected nonzero exit, got 0\n%s", out)
@@ -86,13 +127,13 @@ func TestContextValidateRejectsMissingPackFiles(t *testing.T) {
 
 func TestContextCoverageRequiresSubjectAndValidDate(t *testing.T) {
 	pack, subject := contextExample(t)
-	_, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	_, errOut, code := runContextCLI(t,
 		"context", "coverage", "--pack", pack)
 	if code == 0 || !strings.Contains(errOut, "subject") {
 		t.Fatalf("missing --subject should fail naming it: code=%d err=%s", code, errOut)
 	}
 
-	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	_, errOut, code = runContextCLI(t,
 		"context", "coverage", "--pack", pack, "--subject", subject, "--as-of", "12/10/2026")
 	if code == 0 || !strings.Contains(errOut, "YYYY-MM-DD") {
 		t.Fatalf("bad --as-of should fail with the accepted format: code=%d err=%s", code, errOut)
@@ -169,7 +210,7 @@ func TestContextClaimsList(t *testing.T) {
 	dir := writeCLIPack(t)
 	writeCLIClaim(t, dir, cliClaim(t, dir))
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "claims", "list", "--pack", dir)
 	if code != 0 {
 		t.Fatalf("claims list exit %d: %s", code, errOut)
@@ -180,7 +221,7 @@ func TestContextClaimsList(t *testing.T) {
 		}
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "claims", "list", "--pack", dir, "--json")
 	if code != 0 {
 		t.Fatalf("claims list --json exit %d: %s", code, errOut)
@@ -201,7 +242,7 @@ func TestContextClaimsVerify(t *testing.T) {
 	t.Run("current succeeds", func(t *testing.T) {
 		dir := writeCLIPack(t)
 		writeCLIClaim(t, dir, cliClaim(t, dir))
-		out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		out, errOut, code := runContextCLI(t,
 			"context", "claims", "verify", "--pack", dir)
 		if code != 0 {
 			t.Fatalf("verify exit %d: %s", code, errOut)
@@ -215,7 +256,7 @@ func TestContextClaimsVerify(t *testing.T) {
 		dir := writeCLIPack(t)
 		writeCLIClaim(t, dir, cliClaim(t, dir))
 		writeFile(t, dir, "observations/quality.json", `{"grade": 0.1}`)
-		out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		out, errOut, code := runContextCLI(t,
 			"context", "claims", "verify", "--pack", dir)
 		if code == 0 {
 			t.Fatalf("verify should fail on drift\nstdout: %s", out)
@@ -233,7 +274,7 @@ func TestContextClaimsVerify(t *testing.T) {
 		claim := cliClaim(t, dir)
 		claim.Status = contextpack.StatusRevoked
 		writeCLIClaim(t, dir, claim)
-		out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		out, errOut, code := runContextCLI(t,
 			"context", "claims", "verify", "--pack", dir, "--json")
 		if code == 0 {
 			t.Fatalf("verify should fail on a revoked claim\nstdout: %s", out)
@@ -255,7 +296,7 @@ func TestContextTrace(t *testing.T) {
 	dir := writeCLIPack(t)
 	writeCLIClaim(t, dir, cliClaim(t, dir))
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "trace", "--pack", dir, "--claim", "quality.grade")
 	if code != 0 {
 		t.Fatalf("trace exit %d: %s", code, errOut)
@@ -271,7 +312,7 @@ func TestContextTrace(t *testing.T) {
 		}
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "trace", "--pack", dir, "--claim", "quality.grade", "--json")
 	if code != 0 {
 		t.Fatalf("trace --json exit %d: %s", code, errOut)
@@ -287,7 +328,7 @@ func TestContextTrace(t *testing.T) {
 		t.Fatalf("trace evidence = %#v", status.Evidence)
 	}
 
-	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	_, errOut, code = runContextCLI(t,
 		"context", "trace", "--pack", dir, "--claim", "no.such.claim")
 	if code == 0 || !strings.Contains(errOut, "not found") {
 		t.Fatalf("unknown claim should fail: code=%d err=%s", code, errOut)
@@ -300,7 +341,7 @@ func TestContextTraceMissingEvidence(t *testing.T) {
 	claim.Binding.Evidence[0].Path = "observations/missing.json"
 	writeCLIClaim(t, dir, claim)
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "trace", "--pack", dir, "--claim", "quality.grade")
 	if code != 0 {
 		t.Fatalf("trace exit %d: %s", code, errOut)
@@ -316,7 +357,7 @@ func TestContextTraceMissingEvidence(t *testing.T) {
 func TestContextValidatePrintsClaims(t *testing.T) {
 	dir := writeCLIPack(t)
 	writeCLIClaim(t, dir, cliClaim(t, dir))
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "validate", "--pack", dir)
 	if code != 0 {
 		t.Fatalf("validate exit %d: %s", code, errOut)
@@ -333,7 +374,7 @@ func TestContextCoverageRevokedClaim(t *testing.T) {
 	writeCLIClaim(t, dir, claim)
 	subject := filepath.Join(dir, "subject.json")
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "coverage", "--pack", dir, "--subject", subject, "--as-of", "2026-12-10")
 	if code != 0 {
 		t.Fatalf("coverage exit %d: %s", code, errOut)
@@ -342,7 +383,7 @@ func TestContextCoverageRevokedClaim(t *testing.T) {
 		t.Fatalf("coverage output missing revoked gap:\n%s", out)
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "coverage", "--pack", dir, "--subject", subject, "--as-of", "2026-12-10", "--json")
 	if code != 0 {
 		t.Fatalf("coverage --json exit %d: %s", code, errOut)
@@ -384,7 +425,7 @@ func writeCLIConstraintPack(t *testing.T) string {
 
 func TestContextValidateRelationConstraints(t *testing.T) {
 	example := filepath.Join(moduleRoot(), "docs", "examples", "model-context-pack")
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", example)
+	out, errOut, code := runContextCLI(t, "context", "validate", "--pack", example)
 	if code != 0 {
 		t.Fatalf("validate example pack exit %d: %s", code, errOut)
 	}
@@ -394,7 +435,7 @@ func TestContextValidateRelationConstraints(t *testing.T) {
 
 	dir := writeCLIConstraintPack(t)
 	writeFile(t, dir, "subjects/bad.json", `{"id":"bad","type":"model","record":{},"relations":{"owned_by":[{"id":"team-a","type":"team"},{"id":"team-b","type":"team"}]}}`)
-	_, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", dir)
+	_, errOut, code = runContextCLI(t, "context", "validate", "--pack", dir)
 	if code == 0 {
 		t.Fatal("validate accepted a cardinality violation")
 	}
@@ -405,7 +446,7 @@ func TestContextValidateRelationConstraints(t *testing.T) {
 	}
 
 	writeFile(t, dir, "subjects/bad.json", `{"id":"bad","type":"model","record":{},"relations":{"owned_by":[{"id":"team-a","type":"team"}]}}`)
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", dir)
+	out, errOut, code = runContextCLI(t, "context", "validate", "--pack", dir)
 	if code != 0 {
 		t.Fatalf("validate rejected valid subject exit %d: %s\n%s", code, errOut, out)
 	}
@@ -416,7 +457,7 @@ func TestContextCoverageReportsInvalidRelation(t *testing.T) {
 	subject := filepath.Join(dir, "subject.json")
 	writeFile(t, dir, "subject.json", `{"id":"bad","type":"model","record":{},"relations":{"owned_by":[{"id":"team-a","type":"team"},{"id":"team-b","type":"team"}]}}`)
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "coverage", "--pack", dir, "--subject", subject, "--as-of", "2026-12-10")
 	if code != 0 {
 		t.Fatalf("coverage exit %d: %s", code, errOut)
@@ -427,7 +468,7 @@ func TestContextCoverageReportsInvalidRelation(t *testing.T) {
 		}
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "coverage", "--pack", dir, "--subject", subject, "--as-of", "2026-12-10", "--json")
 	if code != 0 {
 		t.Fatalf("coverage --json exit %d: %s", code, errOut)
@@ -519,7 +560,7 @@ func TestContextDiffDirectory(t *testing.T) {
 	}
 	writeFile(t, currentDir, "claims/quality.grade.json", string(baseClaim))
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "diff", "--pack", currentDir, "--against", baseDir, "--as-of", "2026-12-10", "--json")
 	if code != 0 {
 		t.Fatalf("diff --json exit %d: %s", code, errOut)
@@ -544,7 +585,7 @@ func TestContextDiffDirectory(t *testing.T) {
 		t.Fatalf("claims = %#v", report.Claims)
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "diff", "--pack", currentDir, "--against", baseDir, "--as-of", "2026-12-10")
 	if code != 0 {
 		t.Fatalf("diff text exit %d: %s", code, errOut)
@@ -582,7 +623,7 @@ func TestContextDiffGitRevision(t *testing.T) {
 	// committed requirements.json, so it must report stale.
 	writeFile(t, packDir, "requirements.json", cliDiffCurrentReqs)
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "diff", "--pack", packDir, "--against", baseSHA, "--as-of", "2026-12-10", "--json")
 	if code != 0 {
 		t.Fatalf("diff --against rev exit %d: %s", code, errOut)
@@ -604,7 +645,7 @@ func TestContextDiffGitRevision(t *testing.T) {
 		t.Fatalf("subjects = %#v", report.Subjects)
 	}
 
-	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	_, errOut, code = runContextCLI(t,
 		"context", "diff", "--pack", packDir, "--against", "no-such-rev")
 	if code == 0 || !strings.Contains(errOut, "unknown revision") {
 		t.Fatalf("unknown revision should fail: code=%d err=%s", code, errOut)
@@ -630,7 +671,7 @@ func newCLIGitRepo(t *testing.T) (string, func(args ...string) string) {
 
 func contextDiffReport(t *testing.T, packDir, against, asOf string) contextpack.DiffReport {
 	t.Helper()
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "diff", "--pack", packDir, "--against", against, "--as-of", asOf, "--json")
 	if code != 0 {
 		t.Fatalf("diff %s against %s exit %d: %s", packDir, against, code, errOut)
@@ -827,7 +868,7 @@ func TestContextImportJSONDeterministic(t *testing.T) {
 	ontologyPath := writeFile(t, dir, "ontology/people.yaml", cliOssieOntology)
 	mappingPath := writeFile(t, dir, "ontology/people.mapping.yaml", cliOssieMapping)
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "import", "--ontology", ontologyPath, "--mapping", mappingPath, "--json")
 	if code != 0 {
 		t.Fatalf("import exit %d: %s", code, errOut)
@@ -853,7 +894,7 @@ func TestContextImportJSONDeterministic(t *testing.T) {
 		t.Fatalf("terms = %#v, want Employee synonym Worker", imp.Terms)
 	}
 
-	second, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	second, errOut, code := runContextCLI(t,
 		"context", "import", "--ontology", ontologyPath, "--mapping", mappingPath, "--json")
 	if code != 0 {
 		t.Fatalf("second import exit %d: %s", code, errOut)
@@ -862,7 +903,7 @@ func TestContextImportJSONDeterministic(t *testing.T) {
 		t.Fatalf("repeat import output differs:\n%s\n---\n%s", out, second)
 	}
 
-	human, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	human, errOut, code := runContextCLI(t,
 		"context", "import", "--ontology", ontologyPath, "--mapping", mappingPath)
 	if code != 0 {
 		t.Fatalf("human import exit %d: %s", code, errOut)
@@ -879,7 +920,7 @@ func TestContextListAndValidateWithOntology(t *testing.T) {
 	ontologyPath := writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology)
 	mappingPath := writeFile(t, packDir, "ontology/people.mapping.yaml", cliOssieMapping)
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "list", "--pack", packDir, "--ontology", ontologyPath, "--mapping", mappingPath, "--json")
 	if code != 0 {
 		t.Fatalf("list exit %d: %s", code, errOut)
@@ -929,7 +970,7 @@ func TestContextListAndValidateWithOntology(t *testing.T) {
 	}
 
 	// Listing without the ontology flags keeps the existing pack view.
-	baseOut, errOut, code := runCLI(t, newFakeDaemon(), nil, "context", "list", "--pack", packDir, "--json")
+	baseOut, errOut, code := runContextCLI(t, "context", "list", "--pack", packDir, "--json")
 	if code != 0 {
 		t.Fatalf("base list exit %d: %s", code, errOut)
 	}
@@ -937,7 +978,7 @@ func TestContextListAndValidateWithOntology(t *testing.T) {
 		t.Fatalf("base list should not include unimported ontology:\n%s", baseOut)
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "validate", "--pack", packDir, "--ontology", ontologyPath, "--mapping", mappingPath)
 	if code != 0 {
 		t.Fatalf("validate exit %d: %s", code, errOut)
@@ -962,7 +1003,7 @@ concepts:
     extends: [A]
 `
 	path := writeFile(t, dir, "cycle.yaml", bad)
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "import", "--ontology", path)
 	if code == 0 {
 		t.Fatalf("import should fail\nstdout: %s", out)
@@ -979,13 +1020,13 @@ func TestContextValidateDetectsOntologySourceDrift(t *testing.T) {
 		readSHA(t, ontologyPath) + `"}]}`
 	writeFile(t, packDir, "ontology.json", meta)
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", packDir)
+	out, errOut, code := runContextCLI(t, "context", "validate", "--pack", packDir)
 	if code != 0 {
 		t.Fatalf("initial validate exit %d: %s\n%s", code, errOut, out)
 	}
 
 	writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology+"\n# changed\n")
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", packDir)
+	out, errOut, code = runContextCLI(t, "context", "validate", "--pack", packDir)
 	if code == 0 {
 		t.Fatalf("validate should fail on changed ontology source\nstdout: %s", out)
 	}
@@ -1000,7 +1041,7 @@ func docsContextExample(t *testing.T) string {
 
 func TestContextResolveExample(t *testing.T) {
 	pack := docsContextExample(t)
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "resolve", "--pack", pack, "--query", "resolve source", "--as-of", "2027-01-01")
 	if code != 0 {
 		t.Fatalf("resolve exit %d: %s", code, errOut)
@@ -1022,7 +1063,7 @@ func TestContextResolveExample(t *testing.T) {
 		}
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "resolve", "--pack", pack, "--query", "resolve source", "--as-of", "2027-01-01", "--json")
 	if code != 0 {
 		t.Fatalf("resolve --json exit %d: %s", code, errOut)
@@ -1044,7 +1085,7 @@ func TestContextResolveExample(t *testing.T) {
 		t.Fatalf("decision sources = %#v", res.Decisions[0].Sources)
 	}
 
-	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code = runContextCLI(t,
 		"context", "resolve", "--pack", pack, "--subject", "component.resolve", "--as-of", "2027-01-01")
 	if code != 0 {
 		t.Fatalf("resolve --subject exit %d: %s", code, errOut)
@@ -1056,7 +1097,7 @@ func TestContextResolveExample(t *testing.T) {
 
 func TestContextResolveNoMatchAndErrors(t *testing.T) {
 	pack := docsContextExample(t)
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "resolve", "--pack", pack, "--query", "zebra", "--json")
 	if code != 0 {
 		t.Fatalf("no-match resolve exit %d: %s", code, errOut)
@@ -1072,16 +1113,16 @@ func TestContextResolveNoMatchAndErrors(t *testing.T) {
 		t.Fatalf("no-match gaps = %#v", res.Gaps)
 	}
 
-	_, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "resolve", "--pack", pack)
+	_, errOut, code = runContextCLI(t, "context", "resolve", "--pack", pack)
 	if code == 0 || !strings.Contains(errOut, "--query or --subject") {
 		t.Fatalf("missing query/subject should fail: code=%d err=%s", code, errOut)
 	}
-	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	_, errOut, code = runContextCLI(t,
 		"context", "resolve", "--pack", pack, "--subject", "no.such.subject")
 	if code == 0 || !strings.Contains(errOut, "not found") {
 		t.Fatalf("unknown subject should fail: code=%d err=%s", code, errOut)
 	}
-	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+	_, errOut, code = runContextCLI(t,
 		"context", "resolve", "--pack", pack, "--query", "resolve", "--as-of", "12/10/2026")
 	if code == 0 || !strings.Contains(errOut, "YYYY-MM-DD") {
 		t.Fatalf("bad --as-of should fail: code=%d err=%s", code, errOut)
@@ -1091,7 +1132,7 @@ func TestContextResolveNoMatchAndErrors(t *testing.T) {
 func TestContextCoverageSourceGapsOutput(t *testing.T) {
 	pack := docsContextExample(t)
 	subject := filepath.Join(pack, "subjects", "component.export.json")
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "coverage", "--pack", pack, "--subject", subject, "--as-of", "2027-01-01")
 	if code != 0 {
 		t.Fatalf("coverage exit %d: %s", code, errOut)
