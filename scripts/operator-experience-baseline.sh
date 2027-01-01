@@ -24,7 +24,7 @@ if [ -d "${HOME}/.local/bin" ]; then
   PATH="${HOME}/.local/bin:${PATH}"
   export PATH
 fi
-: "${GOTOOLCHAIN:=go1.26.5}"
+: "${GOTOOLCHAIN:=go1.27.5}"
 export GOTOOLCHAIN
 
 usage() {

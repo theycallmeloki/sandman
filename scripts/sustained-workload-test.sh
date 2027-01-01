@@ -19,7 +19,7 @@ if [ -d "${HOME}/.local/bin" ]; then
   PATH="${HOME}/.local/bin:${PATH}"
   export PATH
 fi
-: "${GOTOOLCHAIN:=go1.26.5}"
+: "${GOTOOLCHAIN:=go1.27.5}"
 export GOTOOLCHAIN
 unset SANDMAN_ADDR SANDMAN_AUTH_USER SANDMAN_AUTH_PASSWORD SANDMAN_BIN SANDMAN_CLI || true
 

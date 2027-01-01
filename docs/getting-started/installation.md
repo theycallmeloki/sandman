@@ -81,7 +81,7 @@ sandman dev --once
 
 ## Build from source
 
-Building from source requires Go 1.26.5 and `make`:
+Building from source requires Go 1.27.5 and `make`:
 
 ```sh
 make build                # static binary at ./sandman
@@ -106,7 +106,7 @@ a node can switch roles without reinstalling; `make install daemon` and
 root's `secure_path`, pass it: `sudo make GO=$HOME/sdk/go/bin/go install`.
 
 ```sh
-sudo make install                        # from source (Go 1.26.5 + make)
+sudo make install                        # from source (Go 1.27.5 + make)
 # or install a published release binary (no Go toolchain):
 sudo make install-release VERSION=x.y.z
 sudo systemctl enable --now sandman

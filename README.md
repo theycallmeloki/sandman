@@ -64,7 +64,7 @@ sandman init python-etl python-etl-demo && cd python-etl-demo
 sandman validate sandman.yaml && sandman dev --once
 ```
 
-Source build (Go 1.26.5 and make): `make build` creates `./sandman`, or `CGO_ENABLED=0 go build -o sandman .`. For service-managed installs, workers on other machines, `SANDMAN_WORKER_TOKEN`, discovery, ports, macOS, GPU, and updates, see [Installation](docs/getting-started/installation.md).
+Source build (Go 1.27.5 and make): `make build` creates `./sandman`, or `CGO_ENABLED=0 go build -o sandman .`. For service-managed installs, workers on other machines, `SANDMAN_WORKER_TOKEN`, discovery, ports, macOS, GPU, and updates, see [Installation](docs/getting-started/installation.md).
 
 ## Run your first pipeline
 
