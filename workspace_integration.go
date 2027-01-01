@@ -84,7 +84,7 @@ func (d *daemon) resolvePipelineOwner(name string) (client.WorkspaceOwner, bool,
 	if err != nil {
 		return defaultOwner, false, err
 	}
-	owner, owned, implicit := d.resolveOwnership(st, ownershipKindPipeline, name)
+	owner, owned, implicit := d.resolveOwnership(st, workspace.OwnershipKindPipeline, name)
 	if !owned {
 		return defaultOwner, false, nil
 	}
@@ -102,7 +102,7 @@ func (d *daemon) resolveRepoOwner(name string) (client.WorkspaceOwner, bool, err
 	if err != nil {
 		return defaultOwner, false, err
 	}
-	owner, owned, _ := d.resolveOwnership(st, ownershipKindRepo, name)
+	owner, owned, _ := d.resolveOwnership(st, workspace.OwnershipKindRepo, name)
 	if !owned {
 		return defaultOwner, false, nil
 	}
@@ -163,7 +163,7 @@ func (d *daemon) environmentResources(st *workspaceState, wsName, envName string
 			}
 		}
 	}
-	own := ownershipFilter(st.ownership, wsName, envName)
+	own := workspace.OwnershipFilter(st.ownership, wsName, envName)
 	for name := range own.Repos {
 		repoSet[name] = true
 	}
@@ -175,12 +175,12 @@ func (d *daemon) environmentResources(st *workspaceState, wsName, envName string
 	}
 	if wsName == client.DefaultWorkspaceName && envName == client.DefaultEnvironmentName {
 		for _, repo := range d.existingRepoNames() {
-			if _, explicit := ownershipLookup(st.ownership, ownershipKindRepo, repo); !explicit {
+			if _, explicit := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindRepo, repo); !explicit {
 				repoSet[repo] = true
 			}
 		}
 		for _, pipeline := range d.existingPipelineNames() {
-			if _, explicit := ownershipLookup(st.ownership, ownershipKindPipeline, pipeline); !explicit {
+			if _, explicit := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindPipeline, pipeline); !explicit {
 				pipeSet[pipeline] = true
 			}
 		}
@@ -231,7 +231,7 @@ func (d *daemon) validateDeploymentWorkspaceScope(req client.DeploymentRequest) 
 	}
 	target := client.WorkspaceOwner{Workspace: req.Workspace, Environment: req.Environment}
 	for _, repo := range req.Repos {
-		if current, ok := ownershipLookup(st.ownership, ownershipKindRepo, repo); ok && current != target {
+		if current, ok := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindRepo, repo); ok && current != target {
 			if current.Workspace != client.DefaultWorkspaceName || current.Environment != client.DefaultEnvironmentName {
 				return workspaceStatusErr(409, "resource_owned_by_other_environment",
 					"repository %q is owned by workspace %q environment %q; ownership is exclusive",
@@ -274,12 +274,12 @@ func (d *daemon) assignDeploymentOwnership(out *client.DeploymentOutcome) error 
 		return workspaceStatusErr(404, "environment_not_found", "environment %q not found in workspace %q", out.Environment, out.Workspace)
 	}
 	target := client.WorkspaceOwner{Workspace: out.Workspace, Environment: out.Environment}
-	work := cloneOwnership(st.ownership)
+	work := workspace.CloneOwnership(st.ownership)
 	changed := false
 	addRepos := append([]string{}, out.Repos...)
 	addRepos = append(addRepos, out.CreatedRepos...)
 	for _, repo := range addRepos {
-		if _, ok := ownershipLookup(st.ownership, ownershipKindRepo, repo); ok {
+		if _, ok := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindRepo, repo); ok {
 			if current := st.ownership.Repos[repo]; current != target && (current.Workspace != client.DefaultWorkspaceName || current.Environment != client.DefaultEnvironmentName) {
 				return workspaceStatusErr(409, "resource_owned_by_other_environment",
 					"repository %q is owned by workspace %q environment %q; ownership is exclusive",
@@ -291,7 +291,7 @@ func (d *daemon) assignDeploymentOwnership(out *client.DeploymentOutcome) error 
 			changed = true
 		}
 		if st.ownership.Repos[repo] != target {
-			ownershipSet(&work, ownershipKindRepo, repo, target)
+			workspace.OwnershipSet(&work, workspace.OwnershipKindRepo, repo, target)
 			changed = true
 		}
 	}
@@ -299,7 +299,7 @@ func (d *daemon) assignDeploymentOwnership(out *client.DeploymentOutcome) error 
 		if op.Pipeline == "" {
 			continue
 		}
-		if current, ok := ownershipLookup(st.ownership, ownershipKindPipeline, op.Pipeline); ok && current != target {
+		if current, ok := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindPipeline, op.Pipeline); ok && current != target {
 			if current.Workspace != client.DefaultWorkspaceName || current.Environment != client.DefaultEnvironmentName {
 				return workspaceStatusErr(409, "resource_owned_by_other_environment",
 					"pipeline %q is owned by workspace %q environment %q; ownership is exclusive",
@@ -311,7 +311,7 @@ func (d *daemon) assignDeploymentOwnership(out *client.DeploymentOutcome) error 
 			changed = true
 		}
 		if st.ownership.Pipelines[op.Pipeline] != target {
-			ownershipSet(&work, ownershipKindPipeline, op.Pipeline, target)
+			workspace.OwnershipSet(&work, workspace.OwnershipKindPipeline, op.Pipeline, target)
 			changed = true
 		}
 	}

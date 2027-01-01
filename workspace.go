@@ -32,12 +32,6 @@ import (
 	"sandman/internal/workspace"
 )
 
-const (
-	ownershipKindRepo       = "repo"
-	ownershipKindPipeline   = "pipeline"
-	ownershipKindDeployment = "deployment"
-)
-
 var errWorkspaceNewerState = errors.New("workspace state written by a newer sandman release")
 
 // apiStatusError carries an HTTP status and stable machine-readable code
@@ -60,29 +54,6 @@ type workspaceState struct {
 	ownership client.WorkspaceOwnership
 }
 
-func emptyOwnership() client.WorkspaceOwnership {
-	return client.WorkspaceOwnership{
-		SchemaVersion: client.WorkspaceSchemaVersion,
-		Repos:         map[string]client.WorkspaceOwner{},
-		Pipelines:     map[string]client.WorkspaceOwner{},
-		Deployments:   map[string]client.WorkspaceOwner{},
-	}
-}
-
-func cloneOwnership(in client.WorkspaceOwnership) client.WorkspaceOwnership {
-	out := emptyOwnership()
-	for k, v := range in.Repos {
-		out.Repos[k] = v
-	}
-	for k, v := range in.Pipelines {
-		out.Pipelines[k] = v
-	}
-	for k, v := range in.Deployments {
-		out.Deployments[k] = v
-	}
-	return out
-}
-
 func (d *daemon) workspaceStoreDir() string {
 	return filepath.Join(d.state, stateinventory.RootWorkspaces)
 }
@@ -99,7 +70,7 @@ func writeWorkspaceOwnership(dir string, own client.WorkspaceOwnership) error {
 func loadWorkspaceState(dir string) (*workspaceState, error) {
 	st := &workspaceState{
 		records:   map[string]workspace.Record{},
-		ownership: emptyOwnership(),
+		ownership: workspace.EmptyOwnership(),
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -229,152 +200,6 @@ func ensureDefaultWorkspacePersisted(st *workspaceState, dir string) error {
 	return nil
 }
 
-func ownershipLookup(own client.WorkspaceOwnership, kind, name string) (client.WorkspaceOwner, bool) {
-	var m map[string]client.WorkspaceOwner
-	switch kind {
-	case ownershipKindRepo:
-		m = own.Repos
-	case ownershipKindPipeline:
-		m = own.Pipelines
-	case ownershipKindDeployment:
-		m = own.Deployments
-	default:
-		return client.WorkspaceOwner{}, false
-	}
-	owner, ok := m[name]
-	return owner, ok
-}
-
-func ownershipSet(own *client.WorkspaceOwnership, kind, name string, owner client.WorkspaceOwner) {
-	switch kind {
-	case ownershipKindRepo:
-		if own.Repos == nil {
-			own.Repos = map[string]client.WorkspaceOwner{}
-		}
-		own.Repos[name] = owner
-	case ownershipKindPipeline:
-		if own.Pipelines == nil {
-			own.Pipelines = map[string]client.WorkspaceOwner{}
-		}
-		own.Pipelines[name] = owner
-	case ownershipKindDeployment:
-		if own.Deployments == nil {
-			own.Deployments = map[string]client.WorkspaceOwner{}
-		}
-		own.Deployments[name] = owner
-	}
-}
-
-func ownershipRemoveWorkspace(own *client.WorkspaceOwnership, workspaceName string) {
-	for name, owner := range own.Repos {
-		if owner.Workspace == workspaceName {
-			delete(own.Repos, name)
-		}
-	}
-	for name, owner := range own.Pipelines {
-		if owner.Workspace == workspaceName {
-			delete(own.Pipelines, name)
-		}
-	}
-	for name, owner := range own.Deployments {
-		if owner.Workspace == workspaceName {
-			delete(own.Deployments, name)
-		}
-	}
-}
-
-func ownershipCountWorkspace(own client.WorkspaceOwnership, workspaceName string) int {
-	n := 0
-	for _, owner := range own.Repos {
-		if owner.Workspace == workspaceName {
-			n++
-		}
-	}
-	for _, owner := range own.Pipelines {
-		if owner.Workspace == workspaceName {
-			n++
-		}
-	}
-	for _, owner := range own.Deployments {
-		if owner.Workspace == workspaceName {
-			n++
-		}
-	}
-	return n
-}
-
-func ownershipFilter(own client.WorkspaceOwnership, ws, env string) client.WorkspaceOwnership {
-	out := emptyOwnership()
-	for name, owner := range own.Repos {
-		if owner.Workspace == ws && (env == "" || owner.Environment == env) {
-			out.Repos[name] = owner
-		}
-	}
-	for name, owner := range own.Pipelines {
-		if owner.Workspace == ws && (env == "" || owner.Environment == env) {
-			out.Pipelines[name] = owner
-		}
-	}
-	for name, owner := range own.Deployments {
-		if owner.Workspace == ws && (env == "" || owner.Environment == env) {
-			out.Deployments[name] = owner
-		}
-	}
-	return out
-}
-
-// deriveOwnership builds a workspace's exclusive ownership map from its
-// validated definition. Environment repo/pipeline lists and deployment
-// repo/pipeline subsets all belong to that environment.
-func deriveOwnership(def client.Workspace) client.WorkspaceOwnership {
-	own := emptyOwnership()
-	for envName, env := range def.Environments {
-		owner := client.WorkspaceOwner{Workspace: def.Name, Environment: envName}
-		for _, repo := range env.Repos {
-			own.Repos[repo] = owner
-		}
-		for _, pipeline := range env.Pipelines {
-			own.Pipelines[pipeline] = owner
-		}
-		for _, dep := range env.Deployments {
-			own.Deployments[dep.Name] = owner
-			for _, repo := range dep.Repos {
-				own.Repos[repo] = owner
-			}
-			for _, pipeline := range dep.Pipelines {
-				own.Pipelines[pipeline] = owner
-			}
-		}
-	}
-	return own
-}
-
-func ownershipKindLabel(kind string) string {
-	switch kind {
-	case ownershipKindRepo:
-		return "repository"
-	case ownershipKindPipeline:
-		return "pipeline"
-	case ownershipKindDeployment:
-		return "deployment"
-	default:
-		return kind
-	}
-}
-
-func normalizeOwnershipKind(kind string) (string, bool) {
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "repo", "repository", "repositories":
-		return ownershipKindRepo, true
-	case "pipeline", "pipelines":
-		return ownershipKindPipeline, true
-	case "deployment", "deployments":
-		return ownershipKindDeployment, true
-	default:
-		return "", false
-	}
-}
-
 func (d *daemon) repoExists(name string) bool {
 	if d.store == nil || !store.ValidName(name) {
 		return false
@@ -421,31 +246,31 @@ func (d *daemon) existingPipelineNames() []string {
 // resolveOwnership returns the explicit owner or, for existing legacy
 // repositories/pipelines with no explicit index entry, implicit default/default.
 func (d *daemon) resolveOwnership(st *workspaceState, kind, name string) (client.WorkspaceOwner, bool, bool) {
-	if owner, ok := ownershipLookup(st.ownership, kind, name); ok {
+	if owner, ok := workspace.OwnershipLookup(st.ownership, kind, name); ok {
 		return owner, true, false
 	}
-	if kind == ownershipKindRepo && d.repoExists(name) {
+	if kind == workspace.OwnershipKindRepo && d.repoExists(name) {
 		return client.WorkspaceOwner{Workspace: client.DefaultWorkspaceName, Environment: client.DefaultEnvironmentName}, true, true
 	}
-	if kind == ownershipKindPipeline && d.pipelineExists(name) {
+	if kind == workspace.OwnershipKindPipeline && d.pipelineExists(name) {
 		return client.WorkspaceOwner{Workspace: client.DefaultWorkspaceName, Environment: client.DefaultEnvironmentName}, true, true
 	}
 	return client.WorkspaceOwner{}, false, false
 }
 
 func (d *daemon) workspaceDetail(st *workspaceState, rec workspace.Record) client.WorkspaceDetail {
-	own := ownershipFilter(st.ownership, rec.Definition.Name, "")
+	own := workspace.OwnershipFilter(st.ownership, rec.Definition.Name, "")
 	if rec.Definition.Name == client.DefaultWorkspaceName {
 		def := client.WorkspaceOwner{Workspace: client.DefaultWorkspaceName, Environment: client.DefaultEnvironmentName}
 		for _, repo := range d.existingRepoNames() {
-			if _, explicit := ownershipLookup(st.ownership, ownershipKindRepo, repo); !explicit {
+			if _, explicit := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindRepo, repo); !explicit {
 				if _, set := own.Repos[repo]; !set {
 					own.Repos[repo] = def
 				}
 			}
 		}
 		for _, pipeline := range d.existingPipelineNames() {
-			if _, explicit := ownershipLookup(st.ownership, ownershipKindPipeline, pipeline); !explicit {
+			if _, explicit := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindPipeline, pipeline); !explicit {
 				if _, set := own.Pipelines[pipeline]; !set {
 					own.Pipelines[pipeline] = def
 				}
@@ -529,13 +354,13 @@ func (d *daemon) putWorkspace(def client.Workspace) (client.WorkspaceDetail, err
 		detail.Idempotent = true
 		return detail, nil
 	}
-	derived := deriveOwnership(def)
-	work := cloneOwnership(st.ownership)
-	ownershipRemoveWorkspace(&work, def.Name)
+	derived := workspace.DeriveOwnership(def)
+	work := workspace.CloneOwnership(st.ownership)
+	workspace.OwnershipRemoveWorkspace(&work, def.Name)
 	for kind, entries := range map[string]map[string]client.WorkspaceOwner{
-		ownershipKindRepo:       derived.Repos,
-		ownershipKindPipeline:   derived.Pipelines,
-		ownershipKindDeployment: derived.Deployments,
+		workspace.OwnershipKindRepo:       derived.Repos,
+		workspace.OwnershipKindPipeline:   derived.Pipelines,
+		workspace.OwnershipKindDeployment: derived.Deployments,
 	} {
 		names := make([]string, 0, len(entries))
 		for name := range entries {
@@ -544,7 +369,7 @@ func (d *daemon) putWorkspace(def client.Workspace) (client.WorkspaceDetail, err
 		sort.Strings(names)
 		for _, name := range names {
 			target := entries[name]
-			if current, ok := ownershipLookup(work, kind, name); ok && current != target {
+			if current, ok := workspace.OwnershipLookup(work, kind, name); ok && current != target {
 				// Legacy default/default ownership may be claimed by an
 				// explicit workspace declaration (project apply assigns
 				// deployed resources to the target environment). Any other
@@ -552,10 +377,10 @@ func (d *daemon) putWorkspace(def client.Workspace) (client.WorkspaceDetail, err
 				if current.Workspace != client.DefaultWorkspaceName || current.Environment != client.DefaultEnvironmentName {
 					return client.WorkspaceDetail{}, workspaceStatusErr(409, "resource_owned_by_other_environment",
 						"%s %q is owned by workspace %q environment %q; ownership is exclusive",
-						ownershipKindLabel(kind), name, current.Workspace, current.Environment)
+						workspace.OwnershipKindLabel(kind), name, current.Workspace, current.Environment)
 				}
 			}
-			ownershipSet(&work, kind, name, target)
+			workspace.OwnershipSet(&work, kind, name, target)
 		}
 	}
 	now := store.Now()
@@ -609,12 +434,12 @@ func (d *daemon) deleteWorkspace(name string, detach bool) error {
 	if _, ok := st.records[name]; !ok {
 		return workspaceStatusErr(404, "workspace_not_found", "workspace %q not found", name)
 	}
-	if count := ownershipCountWorkspace(st.ownership, name); count > 0 && !detach {
+	if count := workspace.OwnershipCountWorkspace(st.ownership, name); count > 0 && !detach {
 		return workspaceStatusErr(409, "workspace_not_empty",
 			"workspace %q still owns %d resource(s); pass detach=1 to release ownership without deleting data", name, count)
 	}
-	work := cloneOwnership(st.ownership)
-	ownershipRemoveWorkspace(&work, name)
+	work := workspace.CloneOwnership(st.ownership)
+	workspace.OwnershipRemoveWorkspace(&work, name)
 	if err := os.Remove(filepath.Join(dir, name+".json")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -678,7 +503,7 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 			"environment %q not found in workspace %q", req.Environment, name)
 	}
 	target := client.WorkspaceOwner{Workspace: name, Environment: req.Environment}
-	work := cloneOwnership(st.ownership)
+	work := workspace.CloneOwnership(st.ownership)
 	changed := false
 	sourceUpdates := map[string]workspace.Record{}
 	now := store.Now()
@@ -720,7 +545,7 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 			if !owned || current != *req.ExpectedOwner {
 				return workspaceStatusErr(409, "ownership_precondition_failed",
 					"%s %q is owned by %s/%s, expected %s/%s",
-					ownershipKindLabel(kind), resource, current.Workspace, current.Environment,
+					workspace.OwnershipKindLabel(kind), resource, current.Workspace, current.Environment,
 					req.ExpectedOwner.Workspace, req.ExpectedOwner.Environment)
 			}
 			return nil
@@ -733,29 +558,29 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 		}
 		return workspaceStatusErr(409, "resource_owned_by_other_environment",
 			"%s %q is owned by workspace %q environment %q; ownership is exclusive",
-			ownershipKindLabel(kind), resource, current.Workspace, current.Environment)
+			workspace.OwnershipKindLabel(kind), resource, current.Workspace, current.Environment)
 	}
 
 	findEnvOwner := func(kind, resource string) (string, bool) {
 		for envName, env := range def.Environments {
 			for _, value := range env.Repos {
-				if kind == ownershipKindRepo && value == resource {
+				if kind == workspace.OwnershipKindRepo && value == resource {
 					return envName, true
 				}
 			}
 			for _, value := range env.Pipelines {
-				if kind == ownershipKindPipeline && value == resource {
+				if kind == workspace.OwnershipKindPipeline && value == resource {
 					return envName, true
 				}
 			}
 			for _, dep := range env.Deployments {
 				for _, value := range dep.Repos {
-					if kind == ownershipKindRepo && value == resource {
+					if kind == workspace.OwnershipKindRepo && value == resource {
 						return envName, true
 					}
 				}
 				for _, value := range dep.Pipelines {
-					if kind == ownershipKindPipeline && value == resource {
+					if kind == workspace.OwnershipKindPipeline && value == resource {
 						return envName, true
 					}
 				}
@@ -768,11 +593,11 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 		if !d.repoExists(resource) {
 			return workspaceStatusErr(404, "resource_not_found", "repository %q not found", resource)
 		}
-		current, owned, _ := d.resolveOwnership(st, ownershipKindRepo, resource)
-		if err := checkPrecondition(ownershipKindRepo, resource, current, owned); err != nil {
+		current, owned, _ := d.resolveOwnership(st, workspace.OwnershipKindRepo, resource)
+		if err := checkPrecondition(workspace.OwnershipKindRepo, resource, current, owned); err != nil {
 			return err
 		}
-		if envOwner, listed := findEnvOwner(ownershipKindRepo, resource); listed && envOwner != req.Environment {
+		if envOwner, listed := findEnvOwner(workspace.OwnershipKindRepo, resource); listed && envOwner != req.Environment {
 			return workspaceStatusErr(409, "resource_owned_by_other_environment",
 				"repository %q is already owned by environment %q in workspace %q", resource, envOwner, name)
 		}
@@ -783,10 +608,10 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 			changed = true
 		}
 		if owned && current != target {
-			detachFromSource(current, ownershipKindRepo, resource)
+			detachFromSource(current, workspace.OwnershipKindRepo, resource)
 		}
 		if current != target || !owned {
-			ownershipSet(&work, ownershipKindRepo, resource, target)
+			workspace.OwnershipSet(&work, workspace.OwnershipKindRepo, resource, target)
 			changed = true
 		}
 		return nil
@@ -795,11 +620,11 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 		if !d.pipelineExists(resource) {
 			return workspaceStatusErr(404, "resource_not_found", "pipeline %q not found", resource)
 		}
-		current, owned, _ := d.resolveOwnership(st, ownershipKindPipeline, resource)
-		if err := checkPrecondition(ownershipKindPipeline, resource, current, owned); err != nil {
+		current, owned, _ := d.resolveOwnership(st, workspace.OwnershipKindPipeline, resource)
+		if err := checkPrecondition(workspace.OwnershipKindPipeline, resource, current, owned); err != nil {
 			return err
 		}
-		if envOwner, listed := findEnvOwner(ownershipKindPipeline, resource); listed && envOwner != req.Environment {
+		if envOwner, listed := findEnvOwner(workspace.OwnershipKindPipeline, resource); listed && envOwner != req.Environment {
 			return workspaceStatusErr(409, "resource_owned_by_other_environment",
 				"pipeline %q is already owned by environment %q in workspace %q", resource, envOwner, name)
 		}
@@ -810,10 +635,10 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 			changed = true
 		}
 		if owned && current != target {
-			detachFromSource(current, ownershipKindPipeline, resource)
+			detachFromSource(current, workspace.OwnershipKindPipeline, resource)
 		}
 		if current != target || !owned {
-			ownershipSet(&work, ownershipKindPipeline, resource, target)
+			workspace.OwnershipSet(&work, workspace.OwnershipKindPipeline, resource, target)
 			changed = true
 		}
 		return nil
@@ -831,15 +656,15 @@ func (d *daemon) adoptWorkspaceResources(name string, req client.WorkspaceAdoptR
 			return workspaceStatusErr(409, "resource_owned_by_other_environment",
 				"deployment %q is not declared by environment %q in workspace %q", resource, req.Environment, name)
 		}
-		current, owned, _ := d.resolveOwnership(st, ownershipKindDeployment, resource)
-		if err := checkPrecondition(ownershipKindDeployment, resource, current, owned); err != nil {
+		current, owned, _ := d.resolveOwnership(st, workspace.OwnershipKindDeployment, resource)
+		if err := checkPrecondition(workspace.OwnershipKindDeployment, resource, current, owned); err != nil {
 			return err
 		}
 		if owned && current != target {
-			detachFromSource(current, ownershipKindDeployment, resource)
+			detachFromSource(current, workspace.OwnershipKindDeployment, resource)
 		}
 		if current != target || !owned {
-			ownershipSet(&work, ownershipKindDeployment, resource, target)
+			workspace.OwnershipSet(&work, workspace.OwnershipKindDeployment, resource, target)
 			changed = true
 		}
 		return nil
@@ -934,17 +759,17 @@ func removeResourceFromDefinition(def *client.Workspace, kind, resource string) 
 	}
 	for envName, env := range def.Environments {
 		switch kind {
-		case ownershipKindRepo:
+		case workspace.OwnershipKindRepo:
 			env.Repos = strip(env.Repos)
 			for i := range env.Deployments {
 				env.Deployments[i].Repos = strip(env.Deployments[i].Repos)
 			}
-		case ownershipKindPipeline:
+		case workspace.OwnershipKindPipeline:
 			env.Pipelines = strip(env.Pipelines)
 			for i := range env.Deployments {
 				env.Deployments[i].Pipelines = strip(env.Deployments[i].Pipelines)
 			}
-		case ownershipKindDeployment:
+		case workspace.OwnershipKindDeployment:
 			out := env.Deployments[:0]
 			for _, dep := range env.Deployments {
 				if dep.Name == resource {
@@ -987,7 +812,7 @@ func (d *daemon) getWorkspaceEnvironment(name, envName string) (client.Workspace
 		return client.WorkspaceEnvironmentDetail{}, workspaceStatusErr(404, "environment_not_found",
 			"environment %q not found in workspace %q", envName, name)
 	}
-	own := ownershipFilter(st.ownership, name, envName)
+	own := workspace.OwnershipFilter(st.ownership, name, envName)
 	repos := map[string]bool{}
 	pipelines := map[string]bool{}
 	for _, repo := range env.Repos {
@@ -1013,13 +838,13 @@ func (d *daemon) getWorkspaceEnvironment(name, envName string) (client.Workspace
 	if name == client.DefaultWorkspaceName && envName == client.DefaultEnvironmentName {
 		defOwner := client.WorkspaceOwner{Workspace: client.DefaultWorkspaceName, Environment: client.DefaultEnvironmentName}
 		for _, repo := range d.existingRepoNames() {
-			if _, explicit := ownershipLookup(st.ownership, ownershipKindRepo, repo); !explicit {
+			if _, explicit := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindRepo, repo); !explicit {
 				own.Repos[repo] = defOwner
 				repos[repo] = true
 			}
 		}
 		for _, pipeline := range d.existingPipelineNames() {
-			if _, explicit := ownershipLookup(st.ownership, ownershipKindPipeline, pipeline); !explicit {
+			if _, explicit := workspace.OwnershipLookup(st.ownership, workspace.OwnershipKindPipeline, pipeline); !explicit {
 				own.Pipelines[pipeline] = defOwner
 				pipelines[pipeline] = true
 			}
@@ -1049,7 +874,7 @@ func sortedSet(set map[string]bool) []string {
 }
 
 func (d *daemon) getWorkspaceResourceOwner(kind, name string) (client.WorkspaceOwnershipRecord, error) {
-	canonicalKind, ok := normalizeOwnershipKind(kind)
+	canonicalKind, ok := workspace.NormalizeOwnershipKind(kind)
 	if !ok {
 		return client.WorkspaceOwnershipRecord{}, workspaceStatusErr(400, "invalid_resource_kind", "unknown resource kind %q (use repo, pipeline, or deployment)", kind)
 	}
@@ -1069,7 +894,7 @@ func (d *daemon) getWorkspaceResourceOwner(kind, name string) (client.WorkspaceO
 	owner, owned, implicit := d.resolveOwnership(st, canonicalKind, name)
 	if !owned {
 		return client.WorkspaceOwnershipRecord{}, workspaceStatusErr(404, "resource_not_found",
-			"%s %q not found", ownershipKindLabel(canonicalKind), name)
+			"%s %q not found", workspace.OwnershipKindLabel(canonicalKind), name)
 	}
 	return client.WorkspaceOwnershipRecord{
 		SchemaVersion: client.WorkspaceSchemaVersion,

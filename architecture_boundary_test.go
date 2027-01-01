@@ -29,6 +29,7 @@ var architectureBoundaryPackages = []string{
 	"internal/retention",
 	"internal/publication",
 	"internal/project",
+	"internal/workspace",
 	"internal/watch",
 	"internal/hoststats",
 	"internal/placement",
@@ -64,6 +65,10 @@ var packageImportAllowlist = map[string]map[string]bool{
 		"sandman/internal/store":          true,
 		"sandman/internal/stateinventory": true,
 	},
+	"internal/workspace": {
+		"sandman/client":             true,
+		"sandman/internal/approvals": true,
+	},
 }
 
 // packageForbiddenImports keeps read-only derivations and persistence code
@@ -91,6 +96,10 @@ var packageForbiddenImports = map[string]map[string]bool{
 	},
 	"internal/connectors": {
 		"os/exec": true,
+	},
+	"internal/workspace": {
+		"net/http": true,
+		"os/exec":  true,
 	},
 }
 
@@ -199,6 +208,32 @@ var extractedRootHelperSymbols = map[string]bool{
 	"assessmentContractSnapshot":        true,
 	"assessmentQuarantinePolicy":        true,
 	"assessmentQuarantineEvidence":      true,
+	"ownershipKindRepo":                 true,
+	"ownershipKindPipeline":             true,
+	"ownershipKindDeployment":           true,
+	"OwnershipKindRepo":                 true,
+	"OwnershipKindPipeline":             true,
+	"OwnershipKindDeployment":           true,
+	"emptyOwnership":                    true,
+	"EmptyOwnership":                    true,
+	"cloneOwnership":                    true,
+	"CloneOwnership":                    true,
+	"ownershipLookup":                   true,
+	"OwnershipLookup":                   true,
+	"ownershipSet":                      true,
+	"OwnershipSet":                      true,
+	"ownershipRemoveWorkspace":          true,
+	"OwnershipRemoveWorkspace":          true,
+	"ownershipCountWorkspace":           true,
+	"OwnershipCountWorkspace":           true,
+	"ownershipFilter":                   true,
+	"OwnershipFilter":                   true,
+	"deriveOwnership":                   true,
+	"DeriveOwnership":                   true,
+	"ownershipKindLabel":                true,
+	"OwnershipKindLabel":                true,
+	"normalizeOwnershipKind":            true,
+	"NormalizeOwnershipKind":            true,
 }
 
 // TestArchitectureBoundaryImportDirections enforces the module import

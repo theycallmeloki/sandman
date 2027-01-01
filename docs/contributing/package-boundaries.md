@@ -38,6 +38,7 @@ quietly acquire an API, runtime, or sibling-subsystem dependency:
 | `internal/execution` | `client`, `internal/store` | `net/http`, `net`, `os/exec`, root, `internal/cli`, revision, connectors, scheduler |
 | `internal/store` | `client`, `internal/stateinventory` | `net/http`, `net`, `os/exec`, root, `internal/cli`, execution, revision, connectors, scheduler |
 | `internal/connectors` | `client`, `internal/store`, `internal/stateinventory` | `os/exec`, root, `internal/cli`, execution, revision, scheduler |
+| `internal/workspace` | `client`, `internal/approvals` | `net/http`, `os/exec`, root, `internal/cli` |
 | `client` | none (standard library and external dependencies only) | all `sandman/...` packages |
 
 The root service-pipeline adapter (`service.go` and `service_*.go`) is pinned
@@ -55,7 +56,7 @@ Other module imports are disallowed.
   (`internal/execution`, `internal/datum`, `internal/jobs`, `internal/jobs/explain`, `internal/backfill`,
   `internal/cache`, `internal/transactions`, `internal/recovery`,
   `internal/retention`, `internal/publication`, `internal/project`,
-  `internal/watch`, `internal/hoststats`, `internal/placement`) must not import
+  `internal/workspace`, `internal/watch`, `internal/hoststats`, `internal/placement`) must not import
   the root package or `internal/cli`, and
   must not declare mutable package-level variables. The immutable schema trees
   in `internal/project/parse.go` are the only allowlisted package variables.
@@ -64,8 +65,9 @@ Other module imports are disallowed.
   import directions above, including both production and test files.
 - `TestArchitectureBoundaryPackageDependencies` — enforces the exact
   `sandman/*` allowlists and forbidden runtime imports for `internal/revision`,
-  `internal/execution`, `internal/store`, and `internal/connectors`, and keeps
-  `client` a leaf through the import-direction guard.
+  `internal/execution`, `internal/store`, `internal/connectors`, and
+  `internal/workspace`, and keeps `client` a leaf through the import-direction
+  guard.
 - `TestArchitectureBoundaryExecutionService` — restricts the root
   `service.go`/`service_*.go` runtime adapter to `client`,
   `internal/execution`, `internal/runner` and `internal/store` module imports.
@@ -73,7 +75,8 @@ Other module imports are disallowed.
   helper files (`platform.go`/`platform_*.go`, `secretfs.go`/`secretfs_*.go`,
   `evidence_provenance.go`/`evidence_provenance_*.go`) or redeclaring the
   helper symbols that moved into `internal/cli`, `internal/store`,
-  `internal/provenance`, `internal/contextpack`, and `internal/retention`.
+  `internal/provenance`, `internal/contextpack`, `internal/retention`, and
+  `internal/workspace` ownership helpers.
 - `TestArchitectureBoundaryRejectsForbiddenSources`,
   `TestArchitectureBoundaryRejectsForbiddenImports`,
   `TestArchitectureBoundaryRejectsReaddedRootHelpers`,
@@ -298,6 +301,15 @@ package and its documented extension point rather than widening the seam:
   processes, depend on execution/revision/scheduler packages, or require
   daemon types. Root connector API/CLI wiring stays in `api_connectors.go`,
   `runtime_state.go`, and `internal/cli/connectors.go`.
+- **Workspace ownership (`internal/workspace`).** Owns strict definition
+  validation, canonicalization, and the pure ownership index operations:
+  lookup, set, per-workspace count/filter, removal, derivation from validated
+  definitions, kind normalization, and kind labels. The root daemon owns
+  persistence (`workspaces/<name>.json`, `workspaces/ownership.json`), locking
+  and workspace-epoch invalidation, implicit default/default resolution
+  against live repositories/pipelines, and HTTP error mapping. Extend pure
+  ownership rules in `internal/workspace` with unit tests there; do not move
+  persistence or daemon locks into the package.
 
 ## Extraction checklist
 
