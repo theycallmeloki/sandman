@@ -2,7 +2,9 @@ package index
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"sandman/client"
 )
@@ -50,13 +53,26 @@ func indexSig(path string) fileSig {
 
 // Ensure loads the durable index or rebuilds it from the
 // authoritative job records when missing or corrupt.
-func (idx *Index) Ensure() error { return idx.load(true) }
+func (idx *Index) Ensure() error { return idx.load(true, time.Time{}) }
+
+// EnsureWithin is Ensure with a caller time budget for a missing/corrupt
+// index rebuild. A cached in-memory index still satisfies the call
+// immediately; a rebuild stops with ErrDeadlineExceeded when the budget is
+// exhausted instead of blocking an operator request on unbounded history.
+func (idx *Index) EnsureWithin(deadline time.Time) error {
+	return idx.load(true, deadline)
+}
 
 // LoadReadOnly never scans history or repairs the file. Promotion planning
 // and provenance checks must not cause durable state changes.
-func (idx *Index) LoadReadOnly() error { return idx.load(false) }
+func (idx *Index) LoadReadOnly() error { return idx.load(false, time.Time{}) }
 
-func (idx *Index) load(rebuild bool) error {
+// LoadReadOnlyWithin is LoadReadOnly bounded by a caller deadline.
+func (idx *Index) LoadReadOnlyWithin(deadline time.Time) error {
+	return idx.load(false, deadline)
+}
+
+func (idx *Index) load(rebuild bool, deadline time.Time) error {
 	path := idx.path
 	sig := indexSig(path)
 	idx.mu.RLock()
@@ -75,20 +91,35 @@ func (idx *Index) load(rebuild bool) error {
 		return nil
 	}
 	if sig.valid || !rebuild {
-		entries, err := LoadFile(path)
+		entries, err := loadFile(path, deadline)
 		if err == nil {
 			idx.replace(entries)
 			idx.loaded = true
 			idx.sig = sig
 			return nil
 		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return ErrDeadlineExceeded
+		}
 		if !rebuild {
 			return err
 		}
 		log.Printf("sandman: job index %s unusable (%v); rebuilding from job records", path, err)
 	}
-	entries, err := idx.src.Scan()
+	if expiredDeadline(deadline) {
+		return ErrDeadlineExceeded
+	}
+	var entries map[string]client.Job
+	var err error
+	if !deadline.IsZero() && idx.src.ScanWithin != nil {
+		entries, err = idx.src.ScanWithin(deadline)
+	} else {
+		entries, err = idx.src.Scan()
+	}
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrDeadlineExceeded) {
+			return ErrDeadlineExceeded
+		}
 		return err
 	}
 	idx.replace(entries)
@@ -109,6 +140,10 @@ func (idx *Index) load(rebuild bool) error {
 }
 
 func LoadFile(path string) (map[string]client.Job, error) {
+	return loadFile(path, time.Time{})
+}
+
+func loadFile(path string, deadline time.Time) (map[string]client.Job, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -124,7 +159,12 @@ func LoadFile(path string) (map[string]client.Job, error) {
 		return nil, fmt.Errorf("invalid header")
 	}
 	entries := map[string]client.Job{}
+	lines := 0
 	for {
+		lines++
+		if lines%256 == 0 && expiredDeadline(deadline) {
+			return nil, context.DeadlineExceeded
+		}
 		raw, err := rd.ReadBytes('\n')
 		if err == io.EOF {
 			if len(raw) > 0 {

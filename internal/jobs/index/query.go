@@ -4,8 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-
 	"strconv"
+	"time"
 
 	"sandman/client"
 )
@@ -29,6 +29,9 @@ type Query struct {
 	Limit        int // 0 = no limit (internal callers)
 	Offset       int
 	Cursor       string
+	// Deadline optionally bounds index loading/rebuild and authoritative
+	// record validation. Zero means no deadline.
+	Deadline time.Time
 }
 
 // Page is the paginated HTTP response envelope.
@@ -208,7 +211,7 @@ func (idx *Index) List(q Query) (Page, error) {
 		versions = idx.src.Versions(q.Pipeline)
 	}
 	for range 3 {
-		page, ghosts, err := idx.query(q, cursor, versions)
+		page, ghosts, err := idx.query(q, cursor, versions, q.Deadline)
 		if err != nil {
 			return Page{}, err
 		}
@@ -220,7 +223,7 @@ func (idx *Index) List(q Query) (Page, error) {
 		}
 		return page, nil
 	}
-	return idx.queryIndexOnly(q, cursor, versions)
+	return idx.queryIndexOnly(q, cursor, versions, q.Deadline)
 }
 
 // selectBucketPageIDs applies cursor, offset, and limit over a bucket's
@@ -269,16 +272,49 @@ func selectBucketPageIDs(idx *Index, ids []string, q *Query, cursor cursorKey, f
 	return selected, false
 }
 
-// validateJobListings reloads the selected page's authoritative records,
-// reporting missing/unparseable records as ghosts. Full listings attach the
-// transform and input snapshots from the record.
-func (idx *Index) validateJobListings(ids []string, full bool) ([]client.Job, []string) {
+// validateJobListings validates the selected page against authoritative
+// records, reporting missing records as ghosts. A lightweight page only
+// checks record existence and serves the index projection (reading every
+// large job payload here is what made listing scale with record size); a
+// full listing still reloads the page's records to attach transform/input
+// snapshots. The deadline (when set) bounds the validation work.
+func (idx *Index) validateJobListings(ids []string, full bool, deadline time.Time) ([]client.Job, []string, error) {
 	if len(ids) == 0 {
-		return nil, nil
+		return nil, nil, nil
+	}
+	if !full && idx.src.Exists != nil {
+		selected := make([]client.Job, len(ids))
+		present := make([]bool, len(ids))
+		idx.mu.RLock()
+		for i, id := range ids {
+			j, ok := idx.entries[id]
+			selected[i] = j
+			present[i] = ok
+		}
+		idx.mu.RUnlock()
+		jobs := make([]client.Job, 0, len(ids))
+		var ghosts []string
+		for i, id := range ids {
+			if i%64 == 0 && expiredDeadline(deadline) {
+				return nil, nil, ErrDeadlineExceeded
+			}
+			if !present[i] {
+				continue
+			}
+			if !idx.src.Exists(id) {
+				ghosts = append(ghosts, id)
+				continue
+			}
+			jobs = append(jobs, selected[i])
+		}
+		return jobs, ghosts, nil
 	}
 	jobs := make([]client.Job, 0, len(ids))
 	var ghosts []string
-	for _, id := range ids {
+	for i, id := range ids {
+		if i%64 == 0 && expiredDeadline(deadline) {
+			return nil, nil, ErrDeadlineExceeded
+		}
 		fj, err := idx.src.Load(id, full)
 		if err != nil {
 			ghosts = append(ghosts, id)
@@ -286,7 +322,7 @@ func (idx *Index) validateJobListings(ids []string, full bool) ([]client.Job, []
 		}
 		jobs = append(jobs, fj)
 	}
-	return jobs, ghosts
+	return jobs, ghosts, nil
 }
 
 func finishJobPage(page Page, ghosts []string) Page {
@@ -299,8 +335,15 @@ func finishJobPage(page Page, ghosts []string) Page {
 	return page
 }
 
-func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int) (Page, []string, error) {
-	if err := idx.Ensure(); err != nil {
+func (idx *Index) ensureWithin(deadline time.Time) error {
+	if deadline.IsZero() {
+		return idx.Ensure()
+	}
+	return idx.EnsureWithin(deadline)
+}
+
+func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int, deadline time.Time) (Page, []string, error) {
+	if err := idx.ensureWithin(deadline); err != nil {
 		return Page{}, nil, err
 	}
 	page := Page{Limit: q.Limit, Offset: q.Offset}
@@ -314,8 +357,11 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int) (Pag
 		page.Total = len(ids)
 		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, nil)
 		page.HasMore = hasMore
-		var ghosts []string
-		page.Jobs, ghosts = idx.validateJobListings(selected, q.Full)
+		jobs, ghosts, err := idx.validateJobListings(selected, q.Full, deadline)
+		if err != nil {
+			return Page{}, nil, err
+		}
+		page.Jobs = jobs
 		return finishJobPage(page, ghosts), ghosts, nil
 	}
 
@@ -327,8 +373,11 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int) (Pag
 		page.Total = len(ids)
 		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, nil)
 		page.HasMore = hasMore
-		var ghosts []string
-		page.Jobs, ghosts = idx.validateJobListings(selected, q.Full)
+		jobs, ghosts, err := idx.validateJobListings(selected, q.Full, deadline)
+		if err != nil {
+			return Page{}, nil, err
+		}
+		page.Jobs = jobs
 		return finishJobPage(page, ghosts), ghosts, nil
 	}
 
@@ -359,8 +408,11 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int) (Pag
 		}
 		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, filter)
 		page.HasMore = hasMore
-		var ghosts []string
-		page.Jobs, ghosts = idx.validateJobListings(selected, q.Full)
+		jobs, ghosts, err := idx.validateJobListings(selected, q.Full, deadline)
+		if err != nil {
+			return Page{}, nil, err
+		}
+		page.Jobs = jobs
 		return finishJobPage(page, ghosts), ghosts, nil
 	}
 
@@ -403,15 +455,15 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int) (Pag
 
 	validate := q.Limit > 0 || len(page.Jobs) <= 2000
 	if validate {
-		valid := page.Jobs[:0]
-		for _, j := range page.Jobs {
-			fj, err := idx.src.Load(j.ID, q.Full)
-			if err != nil {
-				ghosts = append(ghosts, j.ID)
-				continue
-			}
-			valid = append(valid, fj)
+		ids := make([]string, len(page.Jobs))
+		for i, j := range page.Jobs {
+			ids[i] = j.ID
 		}
+		valid, vghosts, verr := idx.validateJobListings(ids, q.Full, deadline)
+		if verr != nil {
+			return Page{}, nil, verr
+		}
+		ghosts = append(ghosts, vghosts...)
 		page.Jobs = valid
 	}
 	return finishJobPage(page, ghosts), ghosts, nil
@@ -420,8 +472,8 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int) (Pag
 // queryIndexOnly is the final fallback when lazily removed ghosts keep
 // changing the page; it returns the index projection without another
 // validation loop.
-func (idx *Index) queryIndexOnly(q Query, cursor cursorKey, versions map[string]int) (Page, error) {
-	if err := idx.Ensure(); err != nil {
+func (idx *Index) queryIndexOnly(q Query, cursor cursorKey, versions map[string]int, deadline time.Time) (Page, error) {
+	if err := idx.ensureWithin(deadline); err != nil {
 		return Page{}, err
 	}
 	var ids []string

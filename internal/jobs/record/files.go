@@ -1,10 +1,12 @@
 package record
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 
 	"sandman/client"
 )
@@ -87,9 +89,29 @@ func (f Files) Write(rec *Job) error {
 	return err
 }
 
+// Exists reports whether the authoritative record file for id is present.
+// Lightweight listings validate record existence without reading or decoding
+// the (potentially large) job record: one amazon-queue job carries thousands
+// of datum results, and reading a page of them on every listing request is
+// unbounded work.
+func (f Files) Exists(id string) bool {
+	if id == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(f.Dir(id), "job.json"))
+	return err == nil && !info.IsDir()
+}
+
 // Listing reads the authoritative record only for selected page members.
+// It decodes the listing projection fields (plus transform/input when full)
+// without materializing the job's datum payloads; records that need the
+// legacy datum-state fallback are decoded in full.
 func (f Files) Listing(id string, full bool) (client.Job, error) {
-	rec, err := f.Load(id)
+	b, err := os.ReadFile(filepath.Join(f.Dir(id), "job.json"))
+	if err != nil {
+		return client.Job{}, err
+	}
+	rec, err := decodeListingRecord(b, true)
 	if err != nil {
 		return client.Job{}, err
 	}
@@ -107,6 +129,14 @@ func (f Files) Listing(id string, full bool) (client.Job, error) {
 // Scan rebuilds listings from readable records, including legacy jobs
 // that only carry their ID in the directory name.
 func (f Files) Scan() (map[string]client.Job, error) {
+	return f.ScanWithin(time.Time{})
+}
+
+// ScanWithin rebuilds listings from readable records, stopping with
+// context.DeadlineExceeded once deadline passes. A zero deadline means no
+// bound. The scan decodes only listing fields so a large datum payload does
+// not have to be parsed to rebuild the index.
+func (f Files) ScanWithin(deadline time.Time) (map[string]client.Job, error) {
 	entries, err := os.ReadDir(f.root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -114,12 +144,22 @@ func (f Files) Scan() (map[string]client.Job, error) {
 		}
 		return nil, err
 	}
+	if expired(deadline) {
+		return nil, context.DeadlineExceeded
+	}
 	out := make(map[string]client.Job, len(entries))
-	for _, e := range entries {
+	for i, e := range entries {
+		if i%64 == 0 && expired(deadline) {
+			return nil, context.DeadlineExceeded
+		}
 		if !e.IsDir() {
 			continue
 		}
-		rec, err := f.LoadForRecovery(e.Name())
+		b, err := os.ReadFile(filepath.Join(f.Dir(e.Name()), "job.json"))
+		if err != nil {
+			continue
+		}
+		rec, err := decodeListingRecord(b, false)
 		if err != nil {
 			continue
 		}
@@ -129,4 +169,8 @@ func (f Files) Scan() (map[string]client.Job, error) {
 		out[rec.ID] = rec.Listing()
 	}
 	return out, nil
+}
+
+func expired(deadline time.Time) bool {
+	return !deadline.IsZero() && !time.Now().Before(deadline)
 }

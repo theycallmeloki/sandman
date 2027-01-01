@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,17 +123,40 @@ func headLabel(id string) string {
 	return id
 }
 
+// isTimeoutErr reports whether err is a request-deadline timeout rather
+// than a server refusal. A timed-out finish may still be finalizing on the
+// daemon, so its commit must be preserved and reported, never discarded.
+func isTimeoutErr(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
 // dieFinishErr is dieErr for a commit finish. A stale-head conflict means
 // the branch moved after the commit was opened: retrying the finish
 // unchanged cannot succeed, so name the expected and current heads and
-// tell the caller the one recovery step. Nothing is retried automatically.
-func dieFinishErr(verb string, err error) {
+// tell the caller the one recovery step. Any other failure preserves the
+// open commit and its uploaded data: a timed-out finish may still complete
+// server-side, so the message names the commit and its recovery commands
+// instead of claiming it was discarded. Nothing is retried automatically.
+func dieFinishErr(verb, commitID string, err error) {
 	var conflict *client.ConflictError
 	if errors.As(err, &conflict) {
-		die(fmt.Sprintf("%s: %v (repo %s branch %s: expected head %s, current head %s) — reopen or retarget the open commit to the current head and retry; nothing was finished and no retry was attempted",
-			verb, err, conflict.Repo, conflict.Branch, headLabel(conflict.Expected), headLabel(conflict.Actual)), 1)
+		die(fmt.Sprintf("%s: %v (repo %s branch %s: expected head %s, current head %s) — open commit %s is preserved with its uploaded data; reopen or retarget the open commit to the current head and retry (inspect with `sandman commit inspect %s`, or recover with `sandman commit recover %s --expect %s`); nothing was finished and no retry was attempted",
+			verb, err, conflict.Repo, conflict.Branch, headLabel(conflict.Expected), headLabel(conflict.Actual),
+			commitID, commitID, commitID, headLabel(conflict.Actual)), 1)
 	}
-	dieErr(verb, err, "")
+	if commitID == "" {
+		dieErr(verb, err, "")
+	}
+	if isTimeoutErr(err) {
+		die(fmt.Sprintf("%s: %v — finish of commit %s timed out; the uploaded data is preserved and the finish may still complete server-side — inspect with `sandman commit inspect %s`, then finish with `sandman commit finish %s` (add `--finish-timeout` for a large commit) or delete with `sandman commit delete %s`",
+			verb, err, commitID, commitID, commitID, commitID), 1)
+	}
+	die(fmt.Sprintf("%s: %v — commit %s is preserved with its uploaded data; inspect with `sandman commit inspect %s`, finish with `sandman commit finish %s`, or delete with `sandman commit delete %s`",
+		verb, err, commitID, commitID, commitID, commitID), 1)
 }
 
 // jsonOut is the shared --json flag of the list verbs: a command binds it
@@ -587,7 +612,29 @@ func newRepoCmd() *cobra.Command {
 var forceDelete bool
 var forcePipelineDelete bool
 
+// newCommitFinishCmd builds `commit finish`. Finalizing a large commit can
+// exceed the shared 60s control-plane timeout, so the finish request has
+// its own bounded, configurable deadline.
+func newCommitFinishCmd(finishTimeout *time.Duration) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:  "finish <id>",
+		Args: cobra.ExactArgs(1),
+		Run: func(_ *cobra.Command, args []string) {
+			if *finishTimeout <= 0 {
+				die("commit finish: --finish-timeout must be positive", 2)
+			}
+			if _, err := cliClient().FinishCommitWithTimeout(args[0], "", false, *finishTimeout); err != nil {
+				dieFinishErr("commit finish", args[0], err)
+			}
+			fmt.Printf("finished commit %s\n", args[0])
+		},
+	}
+	cmd.Flags().DurationVar(finishTimeout, "finish-timeout", client.DefaultFinishTimeout, "maximum time to wait for the commit finish request (large commits can take minutes)")
+	return cmd
+}
+
 func newCommitCmd() *cobra.Command {
+	var finishTimeout time.Duration
 	cmd := &cobra.Command{Use: "commit", Short: "manage commits"}
 	list := &cobra.Command{
 		Use:  "list <repo>[@branch]",
@@ -633,16 +680,7 @@ func newCommitCmd() *cobra.Command {
 				fmt.Println(cm.ID)
 			},
 		},
-		&cobra.Command{
-			Use:  "finish <id>",
-			Args: cobra.ExactArgs(1),
-			Run: func(_ *cobra.Command, args []string) {
-				if _, err := cliClient().FinishCommit(args[0], "", false); err != nil {
-					dieFinishErr("commit finish", err)
-				}
-				fmt.Printf("finished commit %s\n", args[0])
-			},
-		},
+		newCommitFinishCmd(&finishTimeout),
 		&cobra.Command{
 			Use:  "inspect <id|repo@branch>",
 			Args: cobra.ExactArgs(1),
@@ -898,7 +936,7 @@ func newFileCmd() *cobra.Command {
 				dieErr("file copy", err, "")
 			}
 			if _, err := cliClient().FinishCommit(dst.ID, "", false); err != nil {
-				dieFinishErr("file copy", err)
+				dieFinishErr("file copy", dst.ID, err)
 			}
 			fmt.Printf("copied %s to %s@%s:%s (commit %s)\n", srcPath, dstRepo, dstBranch, dstPath, dst.ID)
 		},
@@ -926,7 +964,7 @@ func newFileCmd() *cobra.Command {
 					dieErr("file delete", err, "")
 				}
 				if _, err := cliClient().FinishCommit(cm.ID, "", false); err != nil {
-					dieFinishErr("file delete", err)
+					dieFinishErr("file delete", cm.ID, err)
 				}
 				fmt.Printf("deleted %s@%s:%s (commit %s)\n", repo, branch, path, cm.ID)
 			},

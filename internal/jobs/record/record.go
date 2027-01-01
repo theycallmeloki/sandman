@@ -195,6 +195,143 @@ type Job struct {
 	PlacementDecision *client.PlacementDecision `json:"placementDecision,omitempty"`
 }
 
+// listingRecord is the subset of a persisted job needed to build the
+// lightweight and full listing projections. Decoding it skips the large
+// datum-states/datum-results maps (one job can carry thousands of datum
+// results), keeping index rebuilds and page validation proportional to the
+// listing fields rather than the whole record payload.
+type listingRecord struct {
+	ID       string `json:"id"`
+	Pipeline string `json:"pipeline"`
+	State    string `json:"state"`
+	Reason   string `json:"reason,omitempty"`
+
+	InputCommits []string `json:"inputCommits,omitempty"`
+	OutputCommit string   `json:"outputCommit,omitempty"`
+
+	Started          string `json:"started,omitempty"`
+	ExecutionStarted string `json:"executionStarted,omitempty"`
+	Finished         string `json:"finished,omitempty"`
+
+	PlacementStarted    string `json:"placementStarted,omitempty"`
+	PlacementFinished   string `json:"placementFinished,omitempty"`
+	PreparationStarted  string `json:"preparationStarted,omitempty"`
+	PreparationFinished string `json:"preparationFinished,omitempty"`
+	EvaluationStarted   string `json:"evaluationStarted,omitempty"`
+	EvaluationFinished  string `json:"evaluationFinished,omitempty"`
+	PublicationStarted  string `json:"publicationStarted,omitempty"`
+
+	Image       string  `json:"image,omitempty"`
+	ImageDigest *string `json:"imageDigest"`
+
+	Version   int               `json:"version,omitempty"`
+	Transform *client.Transform `json:"transform,omitempty"`
+	Input     *client.Input     `json:"input,omitempty"`
+
+	StatsCommit string `json:"statsCommit,omitempty"`
+
+	Processed int `json:"processed,omitempty"`
+	Recovered int `json:"recovered,omitempty"`
+	Failed    int `json:"failed,omitempty"`
+	Skipped   int `json:"skipped,omitempty"`
+
+	ExecutionPlan     *execution.Plan `json:"executionPlan,omitempty"`
+	ExecutionPlanHash string          `json:"executionPlanHash,omitempty"`
+
+	TimedOut        bool                         `json:"timedOut,omitempty"`
+	Timeout         *client.JobTimeout           `json:"timeout,omitempty"`
+	Usage           *client.JobUsage             `json:"usage,omitempty"`
+	Quota           *client.JobQuotaDecision     `json:"quota,omitempty"`
+	DiskPressure    *client.DiskPressureDecision `json:"diskPressure,omitempty"`
+	Quality         *client.JobQuality           `json:"quality,omitempty"`
+	QualityContract *quality.Contract            `json:"qualityContract,omitempty"`
+	Outcome         *client.JobOutcome           `json:"outcome,omitempty"`
+
+	AssessmentID    string `json:"assessmentId,omitempty"`
+	AssessmentHash  string `json:"assessmentHash,omitempty"`
+	DispositionID   string `json:"dispositionId,omitempty"`
+	DispositionHash string `json:"dispositionHash,omitempty"`
+}
+
+func (l *listingRecord) job() *Job {
+	if l == nil {
+		return nil
+	}
+	return &Job{
+		ID:                  l.ID,
+		Pipeline:            l.Pipeline,
+		State:               l.State,
+		Reason:              l.Reason,
+		InputCommits:        l.InputCommits,
+		OutputCommit:        l.OutputCommit,
+		Started:             l.Started,
+		ExecutionStarted:    l.ExecutionStarted,
+		Finished:            l.Finished,
+		PlacementStarted:    l.PlacementStarted,
+		PlacementFinished:   l.PlacementFinished,
+		PreparationStarted:  l.PreparationStarted,
+		PreparationFinished: l.PreparationFinished,
+		EvaluationStarted:   l.EvaluationStarted,
+		EvaluationFinished:  l.EvaluationFinished,
+		PublicationStarted:  l.PublicationStarted,
+		Image:               l.Image,
+		ImageDigest:         l.ImageDigest,
+		Version:             l.Version,
+		Transform:           l.Transform,
+		Input:               l.Input,
+		StatsCommit:         l.StatsCommit,
+		Processed:           l.Processed,
+		Recovered:           l.Recovered,
+		Failed:              l.Failed,
+		Skipped:             l.Skipped,
+		ExecutionPlan:       l.ExecutionPlan,
+		ExecutionPlanHash:   l.ExecutionPlanHash,
+		TimedOut:            l.TimedOut,
+		Timeout:             l.Timeout,
+		Usage:               l.Usage,
+		Quota:               l.Quota,
+		DiskPressure:        l.DiskPressure,
+		Quality:             l.Quality,
+		QualityContract:     l.QualityContract,
+		Outcome:             l.Outcome,
+		AssessmentID:        l.AssessmentID,
+		AssessmentHash:      l.AssessmentHash,
+		DispositionID:       l.DispositionID,
+		DispositionHash:     l.DispositionHash,
+	}
+}
+
+// decodeListingRecord decodes only the fields the listing projection needs.
+// Legacy terminal failures without recorded counters need the datum-state
+// fallback, so those records are decoded in full. validate preserves the
+// strict Listing read's execution-plan validation; recovery scans accept
+// records whose plan is preserved for later inspection.
+func decodeListingRecord(b []byte, validate bool) (*Job, error) {
+	var l listingRecord
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil, err
+	}
+	if l.Outcome == nil && l.State == "failure" && l.Processed+l.Recovered+l.Skipped == 0 {
+		var rec Job
+		if err := json.Unmarshal(b, &rec); err != nil {
+			return nil, err
+		}
+		if validate {
+			if err := ValidatePlan(&rec); err != nil {
+				return nil, err
+			}
+		}
+		return &rec, nil
+	}
+	rec := l.job()
+	if validate {
+		if err := ValidatePlan(rec); err != nil {
+			return nil, err
+		}
+	}
+	return rec, nil
+}
+
 // ExecutionRequest projects a job record onto its immutable execution
 // request for resolution/materialization by internal/execution. A job with
 // a persisted execution plan uses the plan's frozen request/bindings; legacy
