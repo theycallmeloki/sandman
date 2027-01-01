@@ -45,17 +45,6 @@ func quoteJSON(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
 
-const (
-	constrainedOwnedBy = `{
-  "from": "model", "predicate": "owned_by", "to": "team",
-  "cardinality": "one", "inverse": "owns"
-}`
-	constrainedOwns = `{
-  "from": "team", "predicate": "owns", "to": "model",
-  "cardinality": "many", "inverse": "owned_by"
-}`
-)
-
 func TestLoadDirRelationConstraintValidation(t *testing.T) {
 	tests := []struct {
 		name string

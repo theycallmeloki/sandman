@@ -955,8 +955,7 @@ func validateOssieMappingAgainst(idx *ossieOntologyIndex, doc *ossieMappingDoc) 
 		return b.diags
 	}
 
-	var resolve func(concept, written, path string) *ossieRelationship
-	resolve = func(concept, written, path string) *ossieRelationship {
+	resolve := func(concept, written, path string) *ossieRelationship {
 		if !ossieNonEmpty(written) {
 			return nil
 		}
@@ -1026,8 +1025,7 @@ func validateOssieMappingAgainst(idx *ossieOntologyIndex, doc *ossieMappingDoc) 
 		}
 	}
 
-	var checkObjectMapping func(obj *ossieObjectMapping, concept, path string)
-	checkObjectMapping = func(obj *ossieObjectMapping, concept, path string) {
+	checkObjectMapping := func(obj *ossieObjectMapping, concept, path string) {
 		if obj == nil {
 			return
 		}
