@@ -1,5 +1,7 @@
 # Sandman
 
+[![Twitter Follow](https://img.shields.io/twitter/follow/chillgates_?style=social)](https://twitter.com/chillgates_)
+
 Sandman runs versioned data pipelines across machines you own: start locally
 with Docker, add CPU or GPU workers, and trace every output back to its inputs
 and execution. One static binary runs the daemon control plane and workers.
@@ -274,6 +276,15 @@ before adding content.
 See the [security policy](SECURITY.md) for vulnerability reporting, supported versions, and scope; report suspected vulnerabilities privately through the repository's Security tab ([reporting a vulnerability](SECURITY.md#reporting-a-vulnerability)), never in a public issue. Sandman is built for one team on a private network with one control plane per LAN. The daemon owns the Docker socket, so reaching the daemon or a worker is effectively equivalent to running containers as a privileged user on that host. HTTP Basic Auth and the bounded opt-in `rbac` slice gate parts of the HTTP surface, and optional `SANDMAN_WORKER_TOKEN` (a shared plaintext secret) gates worker registration, cache/object routes, and `/exec` (worker `/service` has no token check), but the text job protocol is outside HTTP auth, there is no daemon TLS, no per-worker identity/mTLS, no complete route authorization, and no physical tenant isolation. Keep ports 4242 and worker exec ports private.
 
 Secrets live in the control plane's secret store, never in `sandman.yaml`; backups omit secret material. See the [threat model](docs/concepts/sandman-threat-model.md), [authentication](docs/operations/authentication.md), [public/private boundary](docs/contributing/public-private-boundary.md), and [workspace model](docs/concepts/workspace-model.md).
+
+## Acknowledgements
+
+Special thanks to [Coin Witch](https://x.com/coinwitch) for giving us tokens
+from Venice AI, without which we could not have had the speed and velocity
+in building the things Sandman is capable of doing.
+
+Thanks also to [DeepSeek](https://www.deepseek.com/) for giving us open-source
+models to work on challenging software problems at really good tokenomics.
 
 ## License
 
