@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,33 +59,6 @@ func (d *daemon) quotaReservationJobActive(id string) bool {
 	return rec.State == stateQueued || rec.State == stateRunning
 }
 
-func quotaRequestForPipeline(pl pipelineRec) quota.Request {
-	var req quota.Request
-	par := 1
-	if pl.Pipeline.Parallelism != nil && pl.Pipeline.Parallelism.Constant > 0 {
-		par = pl.Pipeline.Parallelism.Constant
-	}
-	if tr := pl.Pipeline.Transform; tr != nil {
-		if rr := tr.ResourceRequests; rr != nil {
-			if rr.CPU > 0 {
-				req.CPUMillis = int64(math.Round(rr.CPU * 1000))
-			}
-			req.MemoryBytes = parsePlacementByteSize(rr.Memory)
-			req.DiskBytes = parsePlacementByteSize(rr.Disk)
-			req.GPUs = max(rr.GPU, 0) * par
-		}
-		if rl := tr.ResourceLimits; rl != nil {
-			if req.CPUMillis == 0 && rl.CPU > 0 {
-				req.CPUMillis = int64(math.Round(rl.CPU * 1000))
-			}
-			if req.MemoryBytes == 0 {
-				req.MemoryBytes = parsePlacementByteSize(rl.Memory)
-			}
-		}
-	}
-	return req
-}
-
 func (d *daemon) acquireQuota(pl pipelineRec, rec *jobRec, rj *runningJob) (func(), *client.JobQuotaDecision, error) {
 	if rec == nil {
 		return func() {}, nil, nil
@@ -95,15 +67,13 @@ func (d *daemon) acquireQuota(pl pipelineRec, rec *jobRec, rj *runningJob) (func
 	if err != nil {
 		return nil, nil, err
 	}
-	req := quotaRequestForPipeline(pl)
+	req := quota.PipelineRequest(pl.Pipeline)
 
 	owner, env, ok, err := d.workspaceEnvironmentForPipeline(pl.Pipeline.Name)
 	if err != nil || !ok {
 		env.Quotas = nil
 	}
 	req.JobID = rec.ID
-	req.Pipeline = pl.Pipeline.Name
-	req.Project = pl.Pipeline.Project
 	req.Scope = quota.ResolveEnvironment(owner.Workspace, owner.Environment, env.Quotas)
 	var cancel <-chan struct{}
 	if rj != nil {

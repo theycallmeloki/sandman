@@ -359,7 +359,7 @@ func all() []Entry {
 		{
 			Name:        RootLogs,
 			Kind:        KindDirectory,
-			Owner:       "logs.go and internal/retention",
+			Owner:       "logs.go, internal/logs, and internal/retention",
 			Authority:   Rebuildable,
 			Description: "Captured per-job JSONL logs (<job>.jsonl) and rotated archives (<job>.jsonl.<n>).",
 			Backup:      BackupPolicy{Included: true, Capture: CaptureDirectory},
@@ -835,7 +835,7 @@ func all() []Entry {
 		{
 			Name:      RootQuotas,
 			Kind:      KindDirectory,
-			Owner:     "quotas.go",
+			Owner:     "internal/quota and quotas.go",
 			Authority: Authoritative,
 			Description: "Resource quota configuration (config.json) and durable active reservation " +
 				"accounting (state.json) for fleet/project/pipeline CPU, memory, disk, concurrency, and GPU limits.",
@@ -894,7 +894,7 @@ func all() []Entry {
 		{
 			Name:      RootDiskPressure,
 			Kind:      KindDirectory,
-			Owner:     "diskpressure.go",
+			Owner:     "internal/diskpressure and diskpressure.go",
 			Authority: Authoritative,
 			Description: "Disk-pressure configuration (config.json) and durable threshold/hysteresis state, " +
 				"admission pause state, reclaim history, and failure counters (state.json).",

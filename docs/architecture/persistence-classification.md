@@ -149,7 +149,7 @@ slice (`saveJob`, `persistJob`, `savePipeline`, `persistPipeline`,
 | Component | Artifact | Classification | Handling |
 | --- | --- | --- | --- |
 | `datum_engine.go` `saveWorkersLocked` (`workers.json`) | live per-worker status for job inspection | best-effort telemetry | explicit helper logs marshal/write/rename failures to stderr with job id; never fails a running job |
-| `datum_engine.go` `appendLogLine` / `appendLogOutput`; `logs.go` `logCapture` | job logs `<state>/logs/<job>.jsonl` | best-effort telemetry (meta plane) | engine-authored and remote log write failures are reported to stderr with job id; a missing log is an empty log |
+| `datum_engine.go` `appendLogLine` / `appendLogOutput`; `internal/logs` `Capture` | job logs `<state>/logs/<job>.jsonl` | best-effort telemetry (meta plane) | engine-authored and remote log write failures are reported to stderr with job id; a missing log is an empty log |
 | `audit.go` `recordMutation` | append-only mutation audit trail | best-effort telemetry (with respect to the request) | explicitly documented as best-effort; mkdir/chmod/open/write failures are logged and never turn a completed mutation into an error |
 | `service.go` local proxy/service listener logs | live service telemetry | best-effort | refresh/stop failures logged; service job lifecycle state remains authoritative in `job.json` |
 

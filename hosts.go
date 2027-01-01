@@ -105,31 +105,31 @@ func (r *hostRegistry) registerWithCapabilities(name, addr string, labels []stri
 	if streamInputs {
 		caps = append(caps, CapabilityStreamInputs)
 	}
-	return r.registerWithNegotiation(name, addr, labels, gpus, streamInputs, "", CurrentWorkerProtocol, caps, false, "", true)
+	h, _ := r.registerWithNegotiation(fleet.Registration{
+		Name: name, Addr: addr, Labels: labels, Gpus: gpus, StreamInputs: streamInputs,
+		Protocol: CurrentWorkerProtocol, Capabilities: caps,
+	}, false, "")
+	return h
 }
 
-// registerWithNegotiation upserts a host registration with the negotiated
-// protocol/version/capabilities evidence.
-func (r *hostRegistry) registerWithNegotiation(name, addr string, labels []string, gpus []GpuInfo, streamInputs bool, version string, protocol int, caps []string, legacy bool, warning string, compatible bool) execHost {
+// registerWithNegotiation reports whether this heartbeat joined a new host.
+// Detect the transition under the same lock as the registration.
+func (r *hostRegistry) registerWithNegotiation(reg fleet.Registration, legacy bool, warning string) (execHost, bool) {
+	reg.Capabilities = normalizeCapabilities(reg.Capabilities)
+	reg.StreamInputs = reg.StreamInputs || hasCapability(reg.Capabilities, CapabilityStreamInputs)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	caps = normalizeCapabilities(caps)
-	streamInputs = streamInputs || hasCapability(caps, CapabilityStreamInputs)
-
-	h := r.hosts[name]
-	if h == nil {
+	h, exists := r.hosts[reg.Name]
+	if !exists {
 		h = &execHost{}
-		r.hosts[name] = h
+		r.hosts[reg.Name] = h
 	}
-	h.Refresh(execHost{
-		Name: name, Addr: addr, Labels: labels, Gpus: gpus, StreamInputs: streamInputs,
-		Version: version, Protocol: protocol, Capabilities: caps, LegacyProtocol: legacy, CompatibilityWarning: warning, Compatible: compatible,
-	}, r.clock())
-	if st := r.drains[name]; st != nil {
+	h.Refresh(reg, legacy, warning, r.clock())
+	if st := r.drains[reg.Name]; st != nil {
 		applyWorkerDrainStateToHost(h, st)
 	}
 	r.busy.Reconcile(h)
-	return h.Clone()
+	return h.Clone(), !exists
 }
 
 func (r *hostRegistry) liveLocked(h *execHost) bool { return h.Live(r.clock(), r.ttl) }
@@ -215,9 +215,10 @@ func (r *hostRegistry) release(name string, gpus []int) {
 }
 
 // drop forgets a host (operator deregistration, or a worker that left).
-func (r *hostRegistry) drop(name string) {
+func (r *hostRegistry) drop(name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	_, existed := r.hosts[name]
 	delete(r.hosts, name)
 	delete(r.busy, name)
 	for id, lease := range r.leases {
@@ -225,6 +226,7 @@ func (r *hostRegistry) drop(name string) {
 			delete(r.leases, id)
 		}
 	}
+	return existed
 }
 
 // list returns every registered host, live or stale, with each device's
@@ -238,11 +240,8 @@ func (r *hostRegistry) list() []execHost {
 		if st := r.drainStateLocked(name); st != nil {
 			applyWorkerDrainStateToHost(&c, st)
 		}
-		if len(h.Gpus) > 0 {
-
-			for i := range c.Gpus {
-				c.Gpus[i].Busy = r.busy[h.Name][c.Gpus[i].Index]
-			}
+		for i := range c.Gpus {
+			c.Gpus[i].Busy = r.busy[name][c.Gpus[i].Index]
 		}
 		out = append(out, c)
 	}

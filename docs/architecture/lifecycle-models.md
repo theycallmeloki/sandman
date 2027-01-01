@@ -143,7 +143,7 @@ Job lifecycle responsibilities span these packages and daemon files.
 
 - record schema, file storage, and outcome and usage projections in
   `internal/jobs/record/`, phase timing in `internal/jobs/phases.go`,
-  and pipeline usage totals in `pipeline_usage.go`
+  and pipeline usage totals in `internal/report/pipeline.go`
 - persistence, deletion, reads, and indexes: `job_store.go`, `job_read.go`,
   `internal/jobs/index/`, `job_output_index.go`;
 - live runtime, gate, cancellation, and completion:
@@ -154,7 +154,8 @@ Job lifecycle responsibilities span these packages and daemon files.
   `job_recovery.go`; non-job administration lives in `pipeline_state.go`,
   `state_admin.go`, and `commit_admin.go`;
 - pure rules and state: `internal/jobs` (terminal vocabulary, outcome,
-  timeout evidence, recorder/settlement), `internal/execution` (`input_match.go`
+  timeout evidence, recorder/settlement), `internal/jobs/explain` (datum
+  evidence, result and attempt projections), `internal/execution` (`input_match.go`
   input subscription and pairing), `internal/scheduler` (`gate.go` FIFO gate
   and active/output/subscriber indexes), `internal/publication`, and
   `internal/recovery`.

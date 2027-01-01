@@ -3,8 +3,6 @@ package main
 import (
 	"math"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"sandman/internal/execution"
@@ -227,78 +225,6 @@ func (d *daemon) placementInputFiles(pl pipelineRec, rec *jobRec) []placement.In
 	}
 	return out
 }
-
-func parsePlacementByteSize(s string) int64 {
-	s = strings.TrimSpace(strings.ToLower(s))
-	if s == "" {
-		return 0
-	}
-	i := 0
-	for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == '+' || s[i] == '-') {
-		i++
-	}
-	if i == 0 {
-		return 0
-	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(s[:i]), 64)
-	if err != nil || n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) {
-		return 0
-	}
-	unit := strings.TrimSpace(s[i:])
-	unit = strings.TrimSuffix(unit, "ib")
-	unit = strings.TrimSuffix(unit, "b")
-	var mult float64
-	switch unit {
-	case "":
-		mult = 1
-	case "k":
-		mult = 1 << 10
-	case "m":
-		mult = 1 << 20
-	case "g":
-		mult = 1 << 30
-	case "t":
-		mult = 1 << 40
-	default:
-		return 0
-	}
-	v := n * mult
-	if v >= float64(math.MaxInt64) {
-		return math.MaxInt64
-	}
-	return int64(math.Round(v))
-}
-
-// placementRequestForJob projects the pipeline/job placement inputs onto
-// the scoring request. Explicit job overrides are layered in by callers
-// that have them; legacy pipeline placement and GPU requests remain the
-// routing conditions.
-func placementRequestForJob(pl pipelineRec, rec *jobRec, wantGPU int) placement.Request {
-	req := placement.Request{
-		Pipeline:   pl.Pipeline.Name,
-		GPURequest: max(wantGPU, 0),
-	}
-	if rec != nil {
-		req.JobID = rec.ID
-		if rec.Pipeline != "" {
-			req.Pipeline = rec.Pipeline
-		}
-	}
-	if pl.Pipeline.Placement != "" {
-		req.RequiredLabels = []string{pl.Pipeline.Placement}
-	}
-	if tr := pl.Pipeline.Transform; tr != nil && tr.ResourceRequests != nil {
-		rr := tr.ResourceRequests
-		if rr.CPU > 0 {
-			req.CPURequestMillis = int64(math.Round(rr.CPU * 1000))
-		}
-		req.MemoryRequestBytes = parsePlacementByteSize(rr.Memory)
-		req.DiskRequestBytes = parsePlacementByteSize(rr.Disk)
-	}
-	return req
-}
-
-// ---- small numeric helpers ----
 
 // placementObjectStoreHint reports the configured mirror state as
 // a deterministic object-store hint. The shipped runtime never advertises a

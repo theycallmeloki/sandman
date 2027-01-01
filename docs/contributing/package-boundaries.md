@@ -34,6 +34,7 @@ quietly acquire an API, runtime, or sibling-subsystem dependency:
 | Package | Allowed `sandman/*` imports | Also forbidden |
 | --- | --- | --- |
 | `internal/revision` | `client`, `internal/assessment`, `internal/provenance`, `internal/store` | `net/http`, `os/exec`, root, `internal/cli`, execution, connectors, scheduler |
+| `internal/assessment` | `client`, `internal/project`, `internal/quality` | `net/http`, `net`, `os/exec`, root, `internal/cli` |
 | `internal/execution` | `client`, `internal/store` | `net/http`, `net`, `os/exec`, root, `internal/cli`, revision, connectors, scheduler |
 | `internal/store` | `client`, `internal/stateinventory` | `net/http`, `net`, `os/exec`, root, `internal/cli`, execution, revision, connectors, scheduler |
 | `internal/connectors` | `client`, `internal/store`, `internal/stateinventory` | `os/exec`, root, `internal/cli`, execution, revision, scheduler |
@@ -51,7 +52,7 @@ Other module imports are disallowed.
 `scripts/release-check.sh`):
 
 - `TestArchitectureBoundaryPackages` — dependency-light packages
-  (`internal/execution`, `internal/datum`, `internal/jobs`, `internal/backfill`,
+  (`internal/execution`, `internal/datum`, `internal/jobs`, `internal/jobs/explain`, `internal/backfill`,
   `internal/cache`, `internal/transactions`, `internal/recovery`,
   `internal/retention`, `internal/publication`, `internal/project`,
   `internal/watch`, `internal/hoststats`, `internal/placement`) must not import
@@ -129,6 +130,11 @@ guard above are denied at the root so extraction does not silently regress.
   validation, file access, and client projections. The daemon coordinates
   terminal evidence before saving and updates indexes after publication.
   Startup repair can read raw evidence, while normal reads validate the plan.
+- [Job explain projections](../../internal/jobs/explain/) own the pure
+  immutable datum-evidence precedence, sorted datum-result formatting, and
+  attempt aggregation. The daemon keeps live state lookups such as the legacy
+  pipeline dedup table and supplies them to the projections. Explain output
+  ordering and immutable evidence always win over later live state.
 - Each daemon owns a [job index](../../internal/jobs/index/). The daemon
   supplies projections of authoritative job records. The index serializes
   in-memory updates with log appends and handles filtering and pagination.
@@ -152,6 +158,21 @@ guard above are denied at the root so extraction does not silently regress.
 - [Host statistics](../../internal/hoststats/) samples CPU and memory using
   platform-specific readers. The daemon and worker choose the sampling interval
   and encode the results in the peer protocol.
+- [Worker fleet](../../internal/worker/fleet/) handles registration messages,
+  heartbeat updates, cache reports, and GPU allocation. [Drain policy](../../internal/worker/drain/)
+  owns durable drain marks, cancellation deadlines, and status projections.
+  The daemon coordinates timers, placement locks, and cancellation.
+- [Quotas](../../internal/quota/) manages durable reservations, admission,
+  waiting jobs, and usage by scope. The daemon resolves workspace ownership,
+  checks job state at startup, and sends refusal notifications.
+- [Disk pressure](../../internal/diskpressure/) evaluates thresholds and
+  persists status. The daemon supplies storage observations and runs retention.
+- [Backup scheduling](../../internal/backup/) owns deadlines, history, archive
+  publication, and retention. The daemon runs the scheduler and verifies backups.
+- [Job logs](../../internal/logs/) handles capture, rotation, and reading.
+  The daemon supplies job metadata and serves HTTP requests.
+- [Usage reports](../../internal/report/) computes usage totals and cost
+  estimates and redacts report fields. The daemon supplies records and secrets.
 - [Placement](../../internal/placement/) evaluates frozen snapshots. The daemon
   assembles job and locality inputs. The host registry owns locking, reservations
   and lease release. The explain endpoint reads the recorded decision.
@@ -177,6 +198,7 @@ Prefer the existing package that owns the behavior:
 | Execution plans, immutable input bindings, request identity, incremental cache explanations | `internal/execution` |
 | Datum enumeration, execution identity, cache decisions and replay verification | `internal/datum` |
 | Job settlement policy, outcomes, record and publication ordering | `internal/jobs` |
+| Job explain datum dedup, result and attempt projections | `internal/jobs/explain` |
 | Publication delivery ordering and recovery ledger | `internal/publication` |
 | Retention and GC planning, durable evidence-reference scanning | `internal/retention` |
 | State root registry and generated state-ownership doc | `internal/stateinventory` |
@@ -187,6 +209,7 @@ Prefer the existing package that owns the behavior:
 | Approvals and promotion risk gates | `internal/approvals`, `internal/promotion` |
 | Replication, federation prototype, and object-store backend contracts | `internal/replication`, `internal/federation`, `internal/objectstore` |
 | Revision comparison resolution, side loading, and assessment derivations | `internal/revision` |
+| Revision assessment schema, canonical sealing, pure classifier, and evidence projections | `internal/assessment` |
 | Source connectors, adapters, checkpoints, and secret references | `internal/connectors` |
 | Scheduler pairing, caches, watchers, transactions, migrations, project apply | `internal/scheduler`, `internal/cache`, `internal/watch`, `internal/transactions`, `internal/migrations`, `internal/project` |
 
@@ -200,6 +223,14 @@ root `main` package and free of root types or globals.
 These seams carry distinct ownership. When adding behavior, use the owning
 package and its documented extension point rather than widening the seam:
 
+- **Revision assessment (`internal/assessment`).** Owns the schema-version-1
+  immutable assessment document, canonical JSON/hash/id derivation, strict
+  decode, pure classification/eligibility rules, and pure evidence projections
+  (datum counts, contract snapshots, quarantine policy/evidence). It performs
+  no I/O and holds no mutable package state; the daemon reads durable job,
+  quality, policy, and artifact evidence and persists sealed records. Extend
+  projection rules here with only `client`, `internal/project`, and
+  `internal/quality` evidence types; never pass root types or add state reads.
 - **Revision derivations (`internal/revision`).** Read-only, deterministic
   derivations behind revision comparison and dataset assessment surfaces:
   reference resolution, side loading, producer summaries, inputs/pipeline/

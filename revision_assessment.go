@@ -332,68 +332,6 @@ func assessmentGap(code, source, message string) assessment.Gap {
 	return assessment.Gap{Code: code, Source: source, Message: assessmentBounded(message, 512)}
 }
 
-func assessmentContractSnapshot(c *quality.Contract) *assessment.ContractSnapshot {
-	if c == nil {
-		return nil
-	}
-	schema := c.SchemaVersion
-	if schema == 0 {
-		schema = quality.ContractSchemaVersion
-	}
-	return &assessment.ContractSnapshot{
-		SchemaVersion:        schema,
-		Required:             c.Required,
-		PolicyHash:           c.PolicyHash,
-		ReportHash:           c.ReportHash,
-		Outcome:              c.Outcome,
-		JobID:                c.JobID,
-		Pipeline:             c.Pipeline,
-		PipelineVersion:      c.PipelineVersion,
-		SpecCommit:           c.SpecCommit,
-		OutputCommit:         c.OutputCommit,
-		ExecutionPlanHash:    c.ExecutionPlanHash,
-		ExecutionIdentityKey: c.ExecutionIdentityKey,
-	}
-}
-
-func assessmentQuarantinePolicy(q *project.Quality) *assessment.QuarantinePolicy {
-	if q == nil || q.Quarantine == nil {
-		return nil
-	}
-	enabled := true
-	if q.Quarantine.Enabled != nil {
-		enabled = *q.Quarantine.Enabled
-	}
-	onFailure := q.Quarantine.OnFailure
-	if onFailure == "" {
-		onFailure = project.QualityOnFailureQuarantine
-	}
-	return &assessment.QuarantinePolicy{
-		Enabled:    enabled,
-		OnFailure:  onFailure,
-		Repository: q.Quarantine.Repository,
-		Branch:     q.Quarantine.Branch,
-		PathPrefix: q.Quarantine.PathPrefix,
-	}
-}
-
-func assessmentQuarantineEvidence(q *client.QualityQuarantineEvidence) *assessment.QuarantineEvidence {
-	if q == nil {
-		return nil
-	}
-	return &assessment.QuarantineEvidence{
-		Enabled:    q.Enabled,
-		Policy:     q.Policy,
-		Attempted:  q.Attempted,
-		Repository: q.Repository,
-		Branch:     q.Branch,
-		PathPrefix: q.PathPrefix,
-		Commit:     q.Commit,
-		Error:      assessmentBounded(q.Error, 512),
-		Historical: q.Historical,
-	}
-}
-
 // producerQualityVerificationRequest captures the durable producer identity,
 // job-record quality declaration, archived pipeline policy, and storage paths
 // needed to verify one producer's quality evidence. Callers resolve their
@@ -566,7 +504,7 @@ func (d *daemon) buildAssessmentQuality(rec *jobRec, q *project.Quality) assessm
 		return res
 	}
 	res.quality.Declared = true
-	res.quality.Contract = assessmentContractSnapshot(contract)
+	res.quality.Contract = assessment.ProjectContractSnapshot(contract)
 	if summary != nil {
 		if summary.Reason != "" {
 			res.quality.Reason = assessmentBounded(summary.Reason, 512)
@@ -727,47 +665,22 @@ func sortedUniqueCommits(in []string) []string {
 	return out
 }
 
-func assessmentDatumCounts(rec *jobRec) (total, processed, recovered, failed, skipped int) {
-	processed, recovered, failed, skipped = rec.Processed, rec.Recovered, rec.Failed, rec.Skipped
-	ids := map[string]bool{}
-	for _, id := range rec.DatumIDs {
-		if id != "" {
-			ids[id] = true
-		}
-	}
-	for id := range rec.DatumStates {
-		if id != "" {
-			ids[id] = true
-		}
-	}
-	for id := range rec.DatumResults {
-		if id != "" {
-			ids[id] = true
-		}
-	}
-	total = len(ids)
-	if total == 0 {
-		total = processed + recovered + failed + skipped
-	}
-	if processed+recovered+failed+skipped == 0 && total > 0 {
-		for id := range ids {
-			outcome := rec.DatumStates[id]
-			if outcome == "" {
-				outcome = rec.DatumResults[id].Outcome
+// jobAssessmentDatumCounts adapts the daemon job record into the pure datum
+// accounting projection owned by internal/assessment.
+func jobAssessmentDatumCounts(rec *jobRec) assessment.DatumCounts {
+	return assessment.ProjectDatumCounts(assessment.DatumEvidence{
+		Processed:   rec.Processed,
+		Recovered:   rec.Recovered,
+		Failed:      rec.Failed,
+		Skipped:     rec.Skipped,
+		DatumIDs:    rec.DatumIDs,
+		DatumStates: rec.DatumStates,
+		VisitDatumResults: func(visit func(id, outcome string)) {
+			for id, result := range rec.DatumResults {
+				visit(id, result.Outcome)
 			}
-			switch outcome {
-			case stateSuccess:
-				processed++
-			case stateRecovered:
-				recovered++
-			case stateFailure, stateFailed:
-				failed++
-			case stateSkipped:
-				skipped++
-			}
-		}
-	}
-	return
+		},
+	})
 }
 
 // buildRevisionAssessment derives the deterministic assessment document from
@@ -970,7 +883,7 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 		digests.QualityReport = qres.quality.ReportHash
 	}
 	if contract := rec.QualityContract; contract != nil {
-		if snap := assessmentContractSnapshot(contract); snap != nil {
+		if snap := assessment.ProjectContractSnapshot(contract); snap != nil {
 			if h := assessmentDigestJSON(snap); h != "" {
 				digests.QualityContract = assessmentOptString(h)
 			}
@@ -1085,7 +998,7 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 	}
 
 	// Datums.
-	total, processed, recovered, failed, skipped := assessmentDatumCounts(rec)
+	datumCounts := jobAssessmentDatumCounts(rec)
 	retried, maxTries := 0, 0
 	if manifest != nil {
 		retried = manifest.Datums.Retried
@@ -1122,14 +1035,14 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 		}
 		pubReason = assessmentBounded(rec.Outcome.PublicationReason, 512)
 		if rec.Outcome.Quarantine != nil {
-			quarantine = assessmentQuarantineEvidence(rec.Outcome.Quarantine)
+			quarantine = assessment.ProjectQuarantineEvidence(rec.Outcome.Quarantine)
 		}
 	}
 	if pubOutcome == "" {
 		pubOutcome = jobrecord.PublicationOutcomeDefault(rec)
 	}
 	if quarantine == nil && rec.Quality != nil && rec.Quality.Quarantine != nil {
-		quarantine = assessmentQuarantineEvidence(rec.Quality.Quarantine)
+		quarantine = assessment.ProjectQuarantineEvidence(rec.Quality.Quarantine)
 	}
 	if pubOutcome == "" {
 		pubOutcome = "suppressed"
@@ -1162,7 +1075,7 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 		QualityRequired:      qres.quality.Required,
 		QualityPolicyHash:    qres.quality.PolicyHash,
 		PartialOutputPolicy:  partialPolicy,
-		Quarantine:           assessmentQuarantinePolicy(q),
+		Quarantine:           assessment.ProjectQuarantinePolicy(q),
 		SideEffects: assessment.PolicySideEffects{
 			Egress:     policy.EgressEnabled,
 			Downstream: policy.DownstreamEnabled,
@@ -1238,11 +1151,11 @@ func (d *daemon) buildRevisionAssessment(rec *jobRec) (assessment.Assessment, er
 			ZeroDatumCategory: zeroDatumCategory,
 		},
 		Datums: assessment.Datums{
-			Total:            total,
-			Processed:        processed,
-			Recovered:        recovered,
-			Failed:           failed,
-			Skipped:          skipped,
+			Total:            datumCounts.Total,
+			Processed:        datumCounts.Processed,
+			Recovered:        datumCounts.Recovered,
+			Failed:           datumCounts.Failed,
+			Skipped:          datumCounts.Skipped,
 			Retried:          retried,
 			MaxTries:         maxTries,
 			PartialOutput:    jobrecord.PartialOutput(rec),

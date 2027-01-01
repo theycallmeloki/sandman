@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/resources"
 )
 
 var ErrWaitCancelled = errors.New("quota queue wait cancelled")
@@ -42,6 +43,20 @@ type Request struct {
 	MemoryBytes int64
 	DiskBytes   int64
 	GPUs        int
+}
+
+// PipelineRequest reserves GPUs across all configured parallel workers.
+// CPU and memory are charged once, using limits when requests are absent.
+func PipelineRequest(p client.Pipeline) Request {
+	amounts := resources.Requested(p.Transform)
+	if p.Transform != nil {
+		amounts = amounts.WithLimits(p.Transform.ResourceLimits)
+	}
+	return Request{
+		Pipeline: p.Name, Project: p.Project,
+		CPUMillis: amounts.CPUMillis, MemoryBytes: amounts.MemoryBytes,
+		DiskBytes: amounts.DiskBytes, GPUs: resources.GPUDemand(p),
+	}
 }
 
 func addUsage(u *client.QuotaUsage, res client.QuotaActiveJob) {

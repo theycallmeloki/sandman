@@ -17,6 +17,7 @@ import (
 	"sandman/internal/dataset"
 	"sandman/internal/promotion"
 	"sandman/internal/provenance"
+	"sandman/internal/report"
 	"sandman/internal/revision"
 	"sandman/internal/store"
 )
@@ -287,19 +288,19 @@ func (s revisionComparisonQualitySource) Quality(resolved revision.ResolvedRevis
 type revisionComparisonCostPort struct{ d *daemon }
 
 func (p revisionComparisonCostPort) UnavailableBreakdown(reason string) client.CostBreakdown {
-	return costUnavailableBreakdown(reason)
+	return report.UnavailableBreakdown(reason)
 }
 
 func (p revisionComparisonCostPort) Item(assumptions client.CostAssumptions, meta client.CostEstimateItem, usage *client.JobUsage, missingReason string) client.CostEstimateItem {
-	return costItemFromJobUsage(assumptions, meta, usage, missingReason)
+	return report.CostItem(assumptions, meta, usage, missingReason)
 }
 
 func (p revisionComparisonCostPort) AddMeasuredUsage(dst *client.CostMeasuredUsage, src client.CostMeasuredUsage) {
-	addCostMeasuredUsage(dst, src)
+	report.AddMeasuredUsage(dst, src)
 }
 
 func (p revisionComparisonCostPort) Notes() []string {
-	return costEstimateNotes()
+	return report.CostNotes()
 }
 
 type revisionComparisonImpactSource struct{ d *daemon }

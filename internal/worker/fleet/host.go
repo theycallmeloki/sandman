@@ -9,6 +9,19 @@ import (
 	"sandman/client"
 )
 
+// Registration contains the worker-supplied fields of a heartbeat.
+// Administrative state and cache reports have separate update paths.
+type Registration struct {
+	Name         string           `json:"name"`
+	Addr         string           `json:"addr"`
+	Labels       []string         `json:"labels"`
+	Gpus         []client.GpuInfo `json:"gpus"`
+	StreamInputs bool             `json:"streamInputs,omitempty"`
+	Version      string           `json:"version,omitempty"`
+	Protocol     int              `json:"protocol,omitempty"`
+	Capabilities []string         `json:"capabilities,omitempty"`
+}
+
 // Host is one registered execution host: a worker process that
 // executes datums on the control plane's behalf and reports its own
 // exec endpoint (the address the control plane pushes datum runs to).
@@ -75,7 +88,7 @@ type Host struct {
 
 // Refresh replaces heartbeat fields while keeping independent cache,
 // placement and administrative reports. The caller owns the input slices.
-func (h *Host) Refresh(reg Host, now time.Time) {
+func (h *Host) Refresh(reg Registration, legacy bool, warning string, now time.Time) {
 	h.Name, h.Addr = reg.Name, reg.Addr
 	h.Seen = now.UTC().Format(time.RFC3339Nano)
 	h.Labels = slices.Clone(reg.Labels)
@@ -83,9 +96,9 @@ func (h *Host) Refresh(reg Host, now time.Time) {
 	h.StreamInputs = reg.StreamInputs
 	h.Version, h.Protocol = reg.Version, reg.Protocol
 	h.Capabilities = slices.Clone(reg.Capabilities)
-	h.LegacyProtocol = reg.LegacyProtocol
-	h.CompatibilityWarning = reg.CompatibilityWarning
-	h.Compatible = reg.Compatible
+	h.LegacyProtocol = legacy
+	h.CompatibilityWarning = warning
+	h.Compatible = true
 }
 
 func (h *Host) Live(now time.Time, ttl time.Duration) bool {

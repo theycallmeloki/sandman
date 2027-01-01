@@ -13,6 +13,12 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/report"
+)
+
+const (
+	usageReportMaxJobs = report.MaxUsageJobs
+	usageMissingReason = report.UsageMissingReason
 )
 
 func writeUsageTestJob(t *testing.T, d *daemon, rec jobRec) {

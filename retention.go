@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"sandman/internal/publication"
@@ -20,7 +22,11 @@ const (
 )
 
 func deliveryRetentionFromEnv() time.Duration {
-	return envDuration("SANDMAN_DELIVERY_RETENTION", retention.DefaultDeliveryRetention)
+	raw := strings.TrimSpace(os.Getenv("SANDMAN_DELIVERY_RETENTION"))
+	if d, err := time.ParseDuration(raw); err == nil && d >= 0 {
+		return d
+	}
+	return retention.DefaultDeliveryRetention
 }
 
 // compactTerminalDeliveries compacts terminal delivery history strictly

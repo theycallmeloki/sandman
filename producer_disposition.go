@@ -504,11 +504,11 @@ func (d *daemon) buildProducerDispositionRecordSource(rec *jobRec, source string
 	}
 
 	// Datums and execution.
-	total, processed, recovered, failed, skipped := assessmentDatumCounts(&cp)
+	counts := jobAssessmentDatumCounts(&cp)
 	partialOutput := jobrecord.PartialOutput(&cp)
 	datums := disposition.Datums{
-		Total: total, Processed: processed, Recovered: recovered,
-		Failed: failed, Skipped: skipped, PartialOutput: partialOutput,
+		Total: counts.Total, Processed: counts.Processed, Recovered: counts.Recovered,
+		Failed: counts.Failed, Skipped: counts.Skipped, PartialOutput: partialOutput,
 	}
 	execOutcome := jobrecord.ExecutionOutcome(&cp)
 	if execOutcome == "" {

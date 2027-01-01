@@ -129,6 +129,10 @@ ordering are deterministic and entries are replaced whole; lines carry
 CRC-32 envelopes and a torn or corrupt log triggers rebuild rather than
 partial trust.
 
+Gap normalization and revision-level producer aggregation are pure
+functions owned by `internal/provenance`; the daemon keeps index locking and
+authoritative store reads around them.
+
 The projection is never authority: authoritative records always commit
 first, projection observations happen afterwards, and an index failure
 invalidates or rebuilds the derived file rather than failing the

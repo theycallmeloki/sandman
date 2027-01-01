@@ -38,6 +38,7 @@ import (
 	"sandman/internal/federation"
 	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/store"
+	"sandman/internal/worker/fleet"
 )
 
 //go:embed web
@@ -1181,16 +1182,7 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 		rejectWorkerToken(w)
 		return nil
 	}
-	var body struct {
-		Name         string    `json:"name"`
-		Addr         string    `json:"addr"`
-		Labels       []string  `json:"labels"`
-		Gpus         []GpuInfo `json:"gpus"`
-		StreamInputs bool      `json:"streamInputs,omitempty"`
-		Version      string    `json:"version,omitempty"`
-		Protocol     int       `json:"protocol,omitempty"`
-		Capabilities []string  `json:"capabilities,omitempty"`
-	}
+	var body fleet.Registration
 	if err := decodeBody(r, &body); err != nil {
 		return fmt.Errorf("invalid request body")
 	}
@@ -1201,10 +1193,8 @@ func (d *daemon) registerHostH(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	wasRegistered := d.hosts != nil && d.hosts.isRegistered(body.Name)
-	h := d.hosts.registerWithNegotiation(body.Name, body.Addr, body.Labels, body.Gpus, body.StreamInputs,
-		body.Version, body.Protocol, body.Capabilities, legacy, warning, true)
-	if !wasRegistered {
+	h, joined := d.hosts.registerWithNegotiation(body, legacy, warning)
+	if joined {
 		d.emitWorkerRegisteredEvent(h)
 	}
 	writeJSON(w, h)
@@ -1245,9 +1235,7 @@ func (d *daemon) listHostsH(w http.ResponseWriter, r *http.Request) error {
 
 func (d *daemon) deleteHostH(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("name")
-	wasRegistered := d.hosts != nil && d.hosts.isRegistered(name)
-	d.hosts.drop(name)
-	if wasRegistered {
+	if d.hosts.drop(name) {
 		d.emitWorkerDeregisteredEvent(name, time.Now().UTC())
 	}
 	writeJSON(w, map[string]string{"ok": "true"})

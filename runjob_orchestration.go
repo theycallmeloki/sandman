@@ -30,6 +30,7 @@ import (
 	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/placement"
 	"sandman/internal/quality"
+	"sandman/internal/resources"
 	"sandman/internal/store"
 )
 
@@ -494,6 +495,8 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 type daemonJobPlacer struct{ d *daemon }
 
 func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobPlacement {
+	// rec is the durable job record and is required (non-nil): it is both
+	// the source of placement inputs and the destination for the decision.
 	p.d.ensureWorkerDrainsLoaded()
 	// Record the execution participant for the reproducibility manifest:
 	// the control-plane daemon by default, overridden by the placed host
@@ -501,31 +504,22 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 	rec.Worker = p.d.name
 	rec.WorkerKind = "daemon"
 
-	gpuPerDatum := 0
-	if tr := pl.Pipeline.Transform; tr != nil && tr.ResourceRequests != nil {
-		gpuPerDatum = tr.ResourceRequests.GPU
+	// the whole job runs on one host; its datum pool is bounded by the
+	// parallelism spec, so the reservation is the pool's ceiling — a
+	// pipeline with parallelism 2 and 1 GPU per datum holds 2 devices
+	// for the job's lifetime
+	wantGPU := resources.GPUDemand(pl.Pipeline)
+	request := placement.PipelineRequest(pl.Pipeline, wantGPU)
+	request.JobID = rec.ID
+	if rec.Pipeline != "" {
+		request.Pipeline = rec.Pipeline
 	}
-	wantGPU := 0
-	if gpuPerDatum > 0 {
-		// the whole job runs on one host; its datum pool is bounded by the
-		// parallelism spec, so the reservation is the pool's ceiling — a
-		// pipeline with parallelism 2 and 1 GPU per datum holds 2 devices
-		// for the job's lifetime
-		workers := 1
-		if pl.Pipeline.Parallelism != nil && pl.Pipeline.Parallelism.Constant > 0 {
-			workers = pl.Pipeline.Parallelism.Constant
-		}
-		wantGPU = workers * gpuPerDatum
-	}
-	request := placementRequestForJob(pl, rec, wantGPU)
 	if pl.Pipeline.Placement == "" && wantGPU <= 0 {
 		// Unconstrained jobs keep local execution; record the local_default
 		// decision so explain can show the same snapshot the dispatcher used.
-		if rec != nil {
-			policy, _ := p.d.placementPolicyContext(time.Now())
-			dec := p.d.hosts.placementLocalDecisionWith(request, policy)
-			p.recordPlacementDecision(rec, dec, true)
-		}
+		policy, _ := p.d.placementPolicyContext(time.Now())
+		dec := p.d.hosts.placementLocalDecisionWith(request, policy)
+		p.recordPlacementDecision(rec, dec, true)
 		return jobPlacement{}
 	}
 	// Placement: a pipeline may require its work to run on a host bearing a
@@ -589,7 +583,7 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		// Persist the unplaceable decision when it first appears or its
 		// deterministic reason/candidate shape changes; never rewrite the
 		// record on every polling iteration.
-		if rec != nil && p.recordPlacementDecisionChanged(rec, dec) {
+		if p.recordPlacementDecisionChanged(rec, dec) {
 			p.recordPlacementDecision(rec, dec, true)
 		}
 		select {
@@ -604,9 +598,6 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 // job record. Persisting is optional for callers that already persist the
 // record immediately afterwards; the in-memory assignment is always kept.
 func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec placement.Decision, persist bool) {
-	if rec == nil {
-		return
-	}
 	cp := dec
 	rec.PlacementDecision = &cp
 	if persist && p.d != nil {
@@ -620,9 +611,6 @@ func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec placement.Deci
 // decision differs from the one already stored in a way explain should see:
 // mode, deterministic waiting reason, or candidate/rejection shape.
 func (p daemonJobPlacer) recordPlacementDecisionChanged(rec *jobRec, dec placement.Decision) bool {
-	if rec == nil {
-		return false
-	}
 	prev := rec.PlacementDecision
 	if prev == nil {
 		return true

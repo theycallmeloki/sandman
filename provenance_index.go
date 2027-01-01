@@ -544,16 +544,22 @@ func (d *daemon) projectProvenanceEntry(repo, commit string, extras map[string]b
 			Message: "no producing job or connector is associated with this revision",
 		}}
 		entry.Gaps = entryGaps
-		entry.Complete = len(normalizeProvenanceGaps(entryGaps)) == 0 && entry.CommitRecord.ProvenanceComplete
+		entry.Complete = len(provenance.NormalizeGaps(entryGaps)) == 0 && entry.CommitRecord.ProvenanceComplete
 		entry.EvidenceDigests.Producers = []provenance.ProducerDigest{}
 		if err := entry.Seal(); err != nil {
 			return provenance.Entry{}, false, err
 		}
 		return entry, true, nil
 	}
-	entry.Classification, entry.ProductionEligible, entry.AssessmentOrigin, entry.AssessmentIDs, entry.AssessmentHashes, entry.Reasons = aggregateProvenanceProducers(entry.Producers)
+	agg := provenance.AggregateProducers(entry.Producers)
+	entry.Classification = agg.Classification
+	entry.ProductionEligible = agg.ProductionEligible
+	entry.AssessmentOrigin = agg.AssessmentOrigin
+	entry.AssessmentIDs = agg.AssessmentIDs
+	entry.AssessmentHashes = agg.AssessmentHashes
+	entry.Reasons = agg.Reasons
 	entry.Gaps = entryGaps
-	entry.Complete = commitOK && entry.CommitRecord.ProvenanceComplete && len(normalizeProvenanceGaps(entryGaps)) == 0
+	entry.Complete = commitOK && entry.CommitRecord.ProvenanceComplete && len(provenance.NormalizeGaps(entryGaps)) == 0
 	for _, p := range entry.Producers {
 		if !p.Assessment.Available {
 			entry.Complete = false
@@ -563,52 +569,6 @@ func (d *daemon) projectProvenanceEntry(repo, commit string, extras map[string]b
 		return provenance.Entry{}, false, err
 	}
 	return entry, true, nil
-}
-
-func normalizeProvenanceGaps(in []provenance.Gap) []provenance.Gap {
-	e := provenance.Entry{Gaps: append([]provenance.Gap(nil), in...)}
-	e.Normalize()
-	return e.Gaps
-}
-
-func aggregateProvenanceProducers(producers []provenance.Producer) (string, bool, string, []string, []string, []provenance.Reason) {
-	inputs := make([]assessment.ProducerAggregateInput, 0, len(producers))
-	for _, p := range producers {
-		inputs = append(inputs, assessment.ProducerAggregateInput{
-			Classification:     p.Assessment.Classification,
-			Available:          p.Assessment.Available,
-			ProductionEligible: p.Assessment.ProductionEligible,
-			Persisted:          p.Assessment.Origin == provenance.OriginPersisted,
-		})
-	}
-	agg := assessment.AggregateProducers(inputs)
-	origin := provenance.OriginAbsent
-	switch {
-	case agg.AllPersisted:
-		origin = provenance.OriginPersisted
-	case agg.AnyAvailable:
-		origin = provenance.OriginLegacyDerived
-	}
-	ids := []string{}
-	hashes := []string{}
-	reasons := []provenance.Reason{}
-	for _, p := range producers {
-		if p.Assessment.ID != "" {
-			ids = append(ids, p.Assessment.ID)
-		}
-		if p.Assessment.AssessmentHash != "" {
-			hashes = append(hashes, p.Assessment.AssessmentHash)
-		}
-		if p.Assessment.Available {
-			reasons = append(reasons, p.Assessment.Reasons...)
-		} else {
-			reasons = append(reasons, provenance.Reason{
-				Code:    provenance.GapAssessmentUnavailable,
-				Message: "producer assessment is unavailable",
-			})
-		}
-	}
-	return agg.Classification, agg.ProductionEligible, origin, sortedUniqueCommits(ids), sortedUniqueCommits(hashes), reasons
 }
 
 func cloneJobForProjection(rec jobRec) jobRec {
@@ -1031,10 +991,10 @@ func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID str
 			Commit: q.Commit, Error: q.Error,
 		}
 	}
-	total, processed, recovered, failed, skipped := assessmentDatumCounts(&rec)
+	counts := jobAssessmentDatumCounts(&rec)
 	base.Datums = provenance.Datums{
-		Total: total, Processed: processed, Recovered: recovered,
-		Failed: failed, Skipped: skipped,
+		Total: counts.Total, Processed: counts.Processed, Recovered: counts.Recovered,
+		Failed: counts.Failed, Skipped: counts.Skipped,
 		PartialOutput: jobrecord.PartialOutput(&rec),
 	}
 	if d.state != "" && strings.TrimSpace(rec.ID) != "" {
