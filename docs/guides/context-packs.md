@@ -42,6 +42,7 @@ context/
   terms.json           vocabulary
   relations.json       typed links between subject types
   requirements.json    what a subject type must satisfy
+  ontology.json        optional imported Ossie source hashes and mappings
   claims/*.json        optional evidence-bound certifications
   subjects/<id>.json   optional subject records for MCP coverage_get
 ```
@@ -298,6 +299,9 @@ sandman context claims list   --pack ./context
 sandman context claims verify --pack ./context --json
 sandman context trace --pack ./context --claim dataset.example.quality
 sandman context diff --pack ./context --against <rev-or-dir> [--as-of YYYY-MM-DD] [--json]
+sandman context validate --pack ./context --ontology ontology/people.yaml --mapping ontology/people.mapping.yaml
+sandman context list     --pack ./context --ontology ontology/people.yaml --json
+sandman context import   --ontology ontology/people.yaml --mapping ontology/people.mapping.yaml --json
 ```
 
 `coverage` prints the weighted result, the per-requirement statuses, and the
@@ -319,6 +323,79 @@ terms; subjects whose coverage, answerability, or requirement statuses
 change; and claims whose bindings are stale or removed. The comparison is
 deterministic for the same packs and `--as-of` date, and `--json` emits the
 complete report.
+
+## Ossie ontology and mapping import
+
+Ossie ontology and mapping documents can be validated and converted into pack
+vocabulary without hand-copying definitions:
+
+```sh
+sandman context import   --ontology ./people.ontology.yaml --mapping ./people.mapping.yaml --json
+sandman context validate --pack ./context --ontology ./people.ontology.yaml --mapping ./people.mapping.yaml
+sandman context list     --pack ./context --ontology ./people.ontology.yaml --json
+```
+
+`import` is deterministic, offline, and read-only: it prints the converted
+terms, relations, source hashes, and flattened mapping expressions to stdout
+and never writes pack files. `validate` and `list` accept repeatable
+`--ontology` and `--mapping` flags and evaluate the documents together with
+the pack; `list` includes the converted vocabulary in its output. With
+`--pack`, documents inside the pack directory get pack-relative source paths.
+
+Conversion and validation rules:
+
+- Concepts become terms: `id` and `name` are the concept name, `definition` is
+  the description, `synonyms` come from `ai_context.synonyms`, `source` is
+  `<document>#<Concept>`, `status` is `imported`, and `extends` is preserved
+  when present.
+- Relationships become relations: `from` is the declaring concept, `predicate`
+  is the relationship name, `to` is the last role's concept (the declaring
+  concept for a unary relationship), `validatedBy` is
+  `<document>#<Concept>.<relationship>`, `note` is the relationship
+  description, and explicit roles, `multiplicity`, and `verbalizes` are
+  preserved as optional metadata. Multiplicity is metadata for now; cardinality
+  constraint enforcement is separate work.
+- Ontology validation checks unique concept and relationship names, unknown
+  `extends` and type mismatches, `extends` cycles, `identify_by` references and
+  binary arity, role concept references and duplicate role names, multiplicity
+  arity, and non-empty unique `requires`/`derived_by` entries. Mapping
+  validation checks the `ontology_ref` name, mapped concepts, relationship
+  resolution through `extends`, binary referent arity, value-type and
+  identifier rules, and link-mapping level/role shape.
+- `requires`, `derived_by`, and mapping `expression` strings are opaque
+  untrusted text: they are never parsed, executed, or resolved against a
+  semantic model. References such as `ontology_ref.iri` and
+  `semantic_model_ref.iri` are never fetched; only documents passed on the
+  command line are read.
+- Each ontology or mapping document is limited to 1 MiB and decoded strictly
+  enough to reject malformed or missing required fields. Diagnostics carry a
+  stable `code`, a document `path`, and a message.
+- Source documents are hashed (SHA-256). A claim can bind them with
+  `file` evidence refs or, when the source path is listed in the pack's
+  optional `ontology.json`, with `definitions` refs; `claims verify` reports
+  `changed`/`stale` when bytes drift and `context validate` checks recorded
+  source hashes.
+
+`ontology.json` is an optional additive pack file:
+
+```json
+{
+  "sources": [
+    {"kind": "ontology", "name": "people", "version": "0.3.0.dev0",
+     "path": "ontology/people.ontology.yaml", "sha256": "…"},
+    {"kind": "mapping", "name": "people_mapping", "version": "0.3.0.dev0",
+     "path": "ontology/people.mapping.yaml", "sha256": "…"}
+  ],
+  "mappings": [
+    {"kind": "referent", "concept": "Employee", "relationship": "nr",
+     "expression": "EMPLOYEE.EMPLOYEE_ID",
+     "source": "ontology/people.mapping.yaml#concept_mappings[0].object_mappings[0].referent_mappings[0]"}
+  ]
+}
+```
+
+Importing does not infer or reason over the ontology; it is vocabulary,
+relation, and mapping-provenance import only.
 
 ## Determinism
 

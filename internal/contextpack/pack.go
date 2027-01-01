@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // SchemaVersion is the only accepted pack schema.
@@ -69,20 +70,33 @@ type Term struct {
 	Owner        string   `json:"owner"`
 	Source       string   `json:"source"`
 	Status       string   `json:"status"`
+	// Extends preserves imported ontology supertype names (optional).
+	Extends []string `json:"extends,omitempty"`
+}
+
+// RelationRole is one additional role in a relation declaration, preserved
+// from an imported Ossie relationship.
+type RelationRole struct {
+	Name    string `json:"name,omitempty"`
+	Concept string `json:"concept,omitempty"`
 }
 
 // RelationDecl declares a relation allowed between subject types. Cardinality
 // ("one" or "many") and Inverse (a reciprocal predicate) are optional
 // ontology-integrity constraints; omitted fields keep the unconstrained
-// context/v1 behavior.
+// context/v1 behavior. Roles, Multiplicity, and Verbalizes preserve Ossie
+// relationship metadata for later constraint checks.
 type RelationDecl struct {
-	From        string `json:"from"`
-	Predicate   string `json:"predicate"`
-	To          string `json:"to"`
-	Cardinality string `json:"cardinality,omitempty"`
-	Inverse     string `json:"inverse,omitempty"`
-	ValidatedBy string `json:"validatedBy"`
-	Note        string `json:"note"`
+	From         string         `json:"from"`
+	Predicate    string         `json:"predicate"`
+	To           string         `json:"to"`
+	Cardinality  string         `json:"cardinality,omitempty"`
+	Inverse      string         `json:"inverse,omitempty"`
+	ValidatedBy  string         `json:"validatedBy"`
+	Note         string         `json:"note"`
+	Roles        []RelationRole `json:"roles,omitempty"`
+	Multiplicity string         `json:"multiplicity,omitempty"`
+	Verbalizes   []string       `json:"verbalizes,omitempty"`
 }
 
 // Settle describes the action that would settle an unsatisfied requirement.
@@ -119,6 +133,10 @@ type Pack struct {
 	Relations     []RelationDecl
 	Requirements  []Requirement
 	Claims        []Claim
+	// OntologySources and OntologyMappings come from the optional ontology.json
+	// file recording imported Ossie documents and their content hashes.
+	OntologySources  []OssieSource
+	OntologyMappings []OssieFieldMapping
 
 	// Dir is the directory the pack was loaded from; claim verification
 	// resolves pack-relative evidence and definition paths against it.
@@ -195,6 +213,10 @@ func LoadDir(dir string) (*Pack, error) {
 	if err != nil {
 		return nil, err
 	}
+	ontologySources, ontologyMappings, err := loadOntologyMetadata(dir)
+	if err != nil {
+		return nil, err
+	}
 
 	p := &Pack{
 		SchemaVersion: pf.SchemaVersion,
@@ -207,6 +229,9 @@ func LoadDir(dir string) (*Pack, error) {
 		Claims:        claims,
 		Dir:           dir,
 		claimSource:   sources,
+
+		OntologySources:  ontologySources,
+		OntologyMappings: ontologyMappings,
 	}
 	if err := p.Validate(); err != nil {
 		return nil, err
@@ -272,6 +297,16 @@ func (p *Pack) Validate() error {
 			return fmt.Errorf("pack: relations[%d] (%s.%s): invalid cardinality %q (want %q or %q)",
 				i, r.From, r.Predicate, r.Cardinality, CardinalityOne, CardinalityMany)
 		}
+		switch r.Multiplicity {
+		case "", "ManyToOne", "OneToOne":
+		default:
+			return fmt.Errorf("pack: relations[%d]: invalid multiplicity %q", i, r.Multiplicity)
+		}
+		for j, role := range r.Roles {
+			if strings.TrimSpace(role.Concept) == "" {
+				return fmt.Errorf("pack: relations[%d]: roles[%d]: concept is required", i, j)
+			}
+		}
 	}
 	for i, r := range p.Relations {
 		if r.Inverse == "" {
@@ -292,6 +327,40 @@ func (p *Pack) Validate() error {
 		if match.Inverse != "" && match.Inverse != r.Predicate {
 			return fmt.Errorf("pack: relations[%d] (%s.%s): inverse %q declares inverse %q; want %q",
 				i, r.From, r.Predicate, r.Inverse, match.Inverse, r.Predicate)
+		}
+	}
+
+	sourcePaths := make(map[string]bool, len(p.OntologySources))
+	for i, s := range p.OntologySources {
+		label := fmt.Sprintf("pack: ontology sources[%d]", i)
+		switch s.Kind {
+		case OssieOntologyKind, OssieMappingKind:
+		default:
+			return fmt.Errorf("%s: invalid kind %q", label, s.Kind)
+		}
+		if strings.TrimSpace(s.Name) == "" {
+			return fmt.Errorf("%s: empty name", label)
+		}
+		if !safePackPath(s.Path) {
+			return fmt.Errorf("%s: path %q must be a safe pack-relative path", label, s.Path)
+		}
+		if !isSHA256Hex(s.SHA256) {
+			return fmt.Errorf("%s: sha256 must be 64 lowercase hex characters", label)
+		}
+		if sourcePaths[s.Path] {
+			return fmt.Errorf("%s: duplicate source path %q", label, s.Path)
+		}
+		sourcePaths[s.Path] = true
+	}
+	for i, m := range p.OntologyMappings {
+		label := fmt.Sprintf("pack: ontology mappings[%d]", i)
+		switch m.Kind {
+		case OssieMappingObject, OssieMappingLink, OssieMappingReferent:
+		default:
+			return fmt.Errorf("%s: invalid kind %q", label, m.Kind)
+		}
+		if strings.TrimSpace(m.Source) == "" {
+			return fmt.Errorf("%s: source is required", label)
 		}
 	}
 
@@ -356,6 +425,13 @@ func (p *Pack) Validate() error {
 		}
 	}
 
+	allowedDefinitions := make(map[string]bool, len(definitionPaths)+len(p.OntologySources))
+	for path, ok := range definitionPaths {
+		allowedDefinitions[path] = ok
+	}
+	for _, s := range p.OntologySources {
+		allowedDefinitions[s.Path] = true
+	}
 	claimIDs := make(map[string]bool, len(p.Claims))
 	claimPredicates := make(map[string]bool, len(p.Claims))
 	for i, c := range p.Claims {
@@ -363,7 +439,7 @@ func (p *Pack) Validate() error {
 		if i < len(p.claimSource) && p.claimSource[i] != "" {
 			label = p.claimSource[i]
 		}
-		if err := validateClaim(c, grades); err != nil {
+		if err := validateClaim(c, grades, allowedDefinitions); err != nil {
 			return fmt.Errorf("%s: %w", label, err)
 		}
 		if claimIDs[c.ID] {
@@ -384,4 +460,21 @@ func (p *Pack) Validate() error {
 func (p *Pack) gradeRank(id string) (int, bool) {
 	rank, ok := p.gradeRanks[id]
 	return rank, ok
+}
+
+// loadOntologyMetadata reads the optional ontology.json file from dir.
+// A missing file means the pack declares no imported Ossie sources.
+func loadOntologyMetadata(dir string) ([]OssieSource, []OssieFieldMapping, error) {
+	path := filepath.Join(dir, "ontology.json")
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
+	var meta OntologyMetadata
+	if err := decodeFile(path, &meta); err != nil {
+		return nil, nil, err
+	}
+	return meta.Sources, meta.Mappings, nil
 }

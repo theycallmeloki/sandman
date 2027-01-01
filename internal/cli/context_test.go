@@ -610,3 +610,227 @@ func TestContextDiffGitRevision(t *testing.T) {
 		t.Fatalf("unknown revision should fail: code=%d err=%s", code, errOut)
 	}
 }
+
+const cliOssieOntology = `version: "0.3.0.dev0"
+name: people
+concepts:
+  - name: EmployeeNumber
+    type: ValueType
+    extends: [String]
+  - name: Department
+    type: EntityType
+    identify_by: [code]
+    relationships:
+      - name: code
+        roles:
+          - concept: String
+        multiplicity: OneToOne
+        verbalizes:
+          - "{Department} is identified by {String}"
+  - name: Employee
+    type: EntityType
+    ai_context:
+      synonyms: [Worker]
+    identify_by: [nr]
+    relationships:
+      - name: nr
+        roles:
+          - concept: EmployeeNumber
+        multiplicity: OneToOne
+        verbalizes:
+          - "{Employee} is identified by {EmployeeNumber}"
+      - name: works_in
+        roles:
+          - concept: Department
+        multiplicity: ManyToOne
+        verbalizes:
+          - "{Employee} works in {Department}"
+`
+
+const cliOssieMapping = `version: "0.3.0.dev0"
+name: people_mapping
+ontology_ref:
+  name: people
+  iri: ./people.yaml
+semantic_model_ref:
+  name: people_hr
+  iri: ./people.semantic_model.yaml
+concept_mappings:
+  - concept: Employee
+    object_mappings:
+      - referent_mappings:
+          - relationship: nr
+            expression: "EMPLOYEE.EMPLOYEE_ID"
+`
+
+func TestContextImportJSONDeterministic(t *testing.T) {
+	dir := t.TempDir()
+	ontologyPath := writeFile(t, dir, "ontology/people.yaml", cliOssieOntology)
+	mappingPath := writeFile(t, dir, "ontology/people.mapping.yaml", cliOssieMapping)
+
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "import", "--ontology", ontologyPath, "--mapping", mappingPath, "--json")
+	if code != 0 {
+		t.Fatalf("import exit %d: %s", code, errOut)
+	}
+	var imp contextpack.OssieImport
+	if err := json.Unmarshal([]byte(out), &imp); err != nil {
+		t.Fatalf("import --json is not JSON: %v\n%s", err, out)
+	}
+	if len(imp.Sources) != 2 || len(imp.Terms) != 3 || len(imp.Relations) != 3 || len(imp.Mappings) != 1 {
+		t.Fatalf("import = %d sources, %d terms, %d relations, %d mappings",
+			len(imp.Sources), len(imp.Terms), len(imp.Relations), len(imp.Mappings))
+	}
+	if imp.Mappings[0].Expression != "EMPLOYEE.EMPLOYEE_ID" || imp.Mappings[0].Relationship != "nr" {
+		t.Fatalf("mapping = %+v", imp.Mappings[0])
+	}
+	foundSynonym := false
+	for _, term := range imp.Terms {
+		if term.ID == "Employee" && len(term.Synonyms) == 1 && term.Synonyms[0] == "Worker" {
+			foundSynonym = true
+		}
+	}
+	if !foundSynonym {
+		t.Fatalf("terms = %#v, want Employee synonym Worker", imp.Terms)
+	}
+
+	second, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "import", "--ontology", ontologyPath, "--mapping", mappingPath, "--json")
+	if code != 0 {
+		t.Fatalf("second import exit %d: %s", code, errOut)
+	}
+	if out != second {
+		t.Fatalf("repeat import output differs:\n%s\n---\n%s", out, second)
+	}
+
+	human, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "import", "--ontology", ontologyPath, "--mapping", mappingPath)
+	if code != 0 {
+		t.Fatalf("human import exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"sources:", "people", "terms:", "Employee", "relations:", "works_in", "mappings:", "EMPLOYEE.EMPLOYEE_ID"} {
+		if !strings.Contains(human, want) {
+			t.Fatalf("import output missing %q:\n%s", want, human)
+		}
+	}
+}
+
+func TestContextListAndValidateWithOntology(t *testing.T) {
+	packDir := writeCLIPack(t)
+	ontologyPath := writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology)
+	mappingPath := writeFile(t, packDir, "ontology/people.mapping.yaml", cliOssieMapping)
+
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "list", "--pack", packDir, "--ontology", ontologyPath, "--mapping", mappingPath, "--json")
+	if code != 0 {
+		t.Fatalf("list exit %d: %s", code, errOut)
+	}
+	var summary struct {
+		Terms     []contextpack.Term              `json:"terms"`
+		Relations []contextpack.RelationDecl      `json:"relations"`
+		Sources   []contextpack.OssieSource       `json:"sources"`
+		Mappings  []contextpack.OssieFieldMapping `json:"mappings"`
+	}
+	if err := json.Unmarshal([]byte(out), &summary); err != nil {
+		t.Fatalf("list --json is not JSON: %v\n%s", err, out)
+	}
+	hasCoverage, hasEmployee, hasWorksIn := false, false, false
+	for _, term := range summary.Terms {
+		switch term.ID {
+		case "coverage":
+			hasCoverage = true
+		case "Employee":
+			hasEmployee = true
+		}
+	}
+	for _, rel := range summary.Relations {
+		if rel.From == "Employee" && rel.Predicate == "works_in" && rel.To == "Department" && rel.Multiplicity == "ManyToOne" {
+			hasWorksIn = true
+		}
+	}
+	if !hasCoverage || !hasEmployee || !hasWorksIn {
+		t.Fatalf("summary terms=%#v relations=%#v", summary.Terms, summary.Relations)
+	}
+	if len(summary.Sources) != 2 {
+		t.Fatalf("sources = %#v", summary.Sources)
+	}
+	for _, s := range summary.Sources {
+		if s.Kind != "ontology" && s.Kind != "mapping" {
+			t.Fatalf("source kind = %q", s.Kind)
+		}
+		if s.Path != "ontology/people.yaml" && s.Path != "ontology/people.mapping.yaml" {
+			t.Fatalf("source path = %q, want pack-relative", s.Path)
+		}
+		if s.SHA256 != readSHA(t, filepath.Join(packDir, filepath.FromSlash(s.Path))) {
+			t.Fatalf("source %s sha mismatch", s.Path)
+		}
+	}
+	if len(summary.Mappings) != 1 || summary.Mappings[0].Expression != "EMPLOYEE.EMPLOYEE_ID" {
+		t.Fatalf("mappings = %#v", summary.Mappings)
+	}
+
+	// Listing without the ontology flags keeps the existing pack view.
+	baseOut, errOut, code := runCLI(t, newFakeDaemon(), nil, "context", "list", "--pack", packDir, "--json")
+	if code != 0 {
+		t.Fatalf("base list exit %d: %s", code, errOut)
+	}
+	if strings.Contains(baseOut, "Employee") || strings.Contains(baseOut, "ontology/people.yaml") {
+		t.Fatalf("base list should not include unimported ontology:\n%s", baseOut)
+	}
+
+	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "validate", "--pack", packDir, "--ontology", ontologyPath, "--mapping", mappingPath)
+	if code != 0 {
+		t.Fatalf("validate exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"ok:", "ontology sources:", "ontology mappings:", "terms:", "relations:"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("validate output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestContextImportRejectsInvalidOntology(t *testing.T) {
+	dir := t.TempDir()
+	bad := `version: "0.3.0.dev0"
+name: cycle
+concepts:
+  - name: A
+    type: EntityType
+    extends: [B]
+  - name: B
+    type: EntityType
+    extends: [A]
+`
+	path := writeFile(t, dir, "cycle.yaml", bad)
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "import", "--ontology", path)
+	if code == 0 {
+		t.Fatalf("import should fail\nstdout: %s", out)
+	}
+	if !strings.Contains(errOut, "ossie.extends_cycle") || !strings.Contains(errOut, "concepts[0].extends") {
+		t.Fatalf("stderr missing stable diagnostic: %s", errOut)
+	}
+}
+
+func TestContextValidateDetectsOntologySourceDrift(t *testing.T) {
+	packDir := writeCLIPack(t)
+	ontologyPath := writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology)
+	meta := `{"sources":[{"kind":"ontology","name":"people","version":"0.3.0.dev0","path":"ontology/people.yaml","sha256":"` +
+		readSHA(t, ontologyPath) + `"}]}`
+	writeFile(t, packDir, "ontology.json", meta)
+
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", packDir)
+	if code != 0 {
+		t.Fatalf("initial validate exit %d: %s\n%s", code, errOut, out)
+	}
+
+	writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology+"\n# changed\n")
+	out, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "validate", "--pack", packDir)
+	if code == 0 {
+		t.Fatalf("validate should fail on changed ontology source\nstdout: %s", out)
+	}
+	if !strings.Contains(errOut, "ontology/people.yaml") || !strings.Contains(errOut, "changed") {
+		t.Fatalf("drift error missing path/changed: %s", errOut)
+	}
+}

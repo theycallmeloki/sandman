@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,8 +23,8 @@ func newContextCmd() *cobra.Command {
 			"required, and what would settle each gap. Evaluation is deterministic and\n" +
 			"offline; see docs/guides/context-packs.md.",
 	}
-	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextCoverageCmd(),
-		newContextClaimsCmd(), newContextTraceCmd(), newContextDiffCmd())
+	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextImportCmd(),
+		newContextCoverageCmd(), newContextClaimsCmd(), newContextTraceCmd(), newContextDiffCmd())
 	return cmd
 }
 
@@ -43,6 +44,26 @@ func newContextValidateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ontologies, _ := cmd.Flags().GetStringArray("ontology")
+			mappings, _ := cmd.Flags().GetStringArray("mapping")
+			if len(ontologies) == 0 && len(mappings) == 0 {
+				if err := p.VerifyOntologySources(); err != nil {
+					return err
+				}
+			} else {
+				imp, err := contextpack.ImportOssie(contextpack.OssieImportOptions{
+					OntologyPaths: ontologies,
+					MappingPaths:  mappings,
+					BaseDir:       dir,
+				})
+				if err != nil {
+					return err
+				}
+				p, err = imp.ApplyTo(p)
+				if err != nil {
+					return err
+				}
+			}
 			diags := p.ValidateSubjects()
 			if len(diags) > 0 {
 				for _, d := range diags {
@@ -57,21 +78,31 @@ func newContextValidateCmd() *cobra.Command {
 			fmt.Printf("  relations:     %d\n", len(p.Relations))
 			fmt.Printf("  requirements:  %d\n", len(p.Requirements))
 			fmt.Printf("  claims:        %d\n", len(p.Claims))
+			if len(p.OntologySources) > 0 {
+				fmt.Printf("  ontology sources: %d\n", len(p.OntologySources))
+			}
+			if len(p.OntologyMappings) > 0 {
+				fmt.Printf("  ontology mappings: %d\n", len(p.OntologyMappings))
+			}
 			return nil
 		},
 	}
 	packFlag(cmd)
+	cmd.Flags().StringArray("ontology", nil, "Ossie ontology document (.yaml/.yml/.json) to validate against the pack; repeatable")
+	cmd.Flags().StringArray("mapping", nil, "Ossie mapping document (.yaml/.yml/.json) to validate with its ontology; repeatable")
 	return cmd
 }
 
 type contextSummary struct {
-	SchemaVersion string                     `json:"schemaVersion"`
-	SubjectTypes  []string                   `json:"subjectTypes"`
-	Grades        []contextpack.Grade        `json:"grades"`
-	Terms         []contextpack.Term         `json:"terms"`
-	Relations     []contextpack.RelationDecl `json:"relations"`
-	Requirements  []contextpack.Requirement  `json:"requirements"`
-	Thresholds    *contextpack.Thresholds    `json:"thresholds,omitempty"`
+	SchemaVersion string                          `json:"schemaVersion"`
+	SubjectTypes  []string                        `json:"subjectTypes"`
+	Grades        []contextpack.Grade             `json:"grades"`
+	Terms         []contextpack.Term              `json:"terms"`
+	Relations     []contextpack.RelationDecl      `json:"relations"`
+	Requirements  []contextpack.Requirement       `json:"requirements"`
+	Thresholds    *contextpack.Thresholds         `json:"thresholds,omitempty"`
+	Sources       []contextpack.OssieSource       `json:"sources,omitempty"`
+	Mappings      []contextpack.OssieFieldMapping `json:"mappings,omitempty"`
 }
 
 func newContextListCmd() *cobra.Command {
@@ -85,6 +116,22 @@ func newContextListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ontologies, _ := cmd.Flags().GetStringArray("ontology")
+			mappings, _ := cmd.Flags().GetStringArray("mapping")
+			if len(ontologies) > 0 || len(mappings) > 0 {
+				imp, err := contextpack.ImportOssie(contextpack.OssieImportOptions{
+					OntologyPaths: ontologies,
+					MappingPaths:  mappings,
+					BaseDir:       dir,
+				})
+				if err != nil {
+					return err
+				}
+				p, err = imp.ApplyTo(p)
+				if err != nil {
+					return err
+				}
+			}
 			if asJSON {
 				return emitContextJSON(contextSummary{
 					SchemaVersion: p.SchemaVersion,
@@ -94,6 +141,8 @@ func newContextListCmd() *cobra.Command {
 					Relations:     p.Relations,
 					Requirements:  p.Requirements,
 					Thresholds:    p.Thresholds,
+					Sources:       p.OntologySources,
+					Mappings:      p.OntologyMappings,
 				})
 			}
 			fmt.Printf("pack: %s (%s)\n", dir, p.SchemaVersion)
@@ -131,11 +180,101 @@ func newContextListCmd() *cobra.Command {
 				}
 				RenderTable([]string{"FROM", "PREDICATE", "TO", "CARDINALITY", "INVERSE"}, rows)
 			}
+			if len(p.OntologySources) > 0 {
+				fmt.Println("\nontology sources:")
+				rows := make([][]string, 0, len(p.OntologySources))
+				for _, s := range p.OntologySources {
+					rows = append(rows, []string{s.Kind, s.Name, s.Path, s.SHA256})
+				}
+				RenderTable([]string{"KIND", "NAME", "PATH", "SHA256"}, rows)
+			}
 			return nil
 		},
 	}
 	packFlag(cmd)
+	cmd.Flags().StringArray("ontology", nil, "Ossie ontology document (.yaml/.yml/.json) to include in the listing; repeatable")
+	cmd.Flags().StringArray("mapping", nil, "Ossie mapping document (.yaml/.yml/.json) to include in the listing; repeatable")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON instead of tables")
+	return cmd
+}
+
+func newContextImportCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "import",
+		Short: "convert Ossie ontology and mapping documents into pack vocabulary",
+		Long: "Convert local Apache Ossie ontology and mapping documents into context/v1\n" +
+			"terms and relations. The import is deterministic, offline, and read-only: it\n" +
+			"prints the converted vocabulary and source hashes, never executes expressions,\n" +
+			"and never fetches referenced documents. See docs/guides/context-packs.md.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ontologies, _ := cmd.Flags().GetStringArray("ontology")
+			mappings, _ := cmd.Flags().GetStringArray("mapping")
+			packDir, _ := cmd.Flags().GetString("pack")
+			imp, err := contextpack.ImportOssie(contextpack.OssieImportOptions{
+				OntologyPaths: ontologies,
+				MappingPaths:  mappings,
+				BaseDir:       packDir,
+			})
+			if err != nil {
+				return err
+			}
+			if packDir != "" {
+				p, err := contextpack.LoadDir(packDir)
+				if err != nil {
+					return err
+				}
+				if _, err := imp.ApplyTo(p); err != nil {
+					return err
+				}
+			}
+			if asJSON {
+				return emitContextJSON(imp)
+			}
+			ontologySources, mappingSources := 0, 0
+			for _, s := range imp.Sources {
+				if s.Kind == contextpack.OssieOntologyKind {
+					ontologySources++
+				} else {
+					mappingSources++
+				}
+			}
+			fmt.Printf("sources:  %d ontology, %d mapping\n", ontologySources, mappingSources)
+			for _, s := range imp.Sources {
+				fmt.Printf("  %-8s %s  %s  %s\n", s.Kind, orDash(s.Name), s.Path, s.SHA256)
+			}
+			fmt.Printf("terms:    %d\n", len(imp.Terms))
+			if len(imp.Terms) > 0 {
+				rows := make([][]string, 0, len(imp.Terms))
+				for _, t := range imp.Terms {
+					rows = append(rows, []string{t.ID, t.Name, t.Definition, strings.Join(t.Synonyms, ", ")})
+				}
+				RenderTable([]string{"ID", "NAME", "DEFINITION", "SYNONYMS"}, rows)
+			}
+			fmt.Printf("relations: %d\n", len(imp.Relations))
+			if len(imp.Relations) > 0 {
+				rows := make([][]string, 0, len(imp.Relations))
+				for _, r := range imp.Relations {
+					rows = append(rows, []string{r.From, r.Predicate, r.To, orDash(r.Multiplicity), strings.Join(r.Verbalizes, " | ")})
+				}
+				RenderTable([]string{"FROM", "PREDICATE", "TO", "MULTIPLICITY", "VERBALIZES"}, rows)
+			}
+			fmt.Printf("mappings: %d\n", len(imp.Mappings))
+			if len(imp.Mappings) > 0 {
+				rows := make([][]string, 0, len(imp.Mappings))
+				for _, m := range imp.Mappings {
+					rows = append(rows, []string{m.Kind, orDash(m.Concept), orDash(m.Relationship), orDash(m.Expression), m.Source})
+				}
+				RenderTable([]string{"KIND", "CONCEPT", "RELATIONSHIP", "EXPRESSION", "SOURCE"}, rows)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringArray("ontology", nil, "Ossie ontology document (.yaml/.yml/.json); repeatable")
+	_ = cmd.MarkFlagRequired("ontology")
+	cmd.Flags().StringArray("mapping", nil, "Ossie mapping document (.yaml/.yml/.json); repeatable")
+	cmd.Flags().String("pack", "", "optional context pack directory to check compatibility against")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit converted vocabulary as JSON")
 	return cmd
 }
 

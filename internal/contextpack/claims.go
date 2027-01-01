@@ -159,7 +159,7 @@ func loadClaims(dir string) ([]Claim, []string, error) {
 // subject record id (not a subject type), so it is only required to be
 // non-empty: a claim may describe a subject whose record is not stored in
 // this pack. The caller wraps the error with the claim's source path.
-func validateClaim(c Claim, grades map[string]int) error {
+func validateClaim(c Claim, grades map[string]int, allowedDefinitions map[string]bool) error {
 	name := "claim"
 	if c.ID != "" {
 		name = fmt.Sprintf("claim %q", c.ID)
@@ -205,7 +205,7 @@ func validateClaim(c Claim, grades map[string]int) error {
 
 	seenDefinitions := make(map[string]bool, len(c.Binding.Definitions))
 	for i, d := range c.Binding.Definitions {
-		if !definitionPaths[d.Path] {
+		if !allowedDefinitions[d.Path] {
 			return fmt.Errorf("%s: definitions[%d]: path %q is not a pack file", name, i, d.Path)
 		}
 		if seenDefinitions[d.Path] {
@@ -305,7 +305,7 @@ func (p *Pack) ClaimStatus(c Claim) ClaimStatus {
 			ds.Reason = "pack directory unavailable"
 			status.Reasons = appendReason(status.Reasons, "pack directory unavailable")
 		} else {
-			actual, err := hashFile(filepath.Join(p.Dir, d.Path))
+			actual, err := hashFile(filepath.Join(p.Dir, filepath.FromSlash(d.Path)))
 			switch {
 			case err != nil:
 				ds.State = EvidenceMissing
@@ -349,7 +349,7 @@ func (p *Pack) ClaimStatus(c Claim) ClaimStatus {
 				es.Reason = "pack directory unavailable"
 				status.Reasons = appendReason(status.Reasons, "pack directory unavailable")
 			} else {
-				actual, err := hashFile(filepath.Join(p.Dir, e.Path))
+				actual, err := hashFile(filepath.Join(p.Dir, filepath.FromSlash(e.Path)))
 				switch {
 				case err != nil:
 					es.State = EvidenceMissing
