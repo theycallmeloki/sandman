@@ -20,6 +20,7 @@ import (
 	jobexplain "sandman/internal/jobs/explain"
 	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/jobs/recovery"
+	"sandman/internal/resources"
 	"sandman/internal/store"
 )
 
@@ -83,12 +84,15 @@ type hostSnapshot struct {
 	Gpus     []GpuInfo
 	Live     bool
 	FreeGPUs int
+	Disabled bool
+	Drained  bool
 }
 
 func (d *daemon) snapshotHosts() []hostSnapshot {
 	if d.hosts == nil {
 		return nil
 	}
+	d.ensureWorkerDrainsLoaded()
 	r := d.hosts
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -108,6 +112,10 @@ func (d *daemon) snapshotHosts() []hostSnapshot {
 				free++
 			}
 		}
+		drained := h.Drained
+		if st, ok := r.drains[name]; ok && st != nil {
+			drained = true
+		}
 		out = append(out, hostSnapshot{
 			Name:     h.Name,
 			Addr:     h.Addr,
@@ -116,6 +124,8 @@ func (d *daemon) snapshotHosts() []hostSnapshot {
 			Gpus:     gpus,
 			Live:     r.liveLocked(h),
 			FreeGPUs: free,
+			Disabled: h.Disabled,
+			Drained:  drained,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -248,7 +258,7 @@ func pipelineExplainPlacement(pl pipelineRec) client.ExplainPlacement {
 			p.MemoryLimit = tr.ResourceLimits.Memory
 		}
 	}
-	p.GPURequest = p.Parallelism * p.GPUPerDatum
+	p.GPURequest = resources.GPUDemand(pl.Pipeline)
 	return p
 }
 
@@ -273,9 +283,25 @@ func evaluateHostForPlacement(s hostSnapshot, p client.ExplainPlacement) client.
 		AdvertisedGPUs: len(s.Gpus),
 		FreeGPUs:       s.FreeGPUs,
 		Heartbeat:      s.Seen,
+		Disabled:       s.Disabled,
+		Drained:        s.Drained,
 	}
 	if !s.Live {
 		ev.State = "stale"
+	}
+	// Administrative overrides are evaluated before every hard constraint by
+	// internal/placement, so an excluded host is never eligible or available
+	// regardless of labels, GPUs, or freshness.
+	if s.Disabled || s.Drained {
+		switch {
+		case s.Disabled && s.Drained:
+			ev.Reason = "administrative disable; administrative drain"
+		case s.Disabled:
+			ev.Reason = "administrative disable"
+		default:
+			ev.Reason = "administrative drain"
+		}
+		return ev
 	}
 	labelOK := p.Label == "" || containsString(s.Labels, p.Label)
 	totalOK := len(s.Gpus) >= p.GPURequest
@@ -311,11 +337,23 @@ func workerSchedulabilityReasons(snap *hostSnapshot, found bool, label string, g
 	var reasons []string
 	if !found {
 		reasons = append(reasons, "worker is not registered")
-	} else if !snap.Live {
-		reasons = append(reasons, "worker heartbeat is stale")
+	} else {
+		if snap.Disabled {
+			reasons = append(reasons, "worker is administratively disabled")
+		}
+		if snap.Drained {
+			reasons = append(reasons, "worker is administratively drained")
+		}
+		if !snap.Live {
+			reasons = append(reasons, "worker heartbeat is stale")
+		}
 	}
 	if label == "" && gpuReq == 0 {
 		reasons = append(reasons, "job is unconstrained and runs on the control plane, not on a worker")
+		return reasons
+	}
+	// Placement removes disabled/drained hosts before hard constraints evaluate.
+	if snap.Disabled || snap.Drained {
 		return reasons
 	}
 	if label != "" && !containsString(snap.Labels, label) {
@@ -1258,6 +1296,8 @@ func (d *daemon) explainWorker(name string) (client.ExplainWorker, error) {
 		out.WaitingReasons = appendUnique(out.WaitingReasons, "worker is not registered")
 	}
 	out.Found = found
+	out.Disabled = snap.Disabled
+	out.Drained = snap.Drained
 	out.Address = snap.Addr
 	out.Heartbeat = snap.Seen
 	out.HeartbeatAgeSeconds = explainAgeSeconds(snap.Seen, nowT)
@@ -1278,6 +1318,12 @@ func (d *daemon) explainWorker(name string) (client.ExplainWorker, error) {
 		} else {
 			out.State = "stale"
 			out.WaitingReasons = appendUnique(out.WaitingReasons, "worker heartbeat is stale")
+		}
+		if snap.Disabled {
+			out.WaitingReasons = appendUnique(out.WaitingReasons, "worker is administratively disabled")
+		}
+		if snap.Drained {
+			out.WaitingReasons = appendUnique(out.WaitingReasons, "worker is administratively drained")
 		}
 	}
 
