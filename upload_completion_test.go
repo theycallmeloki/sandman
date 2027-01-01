@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"sandman/internal/store"
+	"sandman/internal/upload"
 )
 
 func uploadCompletionSHA(payload []byte) string {
@@ -53,7 +54,7 @@ func uploadCompletionReq(h http.Handler, method, target string, body io.Reader, 
 	return rec
 }
 
-func uploadCompletionCreate(t *testing.T, h http.Handler, commitID, id, p string, payload []byte, appendFlag bool) uploadSessionView {
+func uploadCompletionCreate(t *testing.T, h http.Handler, commitID, id, p string, payload []byte, appendFlag bool) upload.View {
 	t.Helper()
 	initBody := fmt.Sprintf(`{"id":%q,"commit":%q,"path":%q,"size":%d,"sha256":%q,"append":%t}`,
 		id, commitID, p, len(payload), uploadCompletionSHA(payload), appendFlag)
@@ -61,11 +62,11 @@ func uploadCompletionCreate(t *testing.T, h http.Handler, commitID, id, p string
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create upload %q = %d %s", id, rec.Code, rec.Body.String())
 	}
-	var view uploadSessionView
+	var view upload.View
 	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
 		t.Fatalf("decode create %q: %v", id, err)
 	}
-	if view.CompletionOpID == "" || view.CompletionState != uploadCompletionNeverApplied {
+	if view.CompletionOpID == "" || view.CompletionState != upload.CompletionNeverApplied {
 		t.Fatalf("create %q completion metadata = %+v", id, view)
 	}
 	return view
@@ -81,26 +82,26 @@ func uploadCompletionChunk(t *testing.T, h http.Handler, id string, payload []by
 	}
 }
 
-func uploadCompletionStatus(t *testing.T, h http.Handler, id string) uploadSessionView {
+func uploadCompletionStatus(t *testing.T, h http.Handler, id string) upload.View {
 	t.Helper()
 	rec := uploadCompletionReq(h, "GET", "/api/v1/uploads/"+id, nil, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %q = %d %s", id, rec.Code, rec.Body.String())
 	}
-	var view uploadSessionView
+	var view upload.View
 	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
 		t.Fatalf("decode status %q: %v", id, err)
 	}
 	return view
 }
 
-func uploadCompletionMeta(t *testing.T, d *daemon, id string) uploadSessionMeta {
+func uploadCompletionMeta(t *testing.T, d *daemon, id string) upload.Meta {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(d.store.StagingDir(), id+".json"))
 	if err != nil {
 		t.Fatalf("read session metadata %q: %v", id, err)
 	}
-	var meta uploadSessionMeta
+	var meta upload.Meta
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		t.Fatalf("decode session metadata %q: %v", id, err)
 	}
@@ -190,7 +191,7 @@ func TestUploadCompletionPersistenceFailureFixture(t *testing.T) {
 		t.Fatalf("commit ops after retry = %d, want 2 (no duplicate append)", ops)
 	}
 	view := uploadCompletionStatus(t, h2, id)
-	if !view.Complete || view.CompletionState != uploadCompletionApplied || view.CompletionOpID != created.CompletionOpID ||
+	if !view.Complete || view.CompletionState != upload.CompletionApplied || view.CompletionOpID != created.CompletionOpID ||
 		view.SHA256 != sha || view.Size == nil || *view.Size != int64(len(payload)) {
 		t.Fatalf("reconciled session view = %+v", view)
 	}
@@ -230,7 +231,7 @@ func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
 		id := "recon-never"
 		uploadCompletionCreate(t, h, cm.ID, id, "never.bin", payload, false)
 		view := uploadCompletionStatus(t, h, id)
-		if view.Complete || view.CompletionState != uploadCompletionNeverApplied {
+		if view.Complete || view.CompletionState != upload.CompletionNeverApplied {
 			t.Fatalf("never-applied view = %+v", view)
 		}
 		uploadCompletionChunk(t, h, id, payload)
@@ -239,7 +240,7 @@ func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
 			t.Fatalf("complete never-applied = %d %s", rec.Code, rec.Body.String())
 		}
 		view = uploadCompletionStatus(t, h, id)
-		if !view.Complete || view.CompletionState != uploadCompletionApplied {
+		if !view.Complete || view.CompletionState != upload.CompletionApplied {
 			t.Fatalf("applied view = %+v", view)
 		}
 		if ops := uploadCompletionOps(t, st, cm.ID); ops != 1 {
@@ -271,7 +272,7 @@ func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
 		// Restart sees prepared with the staged part still available.
 		_, h2, st2 := uploadCompletionDaemon(t, state)
 		view := uploadCompletionStatus(t, h2, id)
-		if view.Complete || view.CompletionState != uploadCompletionPrepared {
+		if view.Complete || view.CompletionState != upload.CompletionPrepared {
 			t.Fatalf("prepared view = %+v", view)
 		}
 		rec = uploadCompletionReq(h2, "POST", "/api/v1/uploads/"+id+"/complete", nil, nil)
@@ -318,25 +319,26 @@ func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("upload dir: %v", err)
 		}
-		sess := d2.uploadManager().handle(id, dir)
-		sess.mu.Lock()
-		if !sess.loadLocked() {
-			sess.mu.Unlock()
+		sess := d2.uploadManager().Handle(id, dir)
+		sess.Lock()
+		if !sess.LoadLocked() {
+			sess.Unlock()
 			t.Fatal("restart could not load session")
 		}
 		stateName, err := d2.reconcileUploadCompletionLocked(sess)
 		if err != nil {
-			sess.mu.Unlock()
+			sess.Unlock()
 			t.Fatalf("reconcile unacked: %v", err)
 		}
-		complete := sess.meta.Complete
-		sha := sess.meta.SHA256
-		sess.mu.Unlock()
-		if stateName != uploadCompletionUnacknowledged || !complete || sha != uploadCompletionSHA(payload) {
+		meta := sess.Meta()
+		complete := meta.Complete
+		sha := meta.SHA256
+		sess.Unlock()
+		if stateName != upload.CompletionUnacknowledged || !complete || sha != uploadCompletionSHA(payload) {
 			t.Fatalf("reconcile classification=%q complete=%t sha=%q", stateName, complete, sha)
 		}
 		view := uploadCompletionStatus(t, h2, id)
-		if !view.Complete || view.CompletionState != uploadCompletionApplied {
+		if !view.Complete || view.CompletionState != upload.CompletionApplied {
 			t.Fatalf("reconciled view = %+v", view)
 		}
 		rec = uploadCompletionReq(h2, "POST", "/api/v1/uploads/"+id+"/complete", nil, nil)
@@ -369,7 +371,7 @@ func TestUploadCompletionReconciliationOutcomes(t *testing.T) {
 		// A restarted GET is enough to reconcile applied -> acknowledged.
 		_, h2, st2 := uploadCompletionDaemon(t, state)
 		view := uploadCompletionStatus(t, h2, id)
-		if !view.Complete || view.CompletionState != uploadCompletionApplied || view.CompletionOpID != created.CompletionOpID {
+		if !view.Complete || view.CompletionState != upload.CompletionApplied || view.CompletionOpID != created.CompletionOpID {
 			t.Fatalf("inspect-reconciled view = %+v", view)
 		}
 		if ops := uploadCompletionOps(t, st2, cm.ID); ops != 1 {
@@ -399,7 +401,7 @@ func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 				}
 				return func() { uploadCompleteFault = nil }
 			},
-			wantState: uploadCompletionNeverApplied,
+			wantState: upload.CompletionNeverApplied,
 			partGone:  false,
 			opsAfter:  0,
 		},
@@ -414,7 +416,7 @@ func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 				})
 				return func() { st.SetStagedCommitFault(nil) }
 			},
-			wantState: uploadCompletionPrepared,
+			wantState: upload.CompletionPrepared,
 			partGone:  true,
 			opsAfter:  0,
 		},
@@ -429,7 +431,7 @@ func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 				})
 				return func() { st.SetStagedCommitFault(nil) }
 			},
-			wantState: uploadCompletionPrepared,
+			wantState: upload.CompletionPrepared,
 			partGone:  true,
 			opsAfter:  1,
 		},
@@ -444,7 +446,7 @@ func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 				}
 				return func() { uploadCompleteFault = nil }
 			},
-			wantState: uploadCompletionPrepared,
+			wantState: upload.CompletionPrepared,
 			partGone:  true,
 			opsAfter:  1,
 		},
@@ -486,16 +488,16 @@ func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 			_, h2, st2 := uploadCompletionDaemon(t, state)
 			view := uploadCompletionStatus(t, h2, id)
 			switch {
-			case tc.wantState == uploadCompletionNeverApplied:
-				if view.Complete || view.CompletionState != uploadCompletionNeverApplied {
+			case tc.wantState == upload.CompletionNeverApplied:
+				if view.Complete || view.CompletionState != upload.CompletionNeverApplied {
 					t.Fatalf("restart view = %+v, want never-applied", view)
 				}
 			case tc.opsAfter == 0:
-				if view.Complete || view.CompletionState != uploadCompletionPrepared {
+				if view.Complete || view.CompletionState != upload.CompletionPrepared {
 					t.Fatalf("restart view = %+v, want prepared", view)
 				}
 			default:
-				if !view.Complete || view.CompletionState != uploadCompletionApplied {
+				if !view.Complete || view.CompletionState != upload.CompletionApplied {
 					t.Fatalf("restart view = %+v, want applied reconciliation", view)
 				}
 			}
@@ -541,7 +543,7 @@ func TestUploadCompletionCrashWindowsAndCommitFinish(t *testing.T) {
 		}
 		_, h2, st2 := uploadCompletionDaemon(t, state)
 		view := uploadCompletionStatus(t, h2, id)
-		if !view.Complete || view.CompletionState != uploadCompletionApplied {
+		if !view.Complete || view.CompletionState != upload.CompletionApplied {
 			t.Fatalf("view after finish reconciliation = %+v", view)
 		}
 		rec = uploadCompletionReq(h2, "POST", "/api/v1/uploads/"+id+"/complete", nil, nil)

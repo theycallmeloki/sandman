@@ -72,6 +72,7 @@ import (
 	"sandman/internal/replication"
 	"sandman/internal/scheduler"
 	"sandman/internal/stateinventory"
+	"sandman/internal/upload"
 )
 
 // runtimeState is the daemon-scoped mutable runtime state. See the file
@@ -79,7 +80,7 @@ import (
 type runtimeState struct {
 	jobIndex      *jobindex.Index
 	provenance    provenanceState
-	uploads       uploadManager
+	uploads       upload.Manager
 	backups       backupSchedulerState
 	backupCapture atomic.Pointer[backupCaptureHooks]
 	logs          logRuntime
@@ -297,7 +298,6 @@ type runtimeState struct {
 func (d *daemon) runtime() *runtimeState {
 	d.rtOnce.Do(func() {
 		d.rt.init()
-		d.rt.uploads.sessions = make(map[string]*uploadSession)
 		d.rt.provenance.idx = provenance.NewIndex(d.provenanceIndexPath())
 		d.rt.jobIndex = jobindex.New(filepath.Join(d.state, stateinventory.RootIndexes, "jobs.jsonl"), jobindex.Sources{
 			Scan: d.scanJobRecords, Load: d.jobFiles().Listing, RequirePipeline: d.requirePipeline, Versions: d.currentPipelineVersions,

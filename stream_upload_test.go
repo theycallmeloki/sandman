@@ -17,6 +17,7 @@ import (
 
 	"sandman/client"
 	"sandman/internal/store"
+	"sandman/internal/upload"
 )
 
 func uploadTestDaemon(t *testing.T) (*daemon, http.Handler) {
@@ -481,7 +482,7 @@ func TestResumableUploadLifecycle(t *testing.T) {
 		rec.Header().Get("Upload-Length") != fmt.Sprint(len(payload)) {
 		t.Fatalf("init headers = %v", rec.Header())
 	}
-	var sess uploadSessionView
+	var sess upload.View
 	if err := json.Unmarshal(rec.Body.Bytes(), &sess); err != nil || sess.ID != "res-1" || sess.Complete || sess.Received != 0 {
 		t.Fatalf("init body = %s (%v)", rec.Body.String(), err)
 	}
@@ -519,7 +520,7 @@ func TestResumableUploadLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
-	var st uploadSessionView
+	var st upload.View
 	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || st.Received != 10 || st.Size == nil || *st.Size != int64(len(payload)) {
 		t.Fatalf("status body = %s (%v)", rec.Body.String(), err)
 	}

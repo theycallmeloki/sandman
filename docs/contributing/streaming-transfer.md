@@ -109,7 +109,10 @@ Session metadata (`<id>.json`) and part files (`<id>.part`) live in the same
 state-root `.tmp-uploads/` directory (an ignored temp prefix, same filesystem
 as the CAS, not included in store backups), so a restarted daemon resumes a
 session from its recorded byte offset. Sessions expire after 24 hours of
-inactivity. `Upload-Offset` on chunk/complete/status responses and
+inactivity. `internal/upload` owns session metadata persistence, expiry, and
+the durable prepare/ack transitions; the daemon keeps HTTP handling and
+commit/store coordination in `api_stream_upload.go`. `Upload-Offset` on
+chunk/complete/status responses and
 `X-Content-SHA256`/`X-Content-Size` on commit responses are the machine
 coordination headers; all error responses keep the standard
 `{"error": "..."}` JSON shape.

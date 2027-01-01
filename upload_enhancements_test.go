@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sandman/internal/upload"
 )
 
 func TestUploadChunkDigestVerificationAndSessionEvidence(t *testing.T) {
@@ -125,7 +127,7 @@ func TestCleanupExpiredUploadsRemovesAbandonedSessions(t *testing.T) {
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		t.Fatal(err)
 	}
-	meta["updatedAt"] = time.Now().Add(-uploadSessionTTL - time.Hour).UTC().Format(time.RFC3339Nano)
+	meta["updatedAt"] = time.Now().Add(-upload.SessionTTL - time.Hour).UTC().Format(time.RFC3339Nano)
 	raw, _ = json.Marshal(meta)
 	if err := os.WriteFile(metaPath, raw, 0o644); err != nil {
 		t.Fatal(err)
