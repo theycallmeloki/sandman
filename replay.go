@@ -36,6 +36,7 @@ import (
 	"sandman/client"
 	datumplan "sandman/internal/datum"
 	"sandman/internal/execution"
+	"sandman/internal/resources"
 	"sandman/internal/runner"
 )
 
@@ -165,17 +166,7 @@ func (d *daemon) replayWorkerAvailability(orig *jobRec, pl pipelineRec) error {
 			return fmt.Errorf("recorded worker %q is unavailable; replay requires the original execution participant", orig.Worker)
 		}
 	}
-	wantGPU := 0
-	if tr := pl.Pipeline.Transform; tr != nil && tr.ResourceRequests != nil {
-		gpuPerDatum := tr.ResourceRequests.GPU
-		if gpuPerDatum > 0 {
-			workers := 1
-			if pl.Pipeline.Parallelism != nil && pl.Pipeline.Parallelism.Constant > 0 {
-				workers = pl.Pipeline.Parallelism.Constant
-			}
-			wantGPU = workers * gpuPerDatum
-		}
-	}
+	wantGPU := resources.GPUDemand(pl.Pipeline)
 	label := pl.Pipeline.Placement
 	if label != "" || wantGPU > 0 {
 		if d.hosts == nil || !d.hosts.hasAvailableHost(label, wantGPU) {

@@ -30,6 +30,7 @@ import (
 	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/placement"
 	"sandman/internal/quality"
+	"sandman/internal/resources"
 	"sandman/internal/store"
 )
 
@@ -503,22 +504,11 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 	rec.Worker = p.d.name
 	rec.WorkerKind = "daemon"
 
-	gpuPerDatum := 0
-	if tr := pl.Pipeline.Transform; tr != nil && tr.ResourceRequests != nil {
-		gpuPerDatum = tr.ResourceRequests.GPU
-	}
-	wantGPU := 0
-	if gpuPerDatum > 0 {
-		// the whole job runs on one host; its datum pool is bounded by the
-		// parallelism spec, so the reservation is the pool's ceiling — a
-		// pipeline with parallelism 2 and 1 GPU per datum holds 2 devices
-		// for the job's lifetime
-		workers := 1
-		if pl.Pipeline.Parallelism != nil && pl.Pipeline.Parallelism.Constant > 0 {
-			workers = pl.Pipeline.Parallelism.Constant
-		}
-		wantGPU = workers * gpuPerDatum
-	}
+	// the whole job runs on one host; its datum pool is bounded by the
+	// parallelism spec, so the reservation is the pool's ceiling — a
+	// pipeline with parallelism 2 and 1 GPU per datum holds 2 devices
+	// for the job's lifetime
+	wantGPU := resources.GPUDemand(pl.Pipeline)
 	request := placement.PipelineRequest(pl.Pipeline, wantGPU)
 	request.JobID = rec.ID
 	if rec.Pipeline != "" {

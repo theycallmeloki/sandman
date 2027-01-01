@@ -52,14 +52,10 @@ func PipelineRequest(p client.Pipeline) Request {
 	if p.Transform != nil {
 		amounts = amounts.WithLimits(p.Transform.ResourceLimits)
 	}
-	parallelism := 1
-	if p.Parallelism != nil {
-		parallelism = max(1, p.Parallelism.Constant)
-	}
 	return Request{
 		Pipeline: p.Name, Project: p.Project,
 		CPUMillis: amounts.CPUMillis, MemoryBytes: amounts.MemoryBytes,
-		DiskBytes: amounts.DiskBytes, GPUs: amounts.GPUsPerDatum * parallelism,
+		DiskBytes: amounts.DiskBytes, GPUs: resources.GPUDemand(p),
 	}
 }
 

@@ -1,5 +1,5 @@
 // Package resources normalizes pipeline quantities shared by placement and
-// quota admission. Each caller decides how to account for parallel workers.
+// quota admission, including how per-datum requests scale with parallelism.
 package resources
 
 import (
@@ -22,6 +22,17 @@ func Requested(tr *client.Transform) Request {
 	}
 	r := tr.ResourceRequests
 	return Request{CPUMillis: cpuMillis(r.CPU), MemoryBytes: bytes(r.Memory), DiskBytes: bytes(r.Disk), GPUsPerDatum: max(0, r.GPU)}
+}
+
+// GPUDemand returns the GPUs reserved for one pipeline job: the requested
+// devices per datum multiplied by the configured worker parallelism (at
+// least one worker). A nil or non-positive parallelism means one worker.
+func GPUDemand(p client.Pipeline) int {
+	workers := 1
+	if p.Parallelism != nil && p.Parallelism.Constant > 0 {
+		workers = p.Parallelism.Constant
+	}
+	return Requested(p.Transform).GPUsPerDatum * workers
 }
 
 // WithLimits uses CPU and memory limits for missing requests during quota admission.
