@@ -138,6 +138,8 @@ sandman context validate --pack ./context --ontology ./people.ontology.yaml --ma
 sandman context list --pack ./context --ontology ./people.ontology.yaml --json
 sandman context import --ontology ./people.ontology.yaml --mapping ./people.mapping.yaml --json
 sandman context coverage --pack ./context --subject ./subject.json
+sandman context resolve  --pack ./context --query "retry backoff"
+sandman context resolve  --pack ./context --subject component.resolve --json
 sandman context claims verify --pack ./context --json
 sandman context trace --pack ./context --claim dataset.example.quality
 sandman context diff --pack ./context --against <rev-or-dir> --json

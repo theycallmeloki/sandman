@@ -19,8 +19,9 @@ actions — lives in that deployment's own pack. A pack is data, not code.
 4. What evidence do we have, with what grade and age? (subject record)
 5. What is missing, and what would settle it? (coverage report)
 6. What changed since a claim was certified? (`claims/*.json`, `claims verify`)
+7. What should an agent know before touching this area? (`context resolve`)
 
-All six are deterministic and offline. Claims bind to evidence and pack
+All seven are deterministic and offline. Claims bind to evidence and pack
 definition hashes; verification recomputes them and reports drift.
 
 ## Non-goals
@@ -59,9 +60,17 @@ context/
     {"id": "verified", "rank": 3}
   ],
   "subjectTypes": ["dataset"],
-  "thresholds": {"answerable": 0.75}
+  "thresholds": {"answerable": 0.75},
+  "requireSources": true
 }
 ```
+
+`requireSources` is optional and defaults to `false`. When `true`, a term
+without a `source` is reported in coverage as a named `sourceGaps` entry, and
+a `fact` or `claim` requirement whose resolved value has an empty `source`
+becomes `missing` with reason `source reference is required`. Resolution
+reports a `missing_source` gap for any returned claim with no source. The
+example pack enables it.
 
 `terms.json`:
 
@@ -240,6 +249,56 @@ Coverage is `sum(weight of satisfied) / sum(weight)`; a pack with no
 requirements is fully covered. `answerable` is coverage at or above the
 pack's `thresholds.answerable`, else all requirements satisfied.
 
+## Decision, fix, and convention records
+
+Decisions, fixes, and conventions are ordinary subject records whose
+`type` is `decision`, `fix`, or `convention` and whose relations name the
+subjects they govern (`governs`). Their rationale or rule is a graded claim —
+preferably a pack claim in `claims/*.json` so it binds evidence and definitions
+and goes `stale` or `revoked` like any other claim, instead of living forever
+as prose. No new record schema is required: the existing subject, claim, and
+relation primitives carry them.
+
+```json
+{
+  "id": "convention.sources-required",
+  "type": "convention",
+  "record": {
+    "title": "Every fact names its source",
+    "summary": "A term, claim, or fact without a source reference is a named gap."
+  },
+  "relations": {"governs": [{"id": "component.context"}]}
+}
+```
+
+## Task-scoped resolve
+
+`sandman context resolve` answers "what should an agent know before touching
+this area?" over the pack's `subjects/<id>.json` files. It is deterministic
+and offline: no embeddings, vector index, graph database, or model call.
+
+- **Seeds.** Named `--subject <id>` seeds (exact ids) and keyword matches from
+  `--query` against subject ids, types, record text, and claim values. Query
+  tokens are lowercased, punctuation-split, and stopword-filtered.
+- **Traversal.** Relation entries whose `id` names another loaded subject are
+  followed undirected, up to two hops, with sorted neighbor lists so order is
+  stable.
+- **Records.** Reached `decision`, `fix`, and `convention` subjects are
+  returned grouped by type, with title/summary, relation targets, claims
+  (verified state and any reasons), and deduplicated non-empty source
+  references. Within a type, explicit subjects sort first, then keyword
+  matches by score (descending), then relation-only matches; ties break by id.
+- **Gaps.** Returned claims without a source produce `missing_source` gaps;
+  when `requireSources` is set, unsourced terms do too. Every reached subject
+  is evaluated with the normal evaluator, and each unsatisfied item becomes a
+  `coverage` gap with its status, reason, and settle action. A query that
+  matches no subject returns empty record lists and one `no_match` gap.
+- **Bounds.** `--limit` (default 20) caps the returned records across the three
+  groups and sets `truncated: true` when it cuts results.
+
+See the [context-pack example](../examples/context-pack/README.md) for a
+runnable decision/fix/convention pack and the spike assessment.
+
 ## Pipeline preflight (`requires`)
 
 A pipeline may declare an opt-in context-pack precondition. Omitted, it has
@@ -295,6 +354,8 @@ sandman context validate --pack ./context
 sandman context list     --pack ./context
 sandman context coverage --pack ./context --subject ./subject.json
 sandman context coverage --pack ./context --subject ./subject.json --json
+sandman context resolve  --pack ./context --query "retry backoff"
+sandman context resolve  --pack ./context --subject component.resolve --json
 sandman context claims list   --pack ./context
 sandman context claims verify --pack ./context --json
 sandman context trace --pack ./context --claim dataset.example.quality
@@ -402,8 +463,14 @@ relation, and mapping-provenance import only.
 - Pack files are decoded strictly; unknown fields are rejected.
 - Report items follow the requirements file order; `next` is sorted by weight
   (descending) then id (ascending).
-- The same pack, subject, and `--as-of` date produce byte-identical JSON.
-- The evaluator never reads the network, a database, or the environment.
+- Resolve matched seeds follow named subject order, then keyword score
+  (descending) then id (ascending); records follow match priority, score, and
+  id order; gaps follow record order, then term order, then reached-subject id
+  order and requirement order.
+- The same pack, subject or resolve input, and `--as-of` date produce
+  byte-identical JSON.
+- The evaluator and resolver never read the network, a database, or the
+  environment.
 
 ## Public/private boundary
 
@@ -476,20 +543,22 @@ evidence and pack definitions it was derived from. It lives in
 
 ## Read-only MCP surface
 
-When the daemon is started with `-context-pack <dir>`, it serves four curated,
+When the daemon is started with `-context-pack <dir>`, it serves five curated,
 read-only MCP tools:
 
 | Tool | Arguments | Returns |
 |---|---|---|
 | `context_get` | optional `term`, `subjectType` | pack terms/requirements, filtered |
+| `context_resolve` | `query` and/or `subjects`, optional `asOf`, `limit` | task-scoped decisions, fixes, conventions, source refs, and gaps |
 | `coverage_get` | `subject`, optional `asOf` | the coverage report for `subjects/<subject>.json` |
 | `claims_status` | optional `claim` | verification states, reasons, evidence and definition refs |
 | `evidence_trace` | `claim` | the claim and its evidence/definition trace |
 
 The initialize instructions tell an agent to sequence `context_get` →
-`coverage_get` → `claims_status`/`evidence_trace`. The tools are read-only,
-never browse raw subjects or repos, and return `unknown`/`missing`/`stale`/
-`revoked` with a reason and the requirement's `settle` action; they never
-substitute a bare zero. A missing pack or subject is a tool error naming the
-expected path; a missing evidence reference appears in the trace as `missing`,
-not skipped.
+`context_resolve` before a task, then `coverage_get` →
+`claims_status`/`evidence_trace`. The tools are read-only, never browse raw
+repos, and return `unknown`/`missing`/`stale`/`revoked` with a reason and the
+requirement's `settle` action; `context_resolve` reads only declared pack
+subject records. They never substitute a bare zero. A missing pack or subject
+is a tool error naming the expected path; a missing evidence reference appears
+in the trace as `missing`, not skipped.

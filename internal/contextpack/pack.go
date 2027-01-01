@@ -125,14 +125,15 @@ type Requirement struct {
 
 // Pack is a loaded pack directory.
 type Pack struct {
-	SchemaVersion string
-	Grades        []Grade
-	SubjectTypes  []string
-	Thresholds    *Thresholds
-	Terms         []Term
-	Relations     []RelationDecl
-	Requirements  []Requirement
-	Claims        []Claim
+	SchemaVersion  string
+	Grades         []Grade
+	SubjectTypes   []string
+	Thresholds     *Thresholds
+	RequireSources bool
+	Terms          []Term
+	Relations      []RelationDecl
+	Requirements   []Requirement
+	Claims         []Claim
 	// OntologySources and OntologyMappings come from the optional ontology.json
 	// file recording imported Ossie documents and their content hashes.
 	OntologySources  []OssieSource
@@ -149,10 +150,11 @@ type Pack struct {
 // Separate wire types keep pack.json strict: terms, relations, and
 // requirements live in their own files and are not valid here.
 type packFile struct {
-	SchemaVersion string      `json:"schemaVersion"`
-	Grades        []Grade     `json:"grades"`
-	SubjectTypes  []string    `json:"subjectTypes"`
-	Thresholds    *Thresholds `json:"thresholds"`
+	SchemaVersion  string      `json:"schemaVersion"`
+	Grades         []Grade     `json:"grades"`
+	SubjectTypes   []string    `json:"subjectTypes"`
+	Thresholds     *Thresholds `json:"thresholds"`
+	RequireSources bool        `json:"requireSources"`
 }
 
 type termsFile struct {
@@ -219,16 +221,17 @@ func LoadDir(dir string) (*Pack, error) {
 	}
 
 	p := &Pack{
-		SchemaVersion: pf.SchemaVersion,
-		Grades:        pf.Grades,
-		SubjectTypes:  pf.SubjectTypes,
-		Thresholds:    pf.Thresholds,
-		Terms:         tf.Terms,
-		Relations:     rf.Relations,
-		Requirements:  reqf.Requirements,
-		Claims:        claims,
-		Dir:           dir,
-		claimSource:   sources,
+		SchemaVersion:  pf.SchemaVersion,
+		Grades:         pf.Grades,
+		SubjectTypes:   pf.SubjectTypes,
+		Thresholds:     pf.Thresholds,
+		RequireSources: pf.RequireSources,
+		Terms:          tf.Terms,
+		Relations:      rf.Relations,
+		Requirements:   reqf.Requirements,
+		Claims:         claims,
+		Dir:            dir,
+		claimSource:    sources,
 
 		OntologySources:  ontologySources,
 		OntologyMappings: ontologyMappings,

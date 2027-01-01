@@ -1223,7 +1223,7 @@ func writeContextPackFixture(t *testing.T) string {
     {"id": "observed", "rank": 2},
     {"id": "verified", "rank": 3}
   ],
-  "subjectTypes": ["dataset"],
+  "subjectTypes": ["dataset", "decision", "convention"],
   "thresholds": {"answerable": 0.75}
 }`))
 	termsHash := write("terms.json", []byte(`{
@@ -1366,6 +1366,24 @@ func writeContextPackFixture(t *testing.T) string {
   },
   "claims": []
 }`))
+	write("subjects/decision.demo.json", []byte(`{
+  "id": "decision.demo",
+  "type": "decision",
+  "record": {"title": "Resolve stays deterministic", "summary": "Keyword and relation traversal without embeddings"},
+  "claims": [
+    {"predicate": "rationale", "value": "Resolve is deterministic and offline", "grade": "verified", "status": "current", "asOf": "2026-12-01", "source": "docs/resolve.md", "note": ""}
+  ],
+  "relations": {"governs": [{"id": "demo"}]}
+}`))
+	write("subjects/convention.demo.json", []byte(`{
+  "id": "convention.demo",
+  "type": "convention",
+  "record": {"title": "Every fact names its source", "summary": "A fact without a source is a named gap"},
+  "claims": [
+    {"predicate": "rule", "value": "Every fact names its source", "grade": "verified", "status": "current", "asOf": "2026-12-01", "source": "docs/style.md", "note": ""}
+  ],
+  "relations": {"governs": [{"id": "demo"}]}
+}`))
 
 	return dir
 }
@@ -1475,7 +1493,7 @@ func TestMCPContextTools(t *testing.T) {
 	for _, tool := range listRes.Tools {
 		toolNames[tool.Name] = true
 	}
-	for _, name := range []string{"context_get", "coverage_get", "claims_status", "evidence_trace"} {
+	for _, name := range []string{"context_get", "context_resolve", "coverage_get", "claims_status", "evidence_trace"} {
 		if !toolNames[name] {
 			t.Errorf("tools/list missing %q", name)
 		}
@@ -1676,6 +1694,43 @@ func TestMCPContextTools(t *testing.T) {
 		t.Fatalf("missing-ref evidence = %+v, want missing with a reason", missing)
 	}
 
+	// context_resolve: deterministic pre-task selection, source refs, gaps.
+	res = mustCall("context_resolve", map[string]any{"query": "deterministic resolve", "asOf": "2027-01-01"})
+	var resolution contextpack.Resolution
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &resolution); err != nil {
+		t.Fatalf("unmarshal context_resolve: %v", err)
+	}
+	if len(resolution.Decisions) != 1 || resolution.Decisions[0].ID != "decision.demo" {
+		t.Fatalf("context_resolve decisions = %#v", resolution.Decisions)
+	}
+	if len(resolution.Decisions[0].Sources) != 1 || resolution.Decisions[0].Sources[0] != "docs/resolve.md" {
+		t.Fatalf("context_resolve decision sources = %#v", resolution.Decisions[0].Sources)
+	}
+	var sawCoverage bool
+	for _, gap := range resolution.Gaps {
+		if gap.Kind == "coverage" && gap.Subject == "demo" && gap.ID == "profile.pii_scan" && gap.Status == contextpack.StatusUnknown {
+			sawCoverage = true
+		}
+	}
+	if !sawCoverage {
+		t.Fatalf("context_resolve gaps = %#v, want demo profile.pii_scan coverage gap", resolution.Gaps)
+	}
+	res = mustCall("context_resolve", map[string]any{"query": "zebra"})
+	var noMatch contextpack.Resolution
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &noMatch); err != nil {
+		t.Fatalf("unmarshal context_resolve no-match: %v", err)
+	}
+	if len(noMatch.Matched) != 0 || len(noMatch.Gaps) != 1 || noMatch.Gaps[0].Kind != "no_match" {
+		t.Fatalf("context_resolve no-match = %#v", noMatch)
+	}
+	res, rpcErr = callTool("context_resolve", map[string]any{})
+	if rpcErr != nil || res == nil || !res.IsError {
+		t.Fatalf("context_resolve empty args: rpcErr=%v res=%+v", rpcErr, res)
+	}
+	if !strings.Contains(res.Content[0].Text, "query or subjects") {
+		t.Fatalf("context_resolve empty args message = %q", res.Content[0].Text)
+	}
+
 	// An unconfigured daemon reports a configuration error.
 	d.contextPack = ""
 	for _, name := range []string{"coverage_get", "claims_status"} {
@@ -1689,5 +1744,12 @@ func TestMCPContextTools(t *testing.T) {
 		if !strings.Contains(res.Content[0].Text, "no context pack configured") {
 			t.Fatalf("%s unconfigured message = %q", name, res.Content[0].Text)
 		}
+	}
+	res, rpcErr = callTool("context_resolve", map[string]any{"query": "resolve"})
+	if rpcErr != nil || res == nil || !res.IsError {
+		t.Fatalf("context_resolve unconfigured: rpcErr=%v res=%+v", rpcErr, res)
+	}
+	if !strings.Contains(res.Content[0].Text, "no context pack configured") {
+		t.Fatalf("context_resolve unconfigured message = %q", res.Content[0].Text)
 	}
 }

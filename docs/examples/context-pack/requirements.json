@@ -1,0 +1,25 @@
+{
+  "requirements": [
+    {
+      "id": "tests.recorded",
+      "appliesTo": "component",
+      "kind": "fact",
+      "selector": "tests",
+      "minGrade": "observed",
+      "maxAgeDays": 60,
+      "weight": 2,
+      "description": "The component test count was observed recently.",
+      "settle": {"action": "run the component tests and record the count", "owner": "platform", "effort": "minutes"}
+    },
+    {
+      "id": "owned_by",
+      "appliesTo": "component",
+      "kind": "relation",
+      "predicate": "owned_by",
+      "minCount": 1,
+      "weight": 1,
+      "description": "The component has a recorded owner.",
+      "settle": {"action": "record the owning team", "owner": "platform", "effort": "minutes"}
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "id": "convention.sources-required.rule",
+  "subject": "convention.sources-required",
+  "predicate": "rule",
+  "value": "A term, claim, or fact without a source reference is reported as a named gap, never silently trusted.",
+  "grade": "verified",
+  "status": "current",
+  "asOf": "2026-12-20",
+  "source": "docs/guides/context-packs.md#claims-and-drift",
+  "note": "",
+  "certifiedBy": "platform",
+  "selfHash": "98fda071e0cecf7cdc2cf0035abfccfc0b1250800351a21f884bd2fa88289b04",
+  "binding": {
+    "evidence": [
+      {
+        "kind": "file",
+        "path": "observations/source-convention.md",
+        "sha256": "e8c17a09290c45c93e1883e1973dc241ac6ede4986d0448d16ed81846330d77d"
+      }
+    ],
+    "definitions": [
+      {
+        "path": "pack.json",
+        "sha256": "42d5327ef57b326f8c892d27426587f2f233facfb4a9b3b94865befa0fdd4926"
+      },
+      {
+        "path": "terms.json",
+        "sha256": "64e9829ddee2c2226473b1aca23e053d1263c54e1d3bf16e8041882c8e950d2f"
+      },
+      {
+        "path": "relations.json",
+        "sha256": "d97a5d7e612eb3e0c4a75e9d63ab7998fcb4a52d17d369a34f93b19c57760ef9"
+      },
+      {
+        "path": "requirements.json",
+        "sha256": "000e290f8387ba575af022b3c17b6ac6470cf5b49c634483a37703e7a69ac569"
+      }
+    ],
+    "evaluator": "context/v1"
+  }
+}

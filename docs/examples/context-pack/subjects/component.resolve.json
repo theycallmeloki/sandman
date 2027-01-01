@@ -1,0 +1,20 @@
+{
+  "id": "component.resolve",
+  "type": "component",
+  "record": {
+    "title": "Task-scoped context resolve",
+    "summary": "Keyword and relation traversal over pack subjects returns decisions, fixes, conventions, and gaps before a task.",
+    "tests": {
+      "value": 12,
+      "unit": "cases",
+      "evidence": "observed",
+      "source": "internal/contextpack/resolve_test.go",
+      "as_of": "2026-12-20",
+      "note": ""
+    }
+  },
+  "relations": {
+    "depends_on": [{"id": "component.context"}],
+    "owned_by": [{"id": "team-platform"}]
+  }
+}

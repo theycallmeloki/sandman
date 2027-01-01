@@ -1,0 +1,12 @@
+{
+  "id": "decision.local-first-resolve",
+  "type": "decision",
+  "record": {
+    "title": "Pre-task resolve stays local, deterministic, and offline",
+    "summary": "Keyword matching and relation traversal over context packs; no embeddings, vector index, local graph database, or model call.",
+    "decidedAt": "2026-12-20"
+  },
+  "relations": {
+    "governs": [{"id": "component.context"}, {"id": "component.resolve"}]
+  }
+}

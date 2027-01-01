@@ -834,3 +834,112 @@ func TestContextValidateDetectsOntologySourceDrift(t *testing.T) {
 		t.Fatalf("drift error missing path/changed: %s", errOut)
 	}
 }
+func docsContextExample(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(moduleRoot(), "docs", "examples", "context-pack")
+}
+
+func TestContextResolveExample(t *testing.T) {
+	pack := docsContextExample(t)
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "resolve", "--pack", pack, "--query", "resolve source", "--as-of", "2027-01-01")
+	if code != 0 {
+		t.Fatalf("resolve exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"resolve   resolve source",
+		"decisions:",
+		"decision.local-first-resolve",
+		"fixes:",
+		"fix.verify-claims-per-read",
+		"conventions:",
+		"convention.sources-required",
+		"source=docs/guides/context-packs.md#claims-and-drift",
+		"gaps:",
+		"component.export tests.recorded (missing): source reference is required",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("resolve output missing %q:\n%s", want, out)
+		}
+	}
+
+	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "resolve", "--pack", pack, "--query", "resolve source", "--as-of", "2027-01-01", "--json")
+	if code != 0 {
+		t.Fatalf("resolve --json exit %d: %s", code, errOut)
+	}
+	var res contextpack.Resolution
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("resolve --json is not JSON: %v\n%s", err, out)
+	}
+	if len(res.Decisions) != 1 || res.Decisions[0].ID != "decision.local-first-resolve" {
+		t.Fatalf("decisions = %#v", res.Decisions)
+	}
+	if len(res.Fixes) != 1 || res.Fixes[0].ID != "fix.verify-claims-per-read" {
+		t.Fatalf("fixes = %#v", res.Fixes)
+	}
+	if len(res.Conventions) != 1 || res.Conventions[0].ID != "convention.sources-required" {
+		t.Fatalf("conventions = %#v", res.Conventions)
+	}
+	if len(res.Decisions[0].Sources) == 0 || res.Decisions[0].Sources[0] != "docs/guides/context-packs.md#non-goals" {
+		t.Fatalf("decision sources = %#v", res.Decisions[0].Sources)
+	}
+
+	out, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "resolve", "--pack", pack, "--subject", "component.resolve", "--as-of", "2027-01-01")
+	if code != 0 {
+		t.Fatalf("resolve --subject exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(out, "matched   component.resolve") || !strings.Contains(out, "convention.sources-required") {
+		t.Fatalf("resolve --subject output:\n%s", out)
+	}
+}
+
+func TestContextResolveNoMatchAndErrors(t *testing.T) {
+	pack := docsContextExample(t)
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "resolve", "--pack", pack, "--query", "zebra", "--json")
+	if code != 0 {
+		t.Fatalf("no-match resolve exit %d: %s", code, errOut)
+	}
+	var res contextpack.Resolution
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("no-match resolve --json is not JSON: %v\n%s", err, out)
+	}
+	if len(res.Matched) != 0 || len(res.Decisions) != 0 || len(res.Fixes) != 0 || len(res.Conventions) != 0 {
+		t.Fatalf("no-match result = %#v", res)
+	}
+	if len(res.Gaps) != 1 || res.Gaps[0].Kind != "no_match" {
+		t.Fatalf("no-match gaps = %#v", res.Gaps)
+	}
+
+	_, errOut, code = runCLI(t, newFakeDaemon(), nil, "context", "resolve", "--pack", pack)
+	if code == 0 || !strings.Contains(errOut, "--query or --subject") {
+		t.Fatalf("missing query/subject should fail: code=%d err=%s", code, errOut)
+	}
+	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "resolve", "--pack", pack, "--subject", "no.such.subject")
+	if code == 0 || !strings.Contains(errOut, "not found") {
+		t.Fatalf("unknown subject should fail: code=%d err=%s", code, errOut)
+	}
+	_, errOut, code = runCLI(t, newFakeDaemon(), nil,
+		"context", "resolve", "--pack", pack, "--query", "resolve", "--as-of", "12/10/2026")
+	if code == 0 || !strings.Contains(errOut, "YYYY-MM-DD") {
+		t.Fatalf("bad --as-of should fail: code=%d err=%s", code, errOut)
+	}
+}
+
+func TestContextCoverageSourceGapsOutput(t *testing.T) {
+	pack := docsContextExample(t)
+	subject := filepath.Join(pack, "subjects", "component.export.json")
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "coverage", "--pack", pack, "--subject", subject, "--as-of", "2027-01-01")
+	if code != 0 {
+		t.Fatalf("coverage exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"source reference is required", "missing 1"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("coverage output missing %q:\n%s", want, out)
+		}
+	}
+}

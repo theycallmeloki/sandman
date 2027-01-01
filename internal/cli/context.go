@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,7 +25,8 @@ func newContextCmd() *cobra.Command {
 			"offline; see docs/guides/context-packs.md.",
 	}
 	cmd.AddCommand(newContextValidateCmd(), newContextListCmd(), newContextImportCmd(),
-		newContextCoverageCmd(), newContextClaimsCmd(), newContextTraceCmd(), newContextDiffCmd())
+		newContextCoverageCmd(), newContextResolveCmd(), newContextClaimsCmd(),
+		newContextTraceCmd(), newContextDiffCmd())
 	return cmd
 }
 
@@ -348,6 +350,12 @@ func newContextCoverageCmd() *cobra.Command {
 			} else {
 				fmt.Printf("\nno requirements apply to subject type %q\n", report.SubjectType)
 			}
+			if len(report.SourceGaps) > 0 {
+				fmt.Println("\nsource gaps:")
+				for _, g := range report.SourceGaps {
+					fmt.Printf("  - %s %s: %s\n", g.Kind, g.ID, g.Reason)
+				}
+			}
 			if len(report.Next) > 0 {
 				fmt.Println("\nnext:")
 				for _, n := range report.Next {
@@ -371,6 +379,142 @@ func newContextCoverageCmd() *cobra.Command {
 	cmd.Flags().StringVar(&asOf, "as-of", "", "reference date for age checks (YYYY-MM-DD, default today UTC)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the report as JSON")
 	return cmd
+}
+
+func newContextResolveCmd() *cobra.Command {
+	var (
+		asJSON   bool
+		asOf     string
+		query    string
+		subjects []string
+		limit    int
+	)
+	cmd := &cobra.Command{
+		Use:   "resolve",
+		Short: "resolve task-scoped decisions, fixes, conventions and gaps from a pack",
+		Long: "Resolve task-scoped context from a pack: keyword matches and named subject\n" +
+			"seeds, relation traversal up to two hops, and the decisions, fixes,\n" +
+			"conventions, source references, and named gaps reachable from them.\n" +
+			"Deterministic and offline; no embeddings or model calls.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(query) == "" && len(subjects) == 0 {
+				return fmt.Errorf("one of --query or --subject is required")
+			}
+			dir, _ := cmd.Flags().GetString("pack")
+			p, err := contextpack.LoadDir(dir)
+			if err != nil {
+				return err
+			}
+			ref := time.Now().UTC()
+			if asOf != "" {
+				ref, err = time.Parse("2006-01-02", asOf)
+				if err != nil {
+					return fmt.Errorf("--as-of: want YYYY-MM-DD: %w", err)
+				}
+			}
+			res, err := contextpack.ResolveTask(p, contextpack.ResolveInput{
+				Query:    query,
+				Subjects: subjects,
+				AsOf:     ref,
+				Limit:    limit,
+			})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return emitContextJSON(res)
+			}
+			fmt.Printf("resolve   %s\n", res.Query)
+			fmt.Printf("as of     %s\n", res.AsOf)
+			if len(res.Matched) == 0 {
+				fmt.Println("matched   none")
+			} else {
+				fmt.Printf("matched   %s\n", strings.Join(res.Matched, ", "))
+			}
+			if res.Truncated {
+				fmt.Println("truncated true")
+			}
+			renderResolvedRecordGroup("decisions", res.Decisions)
+			renderResolvedRecordGroup("fixes", res.Fixes)
+			renderResolvedRecordGroup("conventions", res.Conventions)
+			if len(res.Gaps) == 0 {
+				fmt.Println("\ngaps: none")
+			} else {
+				fmt.Println("\ngaps:")
+				for _, g := range res.Gaps {
+					line := fmt.Sprintf("  - [%s]", g.Kind)
+					if g.Subject != "" {
+						line += " " + g.Subject
+					}
+					if g.ID != "" {
+						line += " " + g.ID
+					}
+					if g.Status != "" {
+						line += " (" + g.Status + ")"
+					}
+					line += ": " + g.Reason
+					if g.Settle != nil && g.Settle.Action != "" {
+						line += " -> " + g.Settle.Action
+					}
+					fmt.Println(line)
+				}
+			}
+			return nil
+		},
+	}
+	packFlag(cmd)
+	cmd.Flags().StringVar(&query, "query", "", "task description keywords")
+	cmd.Flags().StringArrayVar(&subjects, "subject", nil, "named subject id to seed resolution (repeatable)")
+	cmd.Flags().StringVar(&asOf, "as-of", "", "reference date for checks (YYYY-MM-DD, default today UTC)")
+	cmd.Flags().IntVar(&limit, "limit", contextpack.DefaultResolveLimit, "maximum records to return")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the resolution as JSON")
+	return cmd
+}
+
+func renderResolvedRecordGroup(label string, records []contextpack.ResolvedRecord) {
+	if len(records) == 0 {
+		fmt.Printf("\n%s: none\n", label)
+		return
+	}
+	fmt.Printf("\n%s:\n", label)
+	for _, r := range records {
+		fmt.Printf("  %s (%s, %s, score %d)\n", r.ID, r.Type, r.Match, r.Score)
+		if r.Title != "" && r.Title != r.ID {
+			fmt.Printf("    %s\n", r.Title)
+		}
+		if r.Summary != "" {
+			fmt.Printf("    %s\n", r.Summary)
+		}
+		if len(r.Relations) > 0 {
+			preds := make([]string, 0, len(r.Relations))
+			for pred := range r.Relations {
+				preds = append(preds, pred)
+			}
+			sort.Strings(preds)
+			for _, pred := range preds {
+				fmt.Printf("    %s: %s\n", pred, strings.Join(r.Relations[pred], ", "))
+			}
+		}
+		for _, c := range r.Claims {
+			src := c.Source
+			if src == "" {
+				src = "-"
+			}
+			fmt.Printf("    claim %s = %s [%s, %s] source=%s\n",
+				c.Predicate, formatResolvedValue(c.Value), c.Grade, c.State, src)
+		}
+	}
+}
+
+func formatResolvedValue(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
 }
 
 func newContextClaimsCmd() *cobra.Command {

@@ -87,23 +87,33 @@ type Item struct {
 	Settle   Settle  `json:"settle"`
 }
 
+// SourceGap is a named gap for a pack declaration that lacks a source
+// reference while the pack requires one.
+type SourceGap struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+	Settle Settle `json:"settle"`
+}
+
 // Report is the deterministic evaluation result.
 type Report struct {
-	SchemaVersion string   `json:"schemaVersion"`
-	Subject       string   `json:"subject"`
-	SubjectType   string   `json:"subjectType"`
-	AsOf          string   `json:"asOf"`
-	Coverage      float64  `json:"coverage"`
-	Answerable    bool     `json:"answerable"`
-	Required      int      `json:"required"`
-	Satisfied     int      `json:"satisfied"`
-	Missing       int      `json:"missing"`
-	Unknown       int      `json:"unknown"`
-	Stale         int      `json:"stale"`
-	Revoked       int      `json:"revoked,omitempty"`
-	Invalid       int      `json:"invalid,omitempty"`
-	Items         []Item   `json:"items"`
-	Next          []Settle `json:"next"`
+	SchemaVersion string      `json:"schemaVersion"`
+	Subject       string      `json:"subject"`
+	SubjectType   string      `json:"subjectType"`
+	AsOf          string      `json:"asOf"`
+	Coverage      float64     `json:"coverage"`
+	Answerable    bool        `json:"answerable"`
+	Required      int         `json:"required"`
+	Satisfied     int         `json:"satisfied"`
+	Missing       int         `json:"missing"`
+	Unknown       int         `json:"unknown"`
+	Stale         int         `json:"stale"`
+	Revoked       int         `json:"revoked,omitempty"`
+	Invalid       int         `json:"invalid,omitempty"`
+	Items         []Item      `json:"items"`
+	Next          []Settle    `json:"next"`
+	SourceGaps    []SourceGap `json:"sourceGaps,omitempty"`
 }
 
 // Evaluate checks the pack's requirements that apply to the subject's type,
@@ -172,6 +182,23 @@ func Evaluate(p *Pack, s *Subject, asOf time.Time) (*Report, error) {
 		}
 		if item.Status != StatusSatisfied {
 			pendingNext = append(pendingNext, pending{weight: item.Weight, id: item.ID, settle: item.Settle})
+		}
+	}
+
+	if p.RequireSources {
+		for _, t := range p.Terms {
+			if strings.TrimSpace(t.Source) != "" {
+				continue
+			}
+			report.SourceGaps = append(report.SourceGaps, SourceGap{
+				Kind:   "term",
+				ID:     t.ID,
+				Reason: fmt.Sprintf("term %q has no source reference", t.ID),
+				Settle: Settle{
+					Action: fmt.Sprintf("record a source for term %q", t.ID),
+					Owner:  t.Owner,
+				},
+			})
 		}
 	}
 
@@ -269,6 +296,11 @@ func evaluateFact(p *Pack, s *Subject, req Requirement, asOf time.Time) Item {
 		if item.Reason == "" {
 			item.Reason = `evidence is "unknown"`
 		}
+		return item
+	}
+	if p.RequireSources && strings.TrimSpace(item.Source) == "" {
+		item.Status = StatusMissing
+		item.Reason = "source reference is required"
 		return item
 	}
 
@@ -372,6 +404,11 @@ func evaluateClaim(p *Pack, s *Subject, req Requirement, asOf time.Time) Item {
 	if claim.Grade == "" {
 		item.Status = StatusUnknown
 		item.Reason = "claim grade is missing"
+		return item
+	}
+	if p.RequireSources && strings.TrimSpace(item.Source) == "" {
+		item.Status = StatusMissing
+		item.Reason = "source reference is required"
 		return item
 	}
 	if req.MinGrade != "" {
