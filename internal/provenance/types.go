@@ -343,7 +343,12 @@ func uniqueSortedStrings(in []string) []string {
 	return out
 }
 
-func normalizeGaps(in []Gap) []Gap {
+// NormalizeGaps canonicalizes gap ordering and removes duplicates, returning
+// a new slice without mutating in. Gaps are sorted by (code, subject,
+// message); gaps without a code are dropped, and duplicates sharing a
+// (code, subject) keep the lexicographically first message. The result is
+// never nil.
+func NormalizeGaps(in []Gap) []Gap {
 	if len(in) == 0 {
 		return []Gap{}
 	}
@@ -419,7 +424,7 @@ func (e *Entry) Normalize() {
 		if p.SourceCommitments == nil {
 			p.SourceCommitments = []SourceCommitment{}
 		}
-		p.Gaps = normalizeGaps(p.Gaps)
+		p.Gaps = NormalizeGaps(p.Gaps)
 		if p.Quality.FailedChecks == nil {
 			p.Quality.FailedChecks = []string{}
 		}
@@ -450,7 +455,7 @@ func (e *Entry) Normalize() {
 	if e.Gaps == nil {
 		e.Gaps = []Gap{}
 	}
-	e.Gaps = normalizeGaps(e.Gaps)
+	e.Gaps = NormalizeGaps(e.Gaps)
 	if e.EvidenceDigests.Producers == nil {
 		e.EvidenceDigests.Producers = []ProducerDigest{}
 	}
