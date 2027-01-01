@@ -39,6 +39,7 @@ quietly acquire an API, runtime, or sibling-subsystem dependency:
 | `internal/store` | `client`, `internal/stateinventory` | `net/http`, `net`, `os/exec`, root, `internal/cli`, execution, revision, connectors, scheduler |
 | `internal/connectors` | `client`, `internal/store`, `internal/stateinventory` | `os/exec`, root, `internal/cli`, execution, revision, scheduler |
 | `internal/workspace` | `client`, `internal/approvals` | `net/http`, `os/exec`, root, `internal/cli` |
+| `internal/approvals` | `client`, `internal/promotion`, `internal/stateinventory` | `net/http`, `os/exec`, root, `internal/cli` |
 | `client` | none (standard library and external dependencies only) | all `sandman/...` packages |
 
 The root service-pipeline adapter (`service.go` and `service_*.go`) is pinned
@@ -65,9 +66,9 @@ Other module imports are disallowed.
   import directions above, including both production and test files.
 - `TestArchitectureBoundaryPackageDependencies` — enforces the exact
   `sandman/*` allowlists and forbidden runtime imports for `internal/revision`,
-  `internal/execution`, `internal/store`, `internal/connectors`, and
-  `internal/workspace`, and keeps `client` a leaf through the import-direction
-  guard.
+  `internal/execution`, `internal/store`, `internal/connectors`,
+  `internal/workspace`, and `internal/approvals`, and keeps `client` a leaf
+  through the import-direction guard.
 - `TestArchitectureBoundaryExecutionService` — restricts the root
   `service.go`/`service_*.go` runtime adapter to `client`,
   `internal/execution`, `internal/runner` and `internal/store` module imports.

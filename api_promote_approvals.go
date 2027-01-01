@@ -21,8 +21,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,7 +31,6 @@ import (
 	"sandman/internal/events"
 	"sandman/internal/events/payload"
 	"sandman/internal/promotion"
-	"sandman/internal/stateinventory"
 	"sandman/internal/store"
 )
 
@@ -144,7 +141,7 @@ func (d *daemon) approvalForApply(plan client.PromotionPlan, approvalID, expecte
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	rec, ok, err := d.loadApprovalRecord(approvalID)
+	rec, ok, err := approvals.Load(d.state, approvalID)
 	if err != nil {
 		var ref *approvals.Refusal
 		if errors.As(err, &ref) {
@@ -185,7 +182,7 @@ func (d *daemon) approvalForApply(plan client.PromotionPlan, approvalID, expecte
 	if diff := approvals.BindingDiff(rec, plan); len(diff) > 0 {
 		reason := "binding_mismatch:" + strings.Join(diff, ",")
 		if inv, changed, ref := approvals.Invalidate(rec, reason, d.approvalTime()); ref == nil && changed {
-			if err := d.saveApprovalRecord(&inv); err != nil {
+			if err := approvals.Save(d.state, &inv); err != nil {
 				return client.ApprovalRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval invalidation: %v", err)
 			}
 			d.emitApprovalEvent(&inv, "approval.invalidated", "", nil, "", map[string]any{"reason": reason})
@@ -202,7 +199,7 @@ func (d *daemon) approvalForApply(plan client.PromotionPlan, approvalID, expecte
 	if ref != nil {
 		return client.ApprovalRecord{}, approvalRefusalError(ref)
 	}
-	if err := d.saveApprovalRecord(&consumed); err != nil {
+	if err := approvals.Save(d.state, &consumed); err != nil {
 		return client.ApprovalRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval consumption: %v", err)
 	}
 	d.emitApprovalEvent(&consumed, "approval.consumed", "", nil, "", map[string]any{
@@ -685,7 +682,7 @@ func (d *daemon) createApprovalRequest(req client.ApprovalCreateRequest, overrid
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	existing, found, lerr := d.loadApprovalRecord(id)
+	existing, found, lerr := approvals.Load(d.state, id)
 	if lerr != nil {
 		var ref *approvals.Refusal
 		if errors.As(lerr, &ref) {
@@ -709,7 +706,7 @@ func (d *daemon) createApprovalRequest(req client.ApprovalCreateRequest, overrid
 	if ref != nil {
 		return client.ApprovalRecord{}, approvalRefusalError(ref)
 	}
-	if err := d.saveApprovalRecord(&rec); err != nil {
+	if err := approvals.Save(d.state, &rec); err != nil {
 		return client.ApprovalRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval request: %v", err)
 	}
 	d.emitApprovalEvent(&rec, "approval.requested", "", &normActor, "", map[string]any{
@@ -765,7 +762,7 @@ func (d *daemon) decideApproval(id string, actor approvals.Actor, req client.App
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	rec, ok, err := d.loadApprovalRecord(id)
+	rec, ok, err := approvals.Load(d.state, id)
 	if err != nil {
 		var ref *approvals.Refusal
 		if errors.As(err, &ref) {
@@ -788,7 +785,7 @@ func (d *daemon) decideApproval(id string, actor approvals.Actor, req client.App
 		updated.Replayed = true
 		return updated, nil
 	}
-	if err := d.saveApprovalRecord(&updated); err != nil {
+	if err := approvals.Save(d.state, &updated); err != nil {
 		return client.ApprovalRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval decision: %v", err)
 	}
 	decision, _ := approvals.NormalizeDecision(req.Decision)
@@ -815,7 +812,7 @@ func (d *daemon) inspectApproval(id string) (client.ApprovalRecord, *promotionAP
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	rec, ok, err := d.loadApprovalRecord(id)
+	rec, ok, err := approvals.Load(d.state, id)
 	if err != nil {
 		var ref *approvals.Refusal
 		if errors.As(err, &ref) {
@@ -845,7 +842,7 @@ func (d *daemon) listApprovals(filter approvalListFilter) (client.ApprovalList, 
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	recs, err := d.allApprovalRecordsLocked()
+	recs, err := approvals.List(d.state)
 	if err != nil {
 		var ref *approvals.Refusal
 		if errors.As(err, &ref) {
@@ -899,7 +896,7 @@ func (d *daemon) cancelApproval(id string, actor approvals.Actor, reason string)
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	rec, ok, err := d.loadApprovalRecord(id)
+	rec, ok, err := approvals.Load(d.state, id)
 	if err != nil {
 		var ref *approvals.Refusal
 		if errors.As(err, &ref) {
@@ -927,7 +924,7 @@ func (d *daemon) cancelApproval(id string, actor approvals.Actor, reason string)
 	if ref != nil {
 		return client.ApprovalRecord{}, approvalRefusalError(ref)
 	}
-	if err := d.saveApprovalRecord(&updated); err != nil {
+	if err := approvals.Save(d.state, &updated); err != nil {
 		return client.ApprovalRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval cancellation: %v", err)
 	}
 	extra := map[string]any{}
@@ -942,7 +939,7 @@ func (d *daemon) revokeApproval(id string, actor approvals.Actor, reason string)
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	rec, ok, err := d.loadApprovalRecord(id)
+	rec, ok, err := approvals.Load(d.state, id)
 	if err != nil {
 		var ref *approvals.Refusal
 		if errors.As(err, &ref) {
@@ -970,7 +967,7 @@ func (d *daemon) revokeApproval(id string, actor approvals.Actor, reason string)
 	if ref != nil {
 		return client.ApprovalRecord{}, approvalRefusalError(ref)
 	}
-	if err := d.saveApprovalRecord(&updated); err != nil {
+	if err := approvals.Save(d.state, &updated); err != nil {
 		return client.ApprovalRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval revocation: %v", err)
 	}
 	extra := map[string]any{}
@@ -1039,110 +1036,6 @@ func (d *daemon) emitApprovalEvent(rec *client.ApprovalRecord, typeName, idempot
 	d.emitEventBestEffort(em)
 }
 
-func (d *daemon) approvalsDir() string {
-	return filepath.Join(d.state, stateinventory.RootApprovals)
-}
-
-func (d *daemon) approvalRecordPath(id string) string {
-	return filepath.Join(d.approvalsDir(), id+".json")
-}
-
-func (d *daemon) saveApprovalRecord(rec *client.ApprovalRecord) error {
-	if rec == nil || !approvals.ValidID(rec.ID) {
-		return fmt.Errorf("invalid approval record id")
-	}
-	out := *rec
-	out.Replayed = false
-	approvals.NormalizeRecord(&out)
-	b, err := json.MarshalIndent(&out, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	dir := d.approvalsDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".tmp-approval-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Chmod(0o644); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, d.approvalRecordPath(rec.ID))
-}
-
-func (d *daemon) loadApprovalRecord(id string) (client.ApprovalRecord, bool, error) {
-	if !approvals.ValidID(id) {
-		return client.ApprovalRecord{}, false, nil
-	}
-	b, err := os.ReadFile(d.approvalRecordPath(id))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return client.ApprovalRecord{}, false, nil
-		}
-		return client.ApprovalRecord{}, false, err
-	}
-	var rec client.ApprovalRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return client.ApprovalRecord{}, false, fmt.Errorf("decode approval %s: %w", id, err)
-	}
-	if rec.ID != id {
-		return client.ApprovalRecord{}, false, &approvals.Refusal{
-			Code:    "approval_evidence_unavailable",
-			Message: fmt.Sprintf("approval record %s has mismatched id %q", id, rec.ID),
-		}
-	}
-	if ref := approvals.ValidateRecord(rec); ref != nil {
-		return client.ApprovalRecord{}, false, ref
-	}
-	approvals.NormalizeRecord(&rec)
-	return rec, true, nil
-}
-
-func (d *daemon) allApprovalRecordsLocked() ([]client.ApprovalRecord, error) {
-	entries, err := os.ReadDir(d.approvalsDir())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []client.ApprovalRecord{}, nil
-		}
-		return nil, err
-	}
-	out := make([]client.ApprovalRecord, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		id := strings.TrimSuffix(e.Name(), ".json")
-		if !approvals.ValidID(id) {
-			continue
-		}
-		rec, ok, err := d.loadApprovalRecord(id)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			out = append(out, rec)
-		}
-	}
-	return out, nil
-}
-
 // approvalHealthForEnvironment derives bounded approval counts for one
 // workspace environment. Missing or unreadable approval state is reported as
 // an explicit warning, never fabricated as zero.
@@ -1155,7 +1048,7 @@ func (d *daemon) approvalHealthForEnvironment(wsName, envName string, now time.T
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	recs, err := d.allApprovalRecordsLocked()
+	recs, err := approvals.List(d.state)
 	if err != nil {
 		h.PolicyWarnings = append(h.PolicyWarnings, fmt.Sprintf("approval state is unavailable: %v", err))
 		return h
@@ -1216,7 +1109,7 @@ func (d *daemon) reconcileApprovalRecords() {
 	rt := d.runtime()
 	rt.approvalMu.Lock()
 	defer rt.approvalMu.Unlock()
-	recs, err := d.allApprovalRecordsLocked()
+	recs, err := approvals.List(d.state)
 	if err != nil {
 		log.Printf("approval recovery: list records: %v", err)
 		return
@@ -1233,7 +1126,7 @@ func (d *daemon) expireApprovalLocked(rec *client.ApprovalRecord) (bool, *promot
 	if !approvals.Expire(rec, d.approvalTime()) {
 		return false, nil
 	}
-	if err := d.saveApprovalRecord(rec); err != nil {
+	if err := approvals.Save(d.state, rec); err != nil {
 		return false, promotionErr(http.StatusInternalServerError, "persistence_failed", "persist approval expiry: %v", err)
 	}
 	d.emitApprovalEvent(rec, "approval.expired", "", nil, "", map[string]any{"reason": "ttl_elapsed"})
