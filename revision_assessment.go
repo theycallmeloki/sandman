@@ -290,6 +290,14 @@ func (d *daemon) ensureRevisionAssessment(rec *jobRec) error {
 			return fmt.Errorf("%w: assessment %s subject repo %q does not match job pipeline %q",
 				errAssessmentConflict, rec.ID, existing.Subject.Repo, rec.Pipeline)
 		}
+		if mismatch := producerAssessmentMismatch(existing, producerAssessmentSubject{
+			JobID:           rec.ID,
+			OutputCommit:    rec.OutputCommit,
+			Pipeline:        rec.Pipeline,
+			PipelineVersion: rec.Version,
+		}); mismatch != "" {
+			return fmt.Errorf("%w: job %s: %s", errAssessmentConflict, rec.ID, mismatch)
+		}
 		if rec.AssessmentID != "" && rec.AssessmentID != existing.ID {
 			return fmt.Errorf("%w: job %s assessmentId %q disagrees with record %q",
 				errAssessmentConflict, rec.ID, rec.AssessmentID, existing.ID)
