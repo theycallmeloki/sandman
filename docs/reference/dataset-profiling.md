@@ -35,6 +35,14 @@ it remains complete even when tabular sampling hits a budget.
     `distinctCount` over the bounded sample, and numeric distribution for
     integer/number columns:
     `numeric.{count,min,max,mean,p50,p95}`.
+  - Optional contract semantics: when an active contract binding matches a
+    tabular path, the table includes `contract.{name,version,hash}` and each
+    column whose declared contract field carries `ai_context` or
+    `extended_metadata` includes `semantics.{aiContext,extendedMetadata}`.
+    Metadata is untrusted display/agent context (never policy or executable
+    instructions), never changes inferred column types, counts, numeric
+    summaries, gaps, completeness, or determinism, and is escaped as JSON.
+    Absent bindings or metadata omit these fields entirely.
 - `schemaChanges[]` — sorted comparison against the parent revision's tabular
   files: `added_file`, `removed_file`, `added_column`, `removed_column`,
   `type_changed` (`path`, `kind`, optional `column`, `from`, `to`).

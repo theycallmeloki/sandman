@@ -230,6 +230,71 @@ func newContractListCmd() *cobra.Command {
 	return cmd
 }
 
+// writeContractFieldSemantics renders optional field-level semantic metadata in
+// a stable, escaped human-readable form. Metadata is untrusted display/agent
+// context; every value is JSON-quoted so control characters cannot break the
+// console layout.
+func writeContractFieldSemantics(w io.Writer, document json.RawMessage) {
+	var doc client.DatasetContract
+	if err := json.Unmarshal(document, &doc); err != nil || doc.Schema == nil {
+		return
+	}
+	quote := func(s string) string {
+		b, _ := json.Marshal(s)
+		return string(b)
+	}
+	quoteList := func(items []string) string {
+		b, _ := json.Marshal(items)
+		return string(b)
+	}
+	printed := false
+	for _, f := range doc.Schema.Fields {
+		if f.AIContext == nil && f.ExtendedMetadata == nil {
+			continue
+		}
+		if !printed {
+			fmt.Fprintln(w, "field semantics:")
+			printed = true
+		}
+		fmt.Fprintf(w, "  %s:\n", quote(f.Name))
+		if a := f.AIContext; a != nil {
+			if a.Text != "" && a.Instructions == "" && len(a.Synonyms) == 0 && len(a.Examples) == 0 {
+				fmt.Fprintf(w, "    ai_context: %s\n", quote(a.Text))
+			} else {
+				if a.Instructions != "" {
+					fmt.Fprintf(w, "    instructions: %s\n", quote(a.Instructions))
+				}
+				if len(a.Synonyms) > 0 {
+					fmt.Fprintf(w, "    synonyms: %s\n", quoteList(a.Synonyms))
+				}
+				if len(a.Examples) > 0 {
+					fmt.Fprintf(w, "    examples: %s\n", quoteList(a.Examples))
+				}
+			}
+		}
+		if m := f.ExtendedMetadata; m != nil {
+			if m.DisplayName != "" {
+				fmt.Fprintf(w, "    display_name: %s\n", quote(m.DisplayName))
+			}
+			if len(m.GroupLabels) > 0 {
+				fmt.Fprintf(w, "    group_labels: %s\n", quoteList(m.GroupLabels))
+			}
+			if m.Hidden != nil {
+				fmt.Fprintf(w, "    hidden: %t\n", *m.Hidden)
+			}
+			if m.DefaultAggregation != "" {
+				fmt.Fprintf(w, "    default_aggregation: %s\n", quote(m.DefaultAggregation))
+			}
+			if m.DefaultTimeGranularity != "" {
+				fmt.Fprintf(w, "    default_time_granularity: %s\n", quote(m.DefaultTimeGranularity))
+			}
+			if m.DesiredDirection != "" {
+				fmt.Fprintf(w, "    desired_direction: %s\n", quote(m.DesiredDirection))
+			}
+		}
+	}
+}
+
 func shortHash(h string) string {
 	if len(h) > 12 {
 		return h[:12]
@@ -288,6 +353,7 @@ func newContractInspectCmd() *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "version: %d\n", rec.Version)
 				fmt.Fprintf(cmd.OutOrStdout(), "hash:    %s\n", rec.Hash)
 				fmt.Fprintf(cmd.OutOrStdout(), "created: %s\n", rec.CreatedAt)
+				writeContractFieldSemantics(cmd.OutOrStdout(), rec.Document)
 				fmt.Fprintf(cmd.OutOrStdout(), "document: %s\n", string(rec.Document))
 				return nil
 			})

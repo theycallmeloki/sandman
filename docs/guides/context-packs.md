@@ -70,8 +70,12 @@ context/
     {
       "id": "coverage",
       "name": "Evidence coverage",
+      "displayName": "Evidence coverage",
       "definition": "Weighted share of required evidence that is present and current.",
       "synonyms": ["evidence coverage"],
+      "instructions": "Use coverage with answerability when reporting readiness.",
+      "examples": ["0.82 means 82% of required weight is satisfied"],
+      "groupLabels": ["quality"],
       "unit": "fraction",
       "owner": "data",
       "source": "context/requirements.json",
@@ -80,6 +84,13 @@ context/
   ]
 }
 ```
+
+Term `displayName`, `instructions`, `examples`, and `groupLabels` are optional
+semantic metadata alongside the existing `synonyms`. They are untrusted
+display/agent context surfaced by `sandman context list --json` and MCP
+`context_get`; they must never be treated as policy or executable
+instructions, and must not contain secrets, credentials, or private endpoints.
+They do not affect coverage, claims, or requirement evaluation.
 
 `relations.json`:
 

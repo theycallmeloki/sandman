@@ -133,14 +133,77 @@ type ContractConstraints struct {
 	MaxItems  *int     `json:"maxItems,omitempty"`
 }
 
+// ContractAIContext is optional field-level semantic guidance for humans and
+// agents. It may be a shorthand string or an object with instructions,
+// synonyms, and examples. It is untrusted display/agent context: never
+// policy, authorization, or executable instructions.
+type ContractAIContext struct {
+	Text         string   `json:"-"`
+	Instructions string   `json:"instructions,omitempty"`
+	Synonyms     []string `json:"synonyms,omitempty"`
+	Examples     []string `json:"examples,omitempty"`
+
+	shorthand bool
+}
+
+func (a *ContractAIContext) UnmarshalJSON(b []byte) error {
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return err
+		}
+		*a = ContractAIContext{Text: s, shorthand: true}
+		return nil
+	}
+	var aux struct {
+		Instructions string   `json:"instructions,omitempty"`
+		Synonyms     []string `json:"synonyms,omitempty"`
+		Examples     []string `json:"examples,omitempty"`
+	}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	*a = ContractAIContext{
+		Instructions: aux.Instructions,
+		Synonyms:     aux.Synonyms,
+		Examples:     aux.Examples,
+	}
+	return nil
+}
+
+func (a ContractAIContext) MarshalJSON() ([]byte, error) {
+	if a.shorthand || (a.Text != "" && a.Instructions == "" && len(a.Synonyms) == 0 && len(a.Examples) == 0) {
+		return json.Marshal(a.Text)
+	}
+	return json.Marshal(struct {
+		Instructions string   `json:"instructions,omitempty"`
+		Synonyms     []string `json:"synonyms,omitempty"`
+		Examples     []string `json:"examples,omitempty"`
+	}{Instructions: a.Instructions, Synonyms: a.Synonyms, Examples: a.Examples})
+}
+
+// ContractExtendedMetadata declares optional field-level display and
+// aggregation/time preferences. It never changes evaluation results.
+type ContractExtendedMetadata struct {
+	DisplayName            string   `json:"display_name,omitempty"`
+	GroupLabels            []string `json:"group_labels,omitempty"`
+	Hidden                 *bool    `json:"hidden,omitempty"`
+	DefaultAggregation     string   `json:"default_aggregation,omitempty"`
+	DefaultTimeGranularity string   `json:"default_time_granularity,omitempty"`
+	DesiredDirection       string   `json:"desired_direction,omitempty"`
+}
+
 // ContractField declares one ordered schema field.
 type ContractField struct {
-	Name        string               `json:"name"`
-	Type        ContractFieldType    `json:"type"`
-	Required    *bool                `json:"required,omitempty"`
-	Nullable    *bool                `json:"nullable,omitempty"`
-	Description string               `json:"description,omitempty"`
-	Constraints *ContractConstraints `json:"constraints,omitempty"`
+	Name             string                    `json:"name"`
+	Type             ContractFieldType         `json:"type"`
+	Required         *bool                     `json:"required,omitempty"`
+	Nullable         *bool                     `json:"nullable,omitempty"`
+	Description      string                    `json:"description,omitempty"`
+	Constraints      *ContractConstraints      `json:"constraints,omitempty"`
+	AIContext        *ContractAIContext        `json:"ai_context,omitempty"`
+	ExtendedMetadata *ContractExtendedMetadata `json:"extended_metadata,omitempty"`
 }
 
 // ContractUniqueKey declares a composite uniqueness constraint over one or

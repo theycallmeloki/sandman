@@ -1231,8 +1231,12 @@ func writeContextPackFixture(t *testing.T) string {
     {
       "id": "coverage",
       "name": "Evidence Coverage",
+      "displayName": "Evidence coverage",
       "definition": "Share of required weight backed by satisfied requirements.",
       "synonyms": ["readiness"],
+      "instructions": "Report with answerability.",
+      "examples": ["0.82"],
+      "groupLabels": ["quality"],
       "unit": "fraction",
       "owner": "data",
       "source": "pack",
@@ -1496,6 +1500,13 @@ func TestMCPContextTools(t *testing.T) {
 	if len(summary.Terms) != 2 {
 		t.Fatalf("context_get terms = %d, want 2", len(summary.Terms))
 	}
+	coverage := summary.Terms[0]
+	if coverage.DisplayName != "Evidence coverage" || coverage.Instructions != "Report with answerability." ||
+		len(coverage.Examples) != 1 || coverage.Examples[0] != "0.82" ||
+		len(coverage.GroupLabels) != 1 || coverage.GroupLabels[0] != "quality" ||
+		len(coverage.Synonyms) != 1 || coverage.Synonyms[0] != "readiness" {
+		t.Fatalf("context_get term semantics = %#v", coverage)
+	}
 	if len(summary.Grades) != 4 || summary.Thresholds == nil || summary.Thresholds.Answerable == nil {
 		t.Fatalf("context_get grades/thresholds = %#v / %#v", summary.Grades, summary.Thresholds)
 	}
@@ -1512,6 +1523,9 @@ func TestMCPContextTools(t *testing.T) {
 	}
 	if len(summary.Terms) != 1 || summary.Terms[0].ID != "coverage" {
 		t.Fatalf("context_get term filter = %#v", summary.Terms)
+	}
+	if summary.Terms[0].DisplayName != "Evidence coverage" || summary.Terms[0].Instructions != "Report with answerability." {
+		t.Fatalf("context_get filtered term semantics = %#v", summary.Terms[0])
 	}
 	res, rpcErr := callTool("context_get", map[string]any{"term": "does-not-exist"})
 	if rpcErr != nil || res == nil || !res.IsError {

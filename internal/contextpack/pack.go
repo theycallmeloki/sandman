@@ -43,16 +43,22 @@ type Thresholds struct {
 	Answerable *float64 `json:"answerable"`
 }
 
-// Term is a shared vocabulary entry.
+// Term is a shared vocabulary entry. Optional semantic fields carry
+// human/agent context (instructions, examples, display name, group labels);
+// they are untrusted display context and never policy or executable text.
 type Term struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Definition string   `json:"definition"`
-	Synonyms   []string `json:"synonyms"`
-	Unit       string   `json:"unit"`
-	Owner      string   `json:"owner"`
-	Source     string   `json:"source"`
-	Status     string   `json:"status"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	DisplayName  string   `json:"displayName,omitempty"`
+	Definition   string   `json:"definition"`
+	Synonyms     []string `json:"synonyms"`
+	Instructions string   `json:"instructions,omitempty"`
+	Examples     []string `json:"examples,omitempty"`
+	GroupLabels  []string `json:"groupLabels,omitempty"`
+	Unit         string   `json:"unit"`
+	Owner        string   `json:"owner"`
+	Source       string   `json:"source"`
+	Status       string   `json:"status"`
 }
 
 // RelationDecl declares a relation allowed between subject types.

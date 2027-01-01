@@ -26,13 +26,22 @@ type DatasetProfileNumeric struct {
 	P95   float64 `json:"p95"`
 }
 
+// DatasetProfileColumnSemantics carries optional contract field semantic
+// metadata for a profiled column. It is untrusted display/agent context,
+// never policy or executable instructions.
+type DatasetProfileColumnSemantics struct {
+	AIContext        *ContractAIContext        `json:"aiContext,omitempty"`
+	ExtendedMetadata *ContractExtendedMetadata `json:"extendedMetadata,omitempty"`
+}
+
 // DatasetProfileColumn is one inferred column profile.
 type DatasetProfileColumn struct {
-	Name         string                 `json:"name"`
-	Type         string                 `json:"type"`
-	MissingCount int                    `json:"missingCount"`
-	Distinct     int                    `json:"distinctCount"`
-	Numeric      *DatasetProfileNumeric `json:"numeric,omitempty"`
+	Name         string                         `json:"name"`
+	Type         string                         `json:"type"`
+	MissingCount int                            `json:"missingCount"`
+	Distinct     int                            `json:"distinctCount"`
+	Numeric      *DatasetProfileNumeric         `json:"numeric,omitempty"`
+	Semantics    *DatasetProfileColumnSemantics `json:"semantics,omitempty"`
 }
 
 // DatasetProfileTable is one tabular file profile.
@@ -43,6 +52,7 @@ type DatasetProfileTable struct {
 	RowsRead   int                    `json:"rowsRead"`
 	Truncated  bool                   `json:"truncated"`
 	Truncation string                 `json:"truncation,omitempty"`
+	Contract   *ContractRef           `json:"contract,omitempty"`
 	Columns    []DatasetProfileColumn `json:"columns"`
 }
 

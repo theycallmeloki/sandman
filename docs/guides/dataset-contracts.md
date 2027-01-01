@@ -164,7 +164,58 @@ Root fields are closed (`additionalProperties: false`):
 `schema.fields[]` is ordered (order is significant for CSV/TSV and preserved
 in diffs). Each field has `name` (1-256 characters, no control characters),
 `type`, optional `required` (default `true`), optional `nullable` (default
-`false`), optional `description`, and optional `constraints`.
+`false`), optional `description`, optional `constraints`, and optional
+semantic metadata (`ai_context`, `extended_metadata`).
+
+### Field semantic metadata
+
+`ai_context` and `extended_metadata` are optional, strictly validated,
+display/agent context mirroring Apache Ossie semantic metadata. They are
+additive: absent metadata is omitted from the document and preserves the
+existing canonical hash and evaluation behavior.
+
+- `ai_context` is either a shorthand string (max 1024 characters) or an object
+  with optional `instructions` (string, max 1024 characters), `synonyms`
+  (up to 32 unique 1-128 character strings, no control characters), and
+  `examples` (up to 32 unique 1-128 character strings, no control characters).
+  It is guidance for humans and agents, not instructions embedded in a model
+  prompt or executable policy.
+- `extended_metadata` is an object with optional `display_name` (1-128
+  characters, no control characters), `group_labels` (up to 32 unique 1-64
+  character strings, no control characters), `hidden` (boolean display
+  preference), `default_aggregation` (`sum`, `avg`, `min`, `max`, `count`,
+  `count_distinct`, `median`, `stddev`, `variance`, `none`),
+  `default_time_granularity` (`day`, `week`, `month`, `quarter`, `year`,
+  `auto`), and `desired_direction` (`higher_is_better`, `lower_is_better`,
+  `neutral`). `desired_direction` is a hint for metric-like fields; all
+  values are display/semantic hints only.
+
+Unknown keys, wrong scalar kinds, duplicate items, out-of-range strings, and
+invalid enum values are deterministic validation diagnostics at the exact
+field path (for example `schema.fields[0].extended_metadata.default_aggregation`).
+
+Semantic metadata is included in the canonical contract hash, so changing only
+metadata creates a new immutable contract version (and does not break
+compatibility). It never changes format/schema validation, compatibility
+classification, expectation thresholds, drift evaluation, or report
+outcomes; evaluation results for the same data and contract structure are
+identical with or without metadata.
+
+Surfaces: `sandman contract inspect` renders field metadata in human output
+(JSON-quoted so control characters cannot break the console) and the stored
+contract record document remains the source of truth in `--json`; when an
+active contract binding matches a dataset table path, `GET
+/api/v1/datasets/profile` includes the bound contract reference per table and
+each matching column's `semantics` (`aiContext`, `extendedMetadata`).
+Context-pack terms may independently carry optional `displayName`,
+`instructions`, `examples`, and `groupLabels`, surfaced by `sandman context
+list --json` and MCP `context_get`.
+
+Metadata is untrusted user-supplied text. It is JSON-escaped in every API,
+MCP, and CLI JSON response, is never parsed as policy/authorization or
+executed, and never triggers network or model calls. Do not place secrets,
+credentials, tokens, or private endpoints in contract or context-pack
+metadata; treat it as public-to-the-control-plane display text.
 
 Types:
 
@@ -216,6 +267,10 @@ Bounds:
 | Path glob | `512` characters (`MaxPathGlob`) |
 | Schema fields | `2048` per schema/nesting level |
 | Labels / MIME types / extensions / unique keys / foreign keys | `64` / `32` / `64` / `64` / `64` |
+| `ai_context` text / `instructions` | `1024` characters (`MaxAIContextLength`) |
+| `synonyms` / `examples` / `group_labels` items | `32` unique items |
+| `synonyms` / `examples` / `display_name` item | `128` characters (`MaxSemanticItemLength`) |
+| `group_labels` item | `64` characters (`MaxGroupLabelLength`) |
 
 The validation report is `schemaVersion: 1`:
 
@@ -495,7 +550,10 @@ documented file/byte/record bounds. It performs no command execution, network
 access, or path traversal; binding globs are relative safe patterns. Reports
 contain aggregate schema/profile/finding evidence only and never raw file
 contents, host paths, or secret values. Contract documents and validation
-diagnostics are bounded as listed above.
+diagnostics are bounded as listed above. Field `ai_context` and
+`extended_metadata` values are untrusted display/agent context: they are
+escaped in JSON/CLI output, never treated as policy, authorization, or
+executable instructions, and must not contain secrets or private endpoints.
 
 ## Implementation layout
 

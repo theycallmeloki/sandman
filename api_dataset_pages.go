@@ -53,7 +53,7 @@ const (
 func (d *daemon) registerDatasetPageRoutes(mux *http.ServeMux) {
 	reader := d.datasets()
 	mux.HandleFunc("GET /api/v1/datasets/file", d.instrument("datasets.file", hErr(datasetQuery(reader.Preview))))
-	mux.HandleFunc("GET /api/v1/datasets/profile", d.instrument("datasets.profile", hErr(datasetQuery(reader.Profile))))
+	mux.HandleFunc("GET /api/v1/datasets/profile", d.instrument("datasets.profile", hErr(d.datasetProfileH)))
 	mux.HandleFunc("GET /api/v1/datasets/overview", d.instrument("datasets.overview", hErr(d.datasetOverviewH)))
 	mux.HandleFunc("GET /api/v1/datasets/files", d.instrument("datasets.files", hErr(d.datasetFilesH)))
 	mux.HandleFunc("GET /api/v1/datasets/changed-files", d.instrument("datasets.changedFiles", hErr(d.datasetChangedFilesH)))
@@ -66,6 +66,76 @@ func (d *daemon) registerDatasetPageRoutes(mux *http.ServeMux) {
 
 func datasetPageNormalizeGaps(gaps []client.DatasetGap) []client.DatasetGap {
 	return revision.NormalizeGaps(gaps)
+}
+
+// datasetProfileH serves the bounded dataset profile and, when an active
+// contract binding matches a profiled table path, attaches the bound
+// contract's field-level semantic metadata to matching columns. Metadata is
+// supplementary untrusted display/agent context; it never changes profiling
+// semantics, gaps, or completeness.
+func (d *daemon) datasetProfileH(w http.ResponseWriter, r *http.Request) error {
+	out, err := d.datasets().Profile(r.URL.Query())
+	if err != nil {
+		return err
+	}
+	d.attachProfileContractSemantics(&out)
+	writeJSON(w, out)
+	return nil
+}
+
+func (d *daemon) attachProfileContractSemantics(prof *client.DatasetProfile) {
+	if prof == nil || len(prof.Tables) == 0 {
+		return
+	}
+	store := d.contractStore()
+	if store == nil {
+		return
+	}
+	repo := prof.Revision.Repo
+	branch := dataset.EffectiveBranch(prof.Revision.Branch)
+	for i := range prof.Tables {
+		table := &prof.Tables[i]
+		if table.Path == "" {
+			continue
+		}
+		bindings, err := store.BindingsFor(repo, branch, table.Path)
+		if err != nil {
+			continue
+		}
+		var chosen *client.ContractBinding
+		for j := range bindings {
+			if contracts.MatchPathGlob(bindings[j].Selector.PathGlob, table.Path) {
+				chosen = &bindings[j]
+				break
+			}
+		}
+		if chosen == nil {
+			continue
+		}
+		rec, err := store.Resolve(chosen.Contract)
+		if err != nil {
+			continue
+		}
+		doc, err := decodeContractRecordDoc(rec)
+		if err != nil || doc.Schema == nil {
+			continue
+		}
+		fields := make(map[string]client.ContractField, len(doc.Schema.Fields))
+		for _, f := range doc.Schema.Fields {
+			fields[f.Name] = f
+		}
+		table.Contract = &client.ContractRef{Name: rec.Name, Version: rec.Version, Hash: rec.Hash}
+		for k := range table.Columns {
+			f, ok := fields[table.Columns[k].Name]
+			if !ok || (f.AIContext == nil && f.ExtendedMetadata == nil) {
+				continue
+			}
+			table.Columns[k].Semantics = &client.DatasetProfileColumnSemantics{
+				AIContext:        f.AIContext,
+				ExtendedMetadata: f.ExtendedMetadata,
+			}
+		}
+	}
 }
 
 func datasetEffectiveLifecycle(rec *store.CommitRec) string {
