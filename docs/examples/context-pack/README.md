@@ -123,9 +123,9 @@ the spike and keep git/ADRs as the record of fixes and decisions.
 
 **Follow-up criteria (only if not killed)**
 
-1. Adopt #37 relation validation so `governs` targets are type-checked and
-   missing targets are reported; that is the main correctness gap for
-   traversal.
+1. Keep relation declarations aligned with the merged #37 validation (`governs`
+   targets are type-checked and missing targets are reported); this example
+   does not yet opt into cardinality/inverse constraints in `relations.json`.
 2. Add a small record-authoring path (CLI/agent workflow) only if source refs
    and claim resealing can be automated without a new daemon service; measure
    whether records are actually added during real PRs.
@@ -138,7 +138,8 @@ the spike and keep git/ADRs as the record of fixes and decisions.
   authored by hand. Editing `pack.json`, `terms.json`, `relations.json`,
   `requirements.json`, or an observation requires updating the bound hashes
   and resealing claim `selfHash` values.
-- Relation target types/cardinality are not enforced yet (tracked by #37).
+- Relation target-type checks are available via the merged #37 validation; this
+  example's relations do not yet declare explicit cardinality/inverse fields.
 - Keyword matching is exact token overlap; no stemming, fuzzy match, or
   synonym expansion from `terms.json` into subject search (terms appear in
   pack `context_get`, not in resolve matching).

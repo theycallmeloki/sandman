@@ -2,6 +2,7 @@ package index
 
 import (
 	"sort"
+	"time"
 
 	"sandman/client"
 )
@@ -193,42 +194,52 @@ func (idx *Index) buildBucketSortedLocked(b *bucket) []string {
 }
 
 // stateBucketSnapshot returns one state's job ids in listing order and
-// rebuilds the lazy sort at most once after the bucket changes.
-func (idx *Index) stateBucketSnapshot(state string) []string {
-	idx.mu.RLock()
+// rebuilds the lazy sort at most once after the bucket changes. The deadline
+// bounds its lock acquisitions; zero means wait indefinitely.
+func (idx *Index) stateBucketSnapshot(state string, deadline time.Time) ([]string, error) {
+	if err := idx.mu.RLockWithin(deadline); err != nil {
+		return nil, err
+	}
 	b := idx.byState[state]
 	if b != nil && !b.dirty && b.sorted != nil {
 		ids := b.sorted
 		idx.mu.RUnlock()
-		return ids
+		return ids, nil
 	}
 	idx.mu.RUnlock()
-	idx.mu.Lock()
+	if err := idx.mu.LockWithin(deadline); err != nil {
+		return nil, err
+	}
 	defer idx.mu.Unlock()
 	b = idx.byState[state]
 	if b == nil {
-		return nil
+		return nil, nil
 	}
-	return idx.buildBucketSortedLocked(b)
+	return idx.buildBucketSortedLocked(b), nil
 }
 
 // outputBucketSnapshot returns the jobs that produced an output commit in
 // listing order. The backing map stores id slices without per-key buckets
 // because most commits have a single producer; duplicate producers are
-// sorted on demand.
-func (idx *Index) outputBucketSnapshot(commit string) []string {
-	idx.mu.RLock()
+// sorted on demand. The deadline bounds its lock acquisitions; zero means
+// wait indefinitely.
+func (idx *Index) outputBucketSnapshot(commit string, deadline time.Time) ([]string, error) {
+	if err := idx.mu.RLockWithin(deadline); err != nil {
+		return nil, err
+	}
 	ids := idx.byOutput[commit]
 	if len(ids) <= 1 {
 		idx.mu.RUnlock()
-		return ids
+		return ids, nil
 	}
 	idx.mu.RUnlock()
-	idx.mu.Lock()
+	if err := idx.mu.LockWithin(deadline); err != nil {
+		return nil, err
+	}
 	defer idx.mu.Unlock()
 	ids = idx.byOutput[commit]
 	if len(ids) <= 1 {
-		return ids
+		return ids, nil
 	}
 	sorted := append([]string(nil), ids...)
 	sort.Slice(sorted, func(i, j int) bool {
@@ -242,15 +253,18 @@ func (idx *Index) outputBucketSnapshot(commit string) []string {
 		}
 		return sorted[i] < sorted[j]
 	})
-	return sorted
+	return sorted, nil
 }
 
 // pipelineBucketSnapshot returns a pipeline's jobs in listing order plus the
 // number that satisfy a history floor (when useFloor is true). allMatch
 // reports that every member satisfies the floor, letting callers page over
-// ids without per-job version checks.
-func (idx *Index) pipelineBucketSnapshot(pipeline string, floor int, useFloor bool) (ids []string, total int, allMatch bool) {
-	idx.mu.RLock()
+// ids without per-job version checks. The deadline bounds its lock
+// acquisitions; zero means wait indefinitely.
+func (idx *Index) pipelineBucketSnapshot(pipeline string, floor int, useFloor bool, deadline time.Time) (ids []string, total int, allMatch bool, err error) {
+	if err := idx.mu.RLockWithin(deadline); err != nil {
+		return nil, 0, false, err
+	}
 	b := idx.byPipeline[pipeline]
 	if b != nil && !b.dirty && b.sorted != nil {
 		ids = b.sorted
@@ -264,14 +278,16 @@ func (idx *Index) pipelineBucketSnapshot(pipeline string, floor int, useFloor bo
 			}
 		}
 		idx.mu.RUnlock()
-		return ids, total, total == len(ids)
+		return ids, total, total == len(ids), nil
 	}
 	idx.mu.RUnlock()
-	idx.mu.Lock()
+	if err := idx.mu.LockWithin(deadline); err != nil {
+		return nil, 0, false, err
+	}
 	defer idx.mu.Unlock()
 	b = idx.byPipeline[pipeline]
 	if b == nil {
-		return nil, 0, true
+		return nil, 0, true, nil
 	}
 	ids = idx.buildBucketSortedLocked(b)
 	total = len(ids)
@@ -283,7 +299,7 @@ func (idx *Index) pipelineBucketSnapshot(pipeline string, floor int, useFloor bo
 			}
 		}
 	}
-	return ids, total, total == len(ids)
+	return ids, total, total == len(ids), nil
 }
 
 // ProducerIDs returns every indexed job id that names commit as
@@ -311,8 +327,10 @@ func (idx *Index) ProducerIDs(commit string) []string {
 // proportional to the selective dimension instead of scanning the whole
 // index. A missing required bucket proves there are no matches and returns
 // an empty snapshot with bounded=true.
-func (idx *Index) candidateSnapshot(q Query) ([]string, bool) {
-	idx.mu.Lock()
+func (idx *Index) candidateSnapshot(q Query) ([]string, bool, error) {
+	if err := idx.mu.LockWithin(q.Deadline); err != nil {
+		return nil, false, err
+	}
 	defer idx.mu.Unlock()
 
 	type candidate struct {
@@ -328,7 +346,7 @@ func (idx *Index) candidateSnapshot(q Query) ([]string, bool) {
 	if q.OutputCommit != "" {
 		ids := idx.byOutput[q.OutputCommit]
 		if len(ids) == 0 {
-			return nil, true
+			return nil, true, nil
 		}
 		candidates = append(candidates, candidate{output: ids, commit: q.OutputCommit, members: len(ids)})
 	}
@@ -343,13 +361,13 @@ func (idx *Index) candidateSnapshot(q Query) ([]string, bool) {
 		if statesActiveOnly {
 			b := idx.byPipelineActive[q.Pipeline]
 			if b == nil || len(b.ids) == 0 {
-				return nil, true
+				return nil, true, nil
 			}
 			candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
 		} else {
 			b := idx.byPipeline[q.Pipeline]
 			if b == nil || len(b.ids) == 0 {
-				return nil, true
+				return nil, true, nil
 			}
 			candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
 		}
@@ -357,7 +375,7 @@ func (idx *Index) candidateSnapshot(q Query) ([]string, bool) {
 	if len(q.States) == 1 && q.States[0] != "" {
 		b := idx.byState[q.States[0]]
 		if b == nil || len(b.ids) == 0 {
-			return nil, true
+			return nil, true, nil
 		}
 		candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
 	}
@@ -370,13 +388,13 @@ func (idx *Index) candidateSnapshot(q Query) ([]string, bool) {
 			seen[input] = true
 			b := idx.byInput[input]
 			if b == nil || len(b.ids) == 0 {
-				return nil, true
+				return nil, true, nil
 			}
 			candidates = append(candidates, candidate{bucket: b, members: len(b.ids)})
 		}
 	}
 	if len(candidates) == 0 {
-		return nil, false
+		return nil, false, nil
 	}
 	best := candidates[0]
 	for _, c := range candidates[1:] {
@@ -385,10 +403,10 @@ func (idx *Index) candidateSnapshot(q Query) ([]string, bool) {
 		}
 	}
 	if best.bucket != nil {
-		return idx.buildBucketSortedLocked(best.bucket), true
+		return idx.buildBucketSortedLocked(best.bucket), true, nil
 	}
 	if len(best.output) <= 1 {
-		return best.output, true
+		return best.output, true, nil
 	}
 	sorted := append([]string(nil), best.output...)
 	sort.Slice(sorted, func(i, j int) bool {
@@ -402,5 +420,5 @@ func (idx *Index) candidateSnapshot(q Query) ([]string, bool) {
 		}
 		return sorted[i] < sorted[j]
 	})
-	return sorted, true
+	return sorted, true, nil
 }

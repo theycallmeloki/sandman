@@ -1,8 +1,10 @@
-// Package approvals holds the pure, daemon-independent multi-stage promotion
-// approval and risk-gate logic: policy validation, deterministic risk-gate
-// evaluation over frozen plan evidence, the approval state machine, request
-// identity/hashing, and seal verification. It holds no package-level mutable
-// state and never touches daemon state.
+// Package approvals holds the multi-stage promotion approval and risk-gate
+// logic: policy validation, deterministic risk-gate evaluation over frozen
+// plan evidence, the approval state machine, request identity/hashing, seal
+// verification, and durable approval record storage (paths, atomic save,
+// validated load, and listing) under the caller-supplied state directory.
+// It holds no package-level mutable state; daemon locking, events, and HTTP
+// behavior stay in the root package.
 package approvals
 
 import (

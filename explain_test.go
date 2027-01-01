@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -640,6 +641,112 @@ func TestExplainWorkerCases(t *testing.T) {
 	}
 	if len(got.QueuedJobs) == 0 || got.QueuedJobs[0].Schedulable || !explainTestHas(got.QueuedJobs[0].Reasons, "requires placement label \"gpu\"") {
 		t.Fatalf("wrong-label queued reasons wrong: %+v", got.QueuedJobs)
+	}
+}
+
+func TestExplainLargeFleetHostCaps(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	c1 := explainTestCommit(t, d, "in", "master", map[string]string{"a.txt": "one"}, nil)
+	pl := &pipelineRec{
+		Pipeline: client.Pipeline{
+			Name:      "gp",
+			Transform: &client.Transform{Image: "alpine", ResourceRequests: &client.ResourceRequests{GPU: 1}},
+			Input:     explainTestInput("in"),
+			Placement: "gpu",
+		},
+		State: stateRunning, Version: 1,
+	}
+	explainTestSavePipeline(t, d, pl)
+	explainTestSaveJob(t, d, &jobRec{
+		ID: "j-queued", Pipeline: "gp", State: stateQueued,
+		Started:      time.Now().UTC().Add(-2 * time.Second).Format(time.RFC3339Nano),
+		InputCommits: []string{c1.ID}, Input: explainTestInput("in"),
+		InputBindingVersion: 1, InputBindings: []inputBinding{explainTestBinding("in", c1.ID)},
+		Version: 1,
+	})
+	// Fill the display cap with hosts that cannot satisfy the placement, then
+	// register the only eligible worker beyond the cap.
+	for i := range explainMaxHosts {
+		name := fmt.Sprintf("a%03d", i)
+		d.hosts.register(name, fmt.Sprintf("10.0.0.%d:9000", i+1), []string{"other"}, nil)
+	}
+	const eligible = "z-gpu"
+	d.hosts.register(eligible, "10.0.1.1:9000", []string{"gpu"}, []GpuInfo{
+		{Index: 0, Name: "A100", MemoryMiB: 1024},
+	})
+
+	var firstWorkers []client.ExplainWorkerEval
+	var firstEligible, firstAvailable, firstReasons []string
+	for run := 0; run < 25; run++ {
+		got, err := d.explainPipeline("gp")
+		if err != nil {
+			t.Fatalf("explain pipeline run %d: %v", run, err)
+		}
+		if len(got.Workers) != explainMaxHosts {
+			t.Fatalf("run %d workers len = %d, want %d", run, len(got.Workers), explainMaxHosts)
+		}
+		for i := 1; i < len(got.Workers); i++ {
+			if got.Workers[i-1].Name >= got.Workers[i].Name {
+				t.Fatalf("run %d workers not sorted: %q >= %q", run, got.Workers[i-1].Name, got.Workers[i].Name)
+			}
+		}
+		if len(got.EligibleWorkers) != 1 || got.EligibleWorkers[0] != eligible ||
+			len(got.AvailableWorkers) != 1 || got.AvailableWorkers[0] != eligible {
+			t.Fatalf("run %d eligible=%v available=%v, want [%s]", run, got.EligibleWorkers, got.AvailableWorkers, eligible)
+		}
+		if explainTestHas(got.WaitingReasons, "unavailable worker") {
+			t.Fatalf("run %d reported unavailable worker: %v", run, got.WaitingReasons)
+		}
+		if len(got.QueuedJobs) != 1 || len(got.QueuedJobs[0].Blockers) != 0 {
+			t.Fatalf("run %d queued jobs = %+v", run, got.QueuedJobs)
+		}
+		if run == 0 {
+			firstWorkers = got.Workers
+			firstEligible = got.EligibleWorkers
+			firstAvailable = got.AvailableWorkers
+			firstReasons = got.WaitingReasons
+			continue
+		}
+		if !reflect.DeepEqual(got.Workers, firstWorkers) ||
+			!reflect.DeepEqual(got.EligibleWorkers, firstEligible) ||
+			!reflect.DeepEqual(got.AvailableWorkers, firstAvailable) ||
+			!reflect.DeepEqual(got.WaitingReasons, firstReasons) {
+			t.Fatalf("run %d pipeline explain changed:\nworkers=%+v\neligible=%v available=%v reasons=%v",
+				run, got.Workers, got.EligibleWorkers, got.AvailableWorkers, got.WaitingReasons)
+		}
+	}
+
+	job, err := d.explainJob("j-queued")
+	if err != nil {
+		t.Fatalf("explain job: %v", err)
+	}
+	if job.Outcome != "queued" || len(job.Blockers) != 0 {
+		t.Fatalf("queued job outcome=%q blockers=%v", job.Outcome, job.Blockers)
+	}
+
+	var firstWorker client.ExplainWorker
+	for run := 0; run < 25; run++ {
+		got, err := d.explainWorker(eligible)
+		if err != nil {
+			t.Fatalf("explain worker run %d: %v", run, err)
+		}
+		if !got.Found || got.State != "healthy" {
+			t.Fatalf("run %d eligible worker = %+v", run, got)
+		}
+		if len(got.Labels) != 1 || got.Labels[0] != "gpu" || got.Capacity.GPUs != 1 {
+			t.Fatalf("run %d eligible worker capacity = %+v", run, got)
+		}
+		got.HeartbeatAgeSeconds = 0
+		for i := range got.QueuedJobs {
+			got.QueuedJobs[i].QueueAgeSeconds = 0
+		}
+		if run == 0 {
+			firstWorker = got
+			continue
+		}
+		if !reflect.DeepEqual(got, firstWorker) {
+			t.Fatalf("run %d worker explain changed:\nfirst=%+v\ngot=%+v", run, firstWorker, got)
+		}
 	}
 }
 

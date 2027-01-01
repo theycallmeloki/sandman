@@ -42,7 +42,10 @@ it remains complete even when tabular sampling hits a budget.
     Metadata is untrusted display/agent context (never policy or executable
     instructions), never changes inferred column types, counts, numeric
     summaries, gaps, completeness, or determinism, and is escaped as JSON.
-    Absent bindings or metadata omit these fields entirely.
+    Absent bindings or metadata omit these fields entirely. Repo/branch
+    bindings are read once per profile and each distinct bound contract is
+    resolved once regardless of table or column count; the projected metadata
+    is identical to per-table projection.
 - `schemaChanges[]` — sorted comparison against the parent revision's tabular
   files: `added_file`, `removed_file`, `added_column`, `removed_column`,
   `type_changed` (`path`, `kind`, optional `column`, `from`, `to`).

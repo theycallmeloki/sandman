@@ -185,3 +185,152 @@ func TestConcurrentMutationsSurviveRestart(t *testing.T) {
 		}
 	}
 }
+
+func loadedIndexForDeadlineTest(t *testing.T, exists func(string) bool) *Index {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "jobs.jsonl")
+	if err := WriteFile(path, map[string]client.Job{
+		"j1": {ID: "j1", Pipeline: "p1", State: "success", OutputCommit: "c1", Started: "2026-01-01T00:00:00Z"},
+		"j2": {ID: "j2", Pipeline: "p1", State: "failed", InputCommits: []string{"in1"}, Started: "2026-01-01T00:00:01Z"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if exists == nil {
+		exists = func(string) bool { return true }
+	}
+	idx := New(path, Sources{
+		RequirePipeline: func(string) error { return nil },
+		Exists:          exists,
+	})
+	if err := idx.Ensure(); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	return idx
+}
+
+// TestIndexBarrierLocksRespectDeadline pins that every lock acquisition used
+// after Ensure (bucket selection, validation, and ghost removal) honours the
+// caller deadline instead of blocking behind a writer.
+func TestIndexBarrierLocksRespectDeadline(t *testing.T) {
+	idx := loadedIndexForDeadlineTest(t, nil)
+	const budget = 50 * time.Millisecond
+	ops := []struct {
+		name string
+		run  func(deadline time.Time) error
+	}{
+		{"state bucket snapshot", func(deadline time.Time) error {
+			_, err := idx.stateBucketSnapshot("success", deadline)
+			return err
+		}},
+		{"output bucket snapshot", func(deadline time.Time) error {
+			_, err := idx.outputBucketSnapshot("c1", deadline)
+			return err
+		}},
+		{"pipeline bucket snapshot", func(deadline time.Time) error {
+			_, _, _, err := idx.pipelineBucketSnapshot("p1", 0, false, deadline)
+			return err
+		}},
+		{"candidate snapshot", func(deadline time.Time) error {
+			_, _, err := idx.candidateSnapshot(Query{Deadline: deadline, Pipeline: "p1"})
+			return err
+		}},
+		{"listing ids", func(deadline time.Time) error {
+			_, err := idx.listingIDsWithin(deadline)
+			return err
+		}},
+		{"select bucket page", func(deadline time.Time) error {
+			_, _, err := selectBucketPageIDs(idx, []string{"j1"}, &Query{Deadline: deadline, Cursor: "c", Limit: 10}, cursorKey{}, nil)
+			return err
+		}},
+		{"validate listings", func(deadline time.Time) error {
+			_, _, err := idx.validateJobListings([]string{"j1"}, false, deadline)
+			return err
+		}},
+		{"ghost remove", func(deadline time.Time) error {
+			return idx.remove("j1", deadline)
+		}},
+	}
+	for _, op := range ops {
+		t.Run(op.name, func(t *testing.T) {
+			deadline := time.Now().Add(budget)
+			idx.mu.Lock()
+			start := time.Now()
+			err := op.run(deadline)
+			elapsed := time.Since(start)
+			idx.mu.Unlock()
+			if !errors.Is(err, ErrDeadlineExceeded) {
+				t.Fatalf("err = %v, want ErrDeadlineExceeded", err)
+			}
+			if elapsed > time.Second {
+				t.Fatalf("deadline surfaced after %v", elapsed)
+			}
+		})
+	}
+}
+
+// TestListGhostCleanupDeadlineAfterEnsure holds write contention during ghost
+// cleanup, after the listing's Ensure has already succeeded.
+func TestListGhostCleanupDeadlineAfterEnsure(t *testing.T) {
+	var idx *Index
+	var lockOnce sync.Once
+	locked := false
+	idx = loadedIndexForDeadlineTest(t, func(string) bool {
+		lockOnce.Do(func() {
+			idx.mu.Lock()
+			locked = true
+		})
+		return false
+	})
+	defer func() {
+		if locked {
+			idx.mu.Unlock()
+		}
+	}()
+	start := time.Now()
+	_, err := idx.List(Query{Limit: 10, Deadline: time.Now().Add(50 * time.Millisecond)})
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("ghost cleanup deadline surfaced after %v", elapsed)
+	}
+	if !errors.Is(err, ErrDeadlineExceeded) {
+		t.Fatalf("err = %v, want ErrDeadlineExceeded", err)
+	}
+}
+
+// TestListUnboundedGhostCleanupWaitsForContention verifies zero-deadline
+// listings still wait for lock contention and complete once it clears.
+func TestListUnboundedGhostCleanupWaitsForContention(t *testing.T) {
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	var idx *Index
+	idx = loadedIndexForDeadlineTest(t, func(string) bool {
+		once.Do(func() {
+			go func() {
+				idx.mu.Lock()
+				close(locked)
+				<-release
+				idx.mu.Unlock()
+			}()
+			<-locked
+		})
+		return false
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := idx.List(Query{Limit: 10})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("unbounded listing returned before release: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("unbounded listing err = %v", err)
+	}
+	if _, ok := idx.Lookup("j1"); ok {
+		t.Fatal("ghost remained in the index after unbounded cleanup")
+	}
+}

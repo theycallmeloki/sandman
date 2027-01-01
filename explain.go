@@ -88,6 +88,39 @@ type hostSnapshot struct {
 	Drained  bool
 }
 
+// snapshotHostLocked captures one registered host. The caller must hold r.mu.
+func (r *hostRegistry) snapshotHostLocked(name string, h *execHost) hostSnapshot {
+	labels := append([]string{}, h.Labels...)
+	gpus := make([]GpuInfo, len(h.Gpus))
+	copy(gpus, h.Gpus)
+	busy := r.busy[name]
+	free := 0
+	for i := range gpus {
+		gpus[i].Busy = busy[gpus[i].Index]
+		if !gpus[i].Busy {
+			free++
+		}
+	}
+	drained := h.Drained
+	if st, ok := r.drains[name]; ok && st != nil {
+		drained = true
+	}
+	return hostSnapshot{
+		Name:     h.Name,
+		Addr:     h.Addr,
+		Seen:     h.Seen,
+		Labels:   labels,
+		Gpus:     gpus,
+		Live:     r.liveLocked(h),
+		FreeGPUs: free,
+		Disabled: h.Disabled,
+		Drained:  drained,
+	}
+}
+
+// snapshotHosts returns every registered host in deterministic name order.
+// Callers that display host rows apply explainMaxHosts after evaluating the
+// whole fleet, so availability never depends on which hosts were sampled.
 func (d *daemon) snapshotHosts() []hostSnapshot {
 	if d.hosts == nil {
 		return nil
@@ -98,38 +131,27 @@ func (d *daemon) snapshotHosts() []hostSnapshot {
 	defer r.mu.Unlock()
 	out := make([]hostSnapshot, 0, len(r.hosts))
 	for name, h := range r.hosts {
-		if len(out) >= explainMaxHosts {
-			break
-		}
-		labels := append([]string{}, h.Labels...)
-		gpus := make([]GpuInfo, len(h.Gpus))
-		copy(gpus, h.Gpus)
-		busy := r.busy[name]
-		free := 0
-		for i := range gpus {
-			gpus[i].Busy = busy[gpus[i].Index]
-			if !gpus[i].Busy {
-				free++
-			}
-		}
-		drained := h.Drained
-		if st, ok := r.drains[name]; ok && st != nil {
-			drained = true
-		}
-		out = append(out, hostSnapshot{
-			Name:     h.Name,
-			Addr:     h.Addr,
-			Seen:     h.Seen,
-			Labels:   labels,
-			Gpus:     gpus,
-			Live:     r.liveLocked(h),
-			FreeGPUs: free,
-			Disabled: h.Disabled,
-			Drained:  drained,
-		})
+		out = append(out, r.snapshotHostLocked(name, h))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// snapshotHost looks up one registered host by name directly, independent of
+// any display cap or ordering.
+func (d *daemon) snapshotHost(name string) (hostSnapshot, bool) {
+	if d.hosts == nil {
+		return hostSnapshot{}, false
+	}
+	d.ensureWorkerDrainsLoaded()
+	r := d.hosts
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h, ok := r.hosts[name]
+	if !ok {
+		return hostSnapshot{}, false
+	}
+	return r.snapshotHostLocked(name, h), true
 }
 
 func findHostSnapshot(snaps []hostSnapshot, name string) *hostSnapshot {
@@ -670,7 +692,9 @@ func (d *daemon) explainPipeline(name string) (client.ExplainPipeline, error) {
 	snaps := d.snapshotHosts()
 	for _, s := range snaps {
 		ev := evaluateHostForPlacement(s, out.Placement)
-		out.Workers = append(out.Workers, ev)
+		if len(out.Workers) < explainMaxHosts {
+			out.Workers = append(out.Workers, ev)
+		}
 		if ev.Eligible {
 			out.EligibleWorkers = append(out.EligibleWorkers, ev.Name)
 		}
@@ -1288,11 +1312,9 @@ func (d *daemon) explainWorker(name string) (client.ExplainWorker, error) {
 		RecentFailures: []client.ExplainWorkerFailure{},
 		WaitingReasons: []string{},
 	}
-	snaps := d.snapshotHosts()
-	snap := findHostSnapshot(snaps, name)
-	found := snap != nil
+	snapVal, found := d.snapshotHost(name)
+	snap := &snapVal
 	if !found {
-		snap = &hostSnapshot{}
 		out.WaitingReasons = appendUnique(out.WaitingReasons, "worker is not registered")
 	}
 	out.Found = found
