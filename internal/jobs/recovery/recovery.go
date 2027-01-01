@@ -1,12 +1,12 @@
-package main
+package recovery
 
-// Read-only failed-job recovery summary derivation and daemon evidence
-// gathering. The summary projects existing durable job, outcome, quality,
-// commit, assessment, disposition, manifest, and log-availability evidence;
-// it never writes state, executes actions, or reinterprets promotion rules.
+// Read-only failed-job recovery summary derivation. The summary projects
+// existing durable job, outcome, quality, commit, assessment, disposition,
+// manifest, and log-availability evidence; it never writes state, executes
+// actions, or reinterprets promotion rules. Evidence gathering stays with the
+// daemon; this package is the pure, deterministic projection.
 
 import (
-	"os"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -22,93 +22,24 @@ const (
 	recoveryMaxQuarantineBytes = 512
 )
 
-// recoveryEvidence is the bounded evidence input to the pure summary
-// derivation. A nil commit means the output commit record is absent or
-// unreadable and must fail closed as unknown lifecycle/output state.
-type recoveryEvidence struct {
-	rec            *jobRec
-	assessment     *client.AssessmentSummary
-	disposition    *client.DispositionSummary
-	commit         *client.Commit
-	multiProducer  bool
-	commitBlockers []string
-	logsAvailable  bool
+// Evidence is the bounded input to the pure summary derivation. A nil Commit
+// means the output commit record is absent or unreadable and must fail closed
+// as unknown lifecycle/output state.
+type Evidence struct {
+	Rec            *jobrecord.Job
+	Assessment     *client.AssessmentSummary
+	Disposition    *client.DispositionSummary
+	Commit         *client.Commit
+	MultiProducer  bool
+	CommitBlockers []string
+	LogsAvailable  bool
 }
 
-func recoverySummaryEligible(state string) bool {
-	return state == stateFailure || state == stateKilled
+func Eligible(state string) bool {
+	return state == jobs.StateFailure || state == jobs.StateKilled
 }
 
-// (d *daemon) recoverySummaryForJobRec gathers bounded evidence for one
-// terminal failed/killed job and derives the additive recovery summary.
-// It returns nil only when the job is not a terminal failure/kill.
-func (d *daemon) recoverySummaryForJobRec(rec *jobRec, assessment *client.AssessmentSummary, disposition *client.DispositionSummary) *client.RecoverySummary {
-	if rec == nil || !recoverySummaryEligible(rec.State) {
-		return nil
-	}
-	ev := recoveryEvidence{
-		rec:         rec,
-		assessment:  assessment,
-		disposition: disposition,
-	}
-	if rec.OutputCommit != "" && d != nil && d.store != nil {
-		if cmRec, err := d.store.LoadCommitByID(rec.OutputCommit); err == nil && cmRec != nil {
-			cm := cmRec.Commit()
-			ev.commit = &cm
-			scan := d.scanPromotionDispositions(cm.Repo, rec.OutputCommit)
-			jobIDs := map[string]bool{}
-			for _, r := range scan.Valid {
-				if id := dispositionRecordJobID(r); id != "" {
-					jobIDs[id] = true
-				}
-			}
-			if len(scan.Valid) > 1 || len(jobIDs) > 1 || (len(jobIDs) == 1 && !jobIDs[rec.ID]) {
-				ev.multiProducer = true
-			}
-			// Commit-level scanner issues attributable to another producer
-			// or to the whole revision keep the projection fail-closed.
-			jobIssues := len(scan.issuesForJob(rec.ID))
-			if len(scan.Issues) > jobIssues {
-				ev.multiProducer = true
-				for _, issue := range scan.Issues {
-					if issue.JobID == rec.ID {
-						continue
-					}
-					ev.commitBlockers = append(ev.commitBlockers, issue.Code)
-				}
-			}
-			if len(scan.Valid) > 1 {
-				if agg := dispositionSummaryAggregate(scan.Valid); agg != nil {
-					ev.commitBlockers = append(ev.commitBlockers, agg.BlockingReasons...)
-				}
-			}
-		}
-	}
-	if d != nil {
-		ev.logsAvailable = d.recoveryLogsAvailable(rec.ID)
-	}
-	return buildRecoverySummary(ev)
-}
-
-// recoveryLogsAvailable reports retained, readable, non-empty job log
-// evidence. It never reads log content into the summary.
-func (d *daemon) recoveryLogsAvailable(jobID string) bool {
-	if d == nil || !storeValidJobID(jobID) {
-		return false
-	}
-	f, err := os.Open(d.logPath(jobID))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return fi.Mode().IsRegular() && fi.Size() > 0
-}
-
-func recoveryUniqueDatumCount(rec *jobRec) int {
+func recoveryUniqueDatumCount(rec *jobrecord.Job) int {
 	ids := map[string]bool{}
 	for _, id := range rec.DatumIDs {
 		if id != "" {
@@ -128,7 +59,7 @@ func recoveryUniqueDatumCount(rec *jobRec) int {
 	return len(ids)
 }
 
-func recoveryCounts(rec *jobRec) client.RecoveryCounts {
+func recoveryCounts(rec *jobrecord.Job) client.RecoveryCounts {
 	pc := jobrecord.PromotionDatumCounts(rec)
 	processed, recovered, failed, skipped := pc.Processed, pc.Recovered, pc.Failed, pc.Skipped
 	if processed < 0 {
@@ -166,7 +97,7 @@ func recoveryCounts(rec *jobRec) client.RecoveryCounts {
 // outcome dimensions on the clone only; the persisted record is never
 // mutated. Legacy records without a durable outcome derive the existing
 // compatibility view.
-func recoveryJobOutcome(rec *jobRec) *client.JobOutcome {
+func recoveryJobOutcome(rec *jobrecord.Job) *client.JobOutcome {
 	if rec == nil {
 		return nil
 	}
@@ -218,7 +149,7 @@ func recoveryPublicationValue(pub string) string {
 	}
 }
 
-func recoveryOutputSummary(rec *jobRec, outcome *client.JobOutcome, commit *client.Commit, partial bool, counts client.RecoveryCounts, qualityRejected bool, category string) client.RecoveryOutput {
+func recoveryOutputSummary(rec *jobrecord.Job, outcome *client.JobOutcome, commit *client.Commit, partial bool, counts client.RecoveryCounts, qualityRejected bool, category string) client.RecoveryOutput {
 	out := client.RecoveryOutput{Partial: partial}
 	if rec.OutputCommit == "" {
 		out.State = client.RecoveryOutputNone
@@ -253,7 +184,7 @@ func recoveryOutputSummary(rec *jobRec, outcome *client.JobOutcome, commit *clie
 	out.Reason = reason
 
 	switch {
-	case rec.State == stateKilled:
+	case rec.State == jobs.StateKilled:
 		out.State = client.RecoveryOutputAbandoned
 	case qualityRejected:
 		out.State = client.RecoveryOutputAbandoned
@@ -282,7 +213,7 @@ func recoveryOutputSummary(rec *jobRec, outcome *client.JobOutcome, commit *clie
 	return out
 }
 
-func recoveryTimeoutEvidence(rec *jobRec) bool {
+func recoveryTimeoutEvidence(rec *jobrecord.Job) bool {
 	if rec == nil {
 		return false
 	}
@@ -293,7 +224,7 @@ func recoveryTimeoutEvidence(rec *jobRec) bool {
 	if strings.HasPrefix(reason, "job_timeout:") || strings.HasPrefix(reason, "phase_timeout:") {
 		return true
 	}
-	return rec.State == stateKilled && (reason == "job deadline exceeded" || strings.Contains(reason, "deadline exceeded"))
+	return rec.State == jobs.StateKilled && (reason == "job deadline exceeded" || strings.Contains(reason, "deadline exceeded"))
 }
 
 func recoveryDatumFailureReason(reason string) bool {
@@ -306,7 +237,7 @@ func recoveryDatumFailureReason(reason string) bool {
 	return false
 }
 
-func recoveryQualityGateFailed(rec *jobRec, assessment *client.AssessmentSummary) bool {
+func recoveryQualityGateFailed(rec *jobrecord.Job, assessment *client.AssessmentSummary) bool {
 	if assessment != nil && assessment.Classification == "quality_rejected" {
 		return true
 	}
@@ -319,7 +250,7 @@ func recoveryQualityGateFailed(rec *jobRec, assessment *client.AssessmentSummary
 	return false
 }
 
-func recoveryQualityRejected(rec *jobRec, assessment *client.AssessmentSummary) bool {
+func recoveryQualityRejected(rec *jobrecord.Job, assessment *client.AssessmentSummary) bool {
 	if recoveryQualityGateFailed(rec, assessment) {
 		return true
 	}
@@ -401,7 +332,7 @@ func recoveryInternalFailure(reason string) bool {
 	return false
 }
 
-func recoveryFailureCategory(rec *jobRec, counts client.RecoveryCounts, assessment *client.AssessmentSummary) (category, source string) {
+func recoveryFailureCategory(rec *jobrecord.Job, counts client.RecoveryCounts, assessment *client.AssessmentSummary) (category, source string) {
 	if rec == nil {
 		return client.RecoveryCategoryUnknown, client.RecoveryCategorySourceUnknown
 	}
@@ -409,7 +340,7 @@ func recoveryFailureCategory(rec *jobRec, counts client.RecoveryCounts, assessme
 	if recoveryTimeoutEvidence(rec) {
 		return client.RecoveryCategoryTimeout, client.RecoveryCategorySourceDerived
 	}
-	if rec.State == stateKilled {
+	if rec.State == jobs.StateKilled {
 		return client.RecoveryCategoryCancelled, client.RecoveryCategorySourceDerived
 	}
 	if strings.HasPrefix(reason, "upstream job ") && strings.Contains(reason, " failed") {
@@ -512,7 +443,7 @@ func recoveryDispositionAllows(disp *client.DispositionSummary) bool {
 	}
 }
 
-func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.RecoveryCounts, output client.RecoveryOutput, partial bool, outcome *client.JobOutcome, timeout bool) client.RecoveryPromotion {
+func recoveryPromotionSummary(rec *jobrecord.Job, ev Evidence, counts client.RecoveryCounts, output client.RecoveryOutput, partial bool, outcome *client.JobOutcome, timeout bool) client.RecoveryPromotion {
 	out := client.RecoveryPromotion{
 		Status:               client.RecoveryPromotionUnknown,
 		Policy:               "require",
@@ -520,10 +451,10 @@ func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.Re
 		Reasons:              []client.RecoveryReason{},
 		Warnings:             []client.RecoveryWarning{},
 	}
-	if ev.assessment != nil {
-		out.Classification = ev.assessment.Classification
-		out.ProductionEligible = ev.assessment.ProductionEligible
-		for _, w := range ev.assessment.Warnings {
+	if ev.Assessment != nil {
+		out.Classification = ev.Assessment.Classification
+		out.ProductionEligible = ev.Assessment.ProductionEligible
+		for _, w := range ev.Assessment.Warnings {
 			if w.Code == "" {
 				continue
 			}
@@ -553,19 +484,19 @@ func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.Re
 		}
 		reasonMessages[code] = message
 	}
-	if ev.assessment != nil {
-		for _, r := range ev.assessment.Reasons {
+	if ev.Assessment != nil {
+		for _, r := range ev.Assessment.Reasons {
 			if !r.Blocking {
 				continue
 			}
 			addReason(r.Code, r.Message)
 		}
 	}
-	if ev.disposition != nil {
-		for _, code := range ev.disposition.BlockingReasons {
+	if ev.Disposition != nil {
+		for _, code := range ev.Disposition.BlockingReasons {
 			msg := ""
-			if ev.disposition.Reason.Code == code {
-				msg = ev.disposition.Reason.Message
+			if ev.Disposition.Reason.Code == code {
+				msg = ev.Disposition.Reason.Message
 			}
 			if msg == "" {
 				msg = recoveryDefaultReasonMessage(code)
@@ -573,7 +504,7 @@ func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.Re
 			addReason(code, msg)
 		}
 	}
-	for _, code := range ev.commitBlockers {
+	for _, code := range ev.CommitBlockers {
 		msg := recoveryDefaultReasonMessage(code)
 		addReason(code, msg)
 	}
@@ -585,13 +516,13 @@ func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.Re
 		jobReason = recoveryBoundWithEllipsis(rec.Reason, recoveryMaxMessageBytes)
 	}
 	switch {
-	case rec != nil && rec.State == stateFailure:
+	case rec != nil && rec.State == jobs.StateFailure:
 		msg := jobReason
 		if msg == "" {
 			msg = recoveryDefaultReasonMessage("producer_failed")
 		}
 		addReason("producer_failed", msg)
-	case rec != nil && rec.State == stateKilled:
+	case rec != nil && rec.State == jobs.StateKilled:
 		msg := jobReason
 		if msg == "" {
 			msg = recoveryDefaultReasonMessage("producer_killed")
@@ -603,7 +534,7 @@ func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.Re
 			addReason("producer_cancelled", recoveryDefaultReasonMessage("producer_cancelled"))
 		}
 	}
-	if recoveryQualityGateFailed(rec, ev.assessment) {
+	if recoveryQualityGateFailed(rec, ev.Assessment) {
 		msg := recoveryDefaultReasonMessage("quality_rejected")
 		if rec != nil && rec.Quality != nil && strings.TrimSpace(rec.Quality.Reason) != "" {
 			msg = rec.Quality.Reason
@@ -646,15 +577,15 @@ func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.Re
 			break
 		}
 	}
-	if ev.disposition != nil {
-		switch ev.disposition.Completeness {
+	if ev.Disposition != nil {
+		switch ev.Disposition.Completeness {
 		case client.DispositionCompletenessPartial, client.DispositionCompletenessFailed,
 			client.DispositionCompletenessAbandoned:
 			definitive = true
 		}
 	}
-	if ev.assessment != nil {
-		switch ev.assessment.Classification {
+	if ev.Assessment != nil {
+		switch ev.Assessment.Classification {
 		case "quality_rejected", "execution_failed", "not_published", "no_output":
 			definitive = true
 		}
@@ -662,12 +593,12 @@ func recoveryPromotionSummary(rec *jobRec, ev recoveryEvidence, counts client.Re
 	switch {
 	case definitive:
 		out.Status = client.RecoveryPromotionBlocked
-	case ev.multiProducer:
+	case ev.MultiProducer:
 		out.Status = client.RecoveryPromotionUnknown
-	case ev.assessment != nil && ev.assessment.Available &&
-		ev.assessment.Classification == "production_ready" && ev.assessment.ProductionEligible &&
+	case ev.Assessment != nil && ev.Assessment.Available &&
+		ev.Assessment.Classification == "production_ready" && ev.Assessment.ProductionEligible &&
 		len(out.Reasons) == 0 && output.State == client.RecoveryOutputComplete &&
-		recoveryDispositionAllows(ev.disposition):
+		recoveryDispositionAllows(ev.Disposition):
 		out.Status = client.RecoveryPromotionAllowed
 	default:
 		out.Status = client.RecoveryPromotionUnknown
@@ -715,7 +646,7 @@ func recoveryQuarantineEvidence(q *client.QualityQuarantineEvidence) *client.Rec
 	return out
 }
 
-func recoveryQuarantine(outcome *client.JobOutcome, rec *jobRec) *client.RecoveryQuarantine {
+func recoveryQuarantine(outcome *client.JobOutcome, rec *jobrecord.Job) *client.RecoveryQuarantine {
 	if outcome != nil {
 		if q := recoveryQuarantineEvidence(outcome.Quarantine); q != nil {
 			return q
@@ -727,7 +658,7 @@ func recoveryQuarantine(outcome *client.JobOutcome, rec *jobRec) *client.Recover
 	return nil
 }
 
-func recoveryPreservedSummary(rec *jobRec, counts client.RecoveryCounts, output client.RecoveryOutput, outcome *client.JobOutcome, logsAvailable bool) client.RecoveryPreserved {
+func recoveryPreservedSummary(rec *jobrecord.Job, counts client.RecoveryCounts, output client.RecoveryOutput, outcome *client.JobOutcome, logsAvailable bool) client.RecoveryPreserved {
 	preserved := client.RecoveryPreserved{
 		SuccessfulDatums: counts.Processed + counts.Recovered,
 		LogsAvailable:    logsAvailable,
@@ -749,11 +680,11 @@ func recoveryPreservedSummary(rec *jobRec, counts client.RecoveryCounts, output 
 	return preserved
 }
 
-// recoveryRetrySafetyNote is the fixed bounded caveat attached to the
+// RetrySafetyNote is the fixed bounded caveat attached to the
 // failed-only replay suggestion. It names the deterministic preflight
 // conditions that can still refuse replay instead of implying retry always
 // succeeds or retries this job in place.
-const recoveryRetrySafetyNote = "replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable"
+const RetrySafetyNote = "replay preflight may refuse with unreplayable items if recorded inputs, pipeline version, image digest, carried outputs, or the recorded remote worker are unavailable"
 
 // recoverySafeCommandIdentifier reports whether s can appear unquoted in a
 // copyable shell command hint: short, printable-ASCII, and free of shell
@@ -826,7 +757,7 @@ func recoveryCommandIdentifier(s string) (string, bool) {
 // legacy counter-only records (no recorded failed datum) cannot be retried
 // in place by that command and must not present a replay suggestion as if
 // they could.
-func recoveryRecordedFailedDatum(rec *jobRec) bool {
+func recoveryRecordedFailedDatum(rec *jobrecord.Job) bool {
 	if rec == nil {
 		return false
 	}
@@ -834,7 +765,7 @@ func recoveryRecordedFailedDatum(rec *jobRec) bool {
 		if id == "" {
 			continue
 		}
-		if state == stateFailure || state == stateFailed {
+		if state == jobs.StateFailure || state == "failed" {
 			return true
 		}
 	}
@@ -845,7 +776,7 @@ func recoveryRecordedFailedDatum(rec *jobRec) bool {
 // offering failed-only replay: a positive failed count, at least one
 // replay-selectable failed datum, and a failure category that is not a
 // propagated upstream failure (which never executed locally).
-func recoveryRetryActionAllowed(rec *jobRec, category string, counts client.RecoveryCounts) bool {
+func recoveryRetryActionAllowed(rec *jobrecord.Job, category string, counts client.RecoveryCounts) bool {
 	if rec == nil || counts.Failed <= 0 {
 		return false
 	}
@@ -855,7 +786,7 @@ func recoveryRetryActionAllowed(rec *jobRec, category string, counts client.Reco
 	return recoveryRecordedFailedDatum(rec)
 }
 
-func recoverySuggestedActions(rec *jobRec, category string, counts client.RecoveryCounts, output client.RecoveryOutput, preserved client.RecoveryPreserved) []client.RecoveryAction {
+func recoverySuggestedActions(rec *jobrecord.Job, category string, counts client.RecoveryCounts, output client.RecoveryOutput, preserved client.RecoveryPreserved) []client.RecoveryAction {
 	actions := []client.RecoveryAction{}
 	jobID, jobOK := "", false
 	if rec != nil {
@@ -896,29 +827,29 @@ func recoverySuggestedActions(rec *jobRec, category string, counts client.Recove
 			Kind:       client.RecoveryActionRetryFailed,
 			Label:      "Retry failed datums with a failed-only replay",
 			Command:    "sandman job replay " + jobID + " --failed-only",
-			SafetyNote: recoveryRetrySafetyNote,
+			SafetyNote: RetrySafetyNote,
 		})
 	}
 	return actions
 }
 
-// buildRecoverySummary is the pure, deterministic projection of recovery
+// Build is the pure, deterministic projection of recovery
 // evidence. Identical durable evidence yields identical output; arrays are
 // always non-nil; no wall clock, randomness, or map iteration order leaks.
-func buildRecoverySummary(ev recoveryEvidence) *client.RecoverySummary {
-	if ev.rec == nil || !recoverySummaryEligible(ev.rec.State) {
+func Build(ev Evidence) *client.RecoverySummary {
+	if ev.Rec == nil || !Eligible(ev.Rec.State) {
 		return nil
 	}
-	rec := ev.rec
+	rec := ev.Rec
 	counts := recoveryCounts(rec)
 	partial := jobrecord.PartialOutput(rec)
 	outcome := recoveryJobOutcome(rec)
-	category, categorySource := recoveryFailureCategory(rec, counts, ev.assessment)
-	qualityRejected := recoveryQualityRejected(rec, ev.assessment)
-	output := recoveryOutputSummary(rec, outcome, ev.commit, partial, counts, qualityRejected, category)
+	category, categorySource := recoveryFailureCategory(rec, counts, ev.Assessment)
+	qualityRejected := recoveryQualityRejected(rec, ev.Assessment)
+	output := recoveryOutputSummary(rec, outcome, ev.Commit, partial, counts, qualityRejected, category)
 	timeout := recoveryTimeoutEvidence(rec)
 	promotion := recoveryPromotionSummary(rec, ev, counts, output, partial, outcome, timeout)
-	preserved := recoveryPreservedSummary(rec, counts, output, outcome, ev.logsAvailable)
+	preserved := recoveryPreservedSummary(rec, counts, output, outcome, ev.LogsAvailable)
 	out := &client.RecoverySummary{
 		SchemaVersion:   client.RecoverySummarySchemaVersion,
 		JobID:           rec.ID,

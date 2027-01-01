@@ -11,6 +11,7 @@ import (
 
 	"sandman/client"
 	jobindex "sandman/internal/jobs/index"
+	"sandman/internal/jobs/recovery"
 )
 
 func (d *daemon) listJobs() ([]client.Job, error) {
@@ -127,7 +128,7 @@ func (d *daemon) inspectJob(id string) (client.Job, error) {
 				info.Assessment.Disposition = info.Disposition
 			}
 		}
-		if recoverySummaryEligible(rec.State) {
+		if recovery.Eligible(rec.State) {
 			info.Recovery = d.recoverySummaryForJobRec(rec, info.Assessment, info.Disposition)
 		}
 	}
@@ -204,6 +205,74 @@ func (d *daemon) currentPipelineVersions(only string) map[string]int {
 	return out
 }
 
+// recoverySummaryForJobRec gathers bounded evidence for one terminal
+// failed/killed job and derives the additive recovery summary. It returns nil
+// only when the job is not a terminal failure/kill.
+func (d *daemon) recoverySummaryForJobRec(rec *jobRec, assessment *client.AssessmentSummary, disposition *client.DispositionSummary) *client.RecoverySummary {
+	if rec == nil || !recovery.Eligible(rec.State) {
+		return nil
+	}
+	ev := recovery.Evidence{
+		Rec:         rec,
+		Assessment:  assessment,
+		Disposition: disposition,
+	}
+	if rec.OutputCommit != "" && d != nil && d.store != nil {
+		if cmRec, err := d.store.LoadCommitByID(rec.OutputCommit); err == nil && cmRec != nil {
+			cm := cmRec.Commit()
+			ev.Commit = &cm
+			scan := d.scanPromotionDispositions(cm.Repo, rec.OutputCommit)
+			jobIDs := map[string]bool{}
+			for _, r := range scan.Valid {
+				if id := dispositionRecordJobID(r); id != "" {
+					jobIDs[id] = true
+				}
+			}
+			if len(scan.Valid) > 1 || len(jobIDs) > 1 || (len(jobIDs) == 1 && !jobIDs[rec.ID]) {
+				ev.MultiProducer = true
+			}
+			// Commit-level scanner issues attributable to another producer
+			// or to the whole revision keep the projection fail-closed.
+			jobIssues := len(scan.issuesForJob(rec.ID))
+			if len(scan.Issues) > jobIssues {
+				ev.MultiProducer = true
+				for _, issue := range scan.Issues {
+					if issue.JobID == rec.ID {
+						continue
+					}
+					ev.CommitBlockers = append(ev.CommitBlockers, issue.Code)
+				}
+			}
+			if len(scan.Valid) > 1 {
+				if agg := dispositionSummaryAggregate(scan.Valid); agg != nil {
+					ev.CommitBlockers = append(ev.CommitBlockers, agg.BlockingReasons...)
+				}
+			}
+		}
+	}
+	if d != nil {
+		ev.LogsAvailable = d.recoveryLogsAvailable(rec.ID)
+	}
+	return recovery.Build(ev)
+}
+
+// recoveryLogsAvailable reports retained, readable, non-empty job log
+// evidence. It never reads log content into the summary.
+func (d *daemon) recoveryLogsAvailable(jobID string) bool {
+	if d == nil || !storeValidJobID(jobID) {
+		return false
+	}
+	f, err := os.Open(d.logPath(jobID))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode().IsRegular() && fi.Size() > 0
+}
 func (d *daemon) jobIndex() *jobindex.Index { return d.runtime().jobIndex }
 
 func (d *daemon) scanJobRecords() (map[string]client.Job, error) {

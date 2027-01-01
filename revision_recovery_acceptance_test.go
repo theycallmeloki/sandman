@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/jobs/recovery"
 )
 
 func acceptanceProcessDaemon(t *testing.T) *daemon {
@@ -308,7 +309,7 @@ func TestFailureRecoveryLocalProcessCrossSurfaceAcceptance(t *testing.T) {
 		t.Fatalf("suggested actions = %v, want %v", got, wantKinds)
 	}
 	last := rec.SuggestedActions[len(rec.SuggestedActions)-1]
-	if last.Command != "sandman job replay "+job.ID+" --failed-only" || last.SafetyNote != recoveryRetrySafetyNote {
+	if last.Command != "sandman job replay "+job.ID+" --failed-only" || last.SafetyNote != recovery.RetrySafetyNote {
 		t.Fatalf("retry action = %+v", last)
 	}
 
@@ -362,7 +363,7 @@ func TestFailureRecoveryLocalProcessCrossSurfaceAcceptance(t *testing.T) {
 			"    - Inspect partial output: sandman explain commit " + rec.Output.Commit,
 			"    - Retry failed datums with a failed-only replay: sandman job replay " + job.ID + " --failed-only",
 			"      warning: creates a new job on a replay branch; does not retry this job in place",
-			"      note: " + recoveryRetrySafetyNote,
+			"      note: " + recovery.RetrySafetyNote,
 		}
 		last := -1
 		for _, want := range order {
