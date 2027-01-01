@@ -193,9 +193,11 @@ func answerableTransition(old, current *bool) string {
 }
 
 // materializePackAtRev extracts the context-pack files for packDir's relative
-// path at a git revision into a temporary directory. Only the pack's own
-// files (the four declaration files, claims/*.json, subjects/*.json) are
-// read; git runs locally and no network access occurs.
+// path at a git revision into a temporary directory. The pack's declaration
+// files, ontology.json, claims/*.json, subjects/*.json, and every pack-local
+// file referenced by claims or ontology metadata are materialized so claim
+// verification sees the same bytes as a baseline pack directory. Git runs
+// locally and no network access occurs.
 func materializePackAtRev(packDir, rev string) (string, func(), error) {
 	repo, err := gitOut(packDir, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -223,7 +225,7 @@ func materializePackAtRev(packDir, rev string) (string, func(), error) {
 		return "", nil, err
 	}
 	cleanup := func() { _ = os.RemoveAll(tmp) }
-	wrote := 0
+	entries := map[string]string{}
 	for _, full := range strings.Split(string(listing), "\x00") {
 		if full == "" {
 			continue
@@ -236,38 +238,79 @@ func materializePackAtRev(packDir, rev string) (string, func(), error) {
 			}
 			rel = trimmed
 		}
-		if !isPackFilePath(rel) {
-			continue
+		entries[rel] = full
+	}
+	written := map[string]bool{}
+	write := func(rel string) error {
+		if written[rel] {
+			return nil
+		}
+		full, ok := entries[rel]
+		if !ok {
+			return nil
 		}
 		body, err := gitBytes(repo, "show", commit+":"+full)
 		if err != nil {
-			cleanup()
-			return "", nil, fmt.Errorf("--against %q: read %s: %v", rev, full, err)
+			return fmt.Errorf("--against %q: read %s: %v", rev, full, err)
 		}
 		dest := filepath.Join(tmp, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			cleanup()
-			return "", nil, err
+			return err
 		}
 		if err := os.WriteFile(dest, body, 0o600); err != nil {
-			cleanup()
-			return "", nil, err
+			return err
 		}
-		wrote++
+		written[rel] = true
+		return nil
 	}
-	if wrote == 0 {
+	for rel := range entries {
+		if isPackFilePath(rel) {
+			if err := write(rel); err != nil {
+				cleanup()
+				return "", nil, err
+			}
+		}
+	}
+	if len(written) == 0 {
 		cleanup()
 		if prefix == "" {
 			return "", nil, fmt.Errorf("--against %q: pack not found at revision", rev)
 		}
 		return "", nil, fmt.Errorf("--against %q: pack not found at %q in revision", rev, prefix)
 	}
+	// Materialize every pack-local file claim verification may hash: file
+	// evidence, definition files, and ontology sources. A missing baseline
+	// observation would otherwise make unchanged claims look stale.
+	if base, err := contextpack.LoadDir(tmp); err == nil {
+		referenced := map[string]bool{}
+		for _, c := range base.Claims {
+			if c.Binding != nil {
+				for _, d := range c.Binding.Definitions {
+					referenced[d.Path] = true
+				}
+				for _, e := range c.Binding.Evidence {
+					if e.Kind == contextpack.EvidenceFile {
+						referenced[e.Path] = true
+					}
+				}
+			}
+		}
+		for _, s := range base.OntologySources {
+			referenced[s.Path] = true
+		}
+		for rel := range referenced {
+			if err := write(rel); err != nil {
+				cleanup()
+				return "", nil, err
+			}
+		}
+	}
 	return tmp, cleanup, nil
 }
 
 func isPackFilePath(rel string) bool {
 	switch rel {
-	case "pack.json", "terms.json", "relations.json", "requirements.json":
+	case "pack.json", "terms.json", "relations.json", "requirements.json", "ontology.json":
 		return true
 	}
 	for _, dir := range []string{"claims/", "subjects/"} {

@@ -611,6 +611,165 @@ func TestContextDiffGitRevision(t *testing.T) {
 	}
 }
 
+func newCLIGitRepo(t *testing.T) (string, func(args ...string) string) {
+	t.Helper()
+	repo := t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-q", "-b", "master")
+	runGit("config", "user.email", "test@sandman")
+	runGit("config", "user.name", "sandman test")
+	return repo, runGit
+}
+
+func contextDiffReport(t *testing.T, packDir, against, asOf string) contextpack.DiffReport {
+	t.Helper()
+	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+		"context", "diff", "--pack", packDir, "--against", against, "--as-of", asOf, "--json")
+	if code != 0 {
+		t.Fatalf("diff %s against %s exit %d: %s", packDir, against, code, errOut)
+	}
+	var report contextpack.DiffReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("diff --json is not JSON: %v\n%s", err, out)
+	}
+	return report
+}
+
+func assertContextDiffParity(t *testing.T, gitReport, dirReport contextpack.DiffReport) {
+	t.Helper()
+	a, b := gitReport, dirReport
+	a.Pack, a.Against = "", ""
+	b.Pack, b.Against = "", ""
+	aj, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bj, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(aj) != string(bj) {
+		t.Fatalf("git baseline and directory baseline disagree:\ngit: %s\ndir: %s", aj, bj)
+	}
+}
+
+func TestContextDiffExampleCleanAgainstGit(t *testing.T) {
+	const asOf = "2026-12-20"
+	repo, runGit := newCLIGitRepo(t)
+	packDir := filepath.Join(repo, "docs", "examples", "context-pack")
+	copyAcceptanceTree(t, docsContextExample(t), packDir)
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "example pack")
+	baseDir := filepath.Join(t.TempDir(), "baseline")
+	copyAcceptanceTree(t, packDir, baseDir)
+
+	cleanGit := contextDiffReport(t, packDir, "HEAD", asOf)
+	cleanDir := contextDiffReport(t, packDir, baseDir, asOf)
+	if cleanGit.Impacted || len(cleanGit.Claims) != 0 || len(cleanGit.Requirements) != 0 ||
+		len(cleanGit.Relations) != 0 || len(cleanGit.Terms) != 0 || len(cleanGit.Subjects) != 0 {
+		t.Fatalf("clean example against HEAD reported impact: %#v", cleanGit)
+	}
+	if cleanDir.Impacted || len(cleanDir.Claims) != 0 {
+		t.Fatalf("clean example against directory baseline reported impact: %#v", cleanDir)
+	}
+	assertContextDiffParity(t, cleanGit, cleanDir)
+
+	// Real runtime evidence drift must still surface, identically for both baselines.
+	writeFile(t, packDir, "observations/claim-drift-fix.md",
+		string(mustReadFile(t, filepath.Join(packDir, "observations", "claim-drift-fix.md")))+"\nextra evidence\n")
+	driftGit := contextDiffReport(t, packDir, "HEAD", asOf)
+	driftDir := contextDiffReport(t, packDir, baseDir, asOf)
+	if !driftGit.Impacted || len(driftGit.Claims) != 1 {
+		t.Fatalf("changed observation should surface one stale claim: %#v", driftGit)
+	}
+	claim := driftGit.Claims[0]
+	if claim.ID != "fix.verify-claims-per-read.resolution" || claim.OldState != "current" || claim.NewState != "stale" {
+		t.Fatalf("drift claim = %#v", claim)
+	}
+	assertContextDiffParity(t, driftGit, driftDir)
+}
+
+func TestContextDiffGitRevisionMaterializesOntologySources(t *testing.T) {
+	const asOf = "2026-12-10"
+	repo, runGit := newCLIGitRepo(t)
+	packDir := filepath.Join(repo, "context")
+	writeCLIDiffPackAt(t, packDir, cliDiffBaseReqs)
+	ontologyPath := writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology)
+	writeFile(t, packDir, "ontology.json", `{"sources":[{"kind":"ontology","name":"people","version":"0.3.0.dev0","path":"ontology/people.yaml","sha256":"`+
+		readSHA(t, ontologyPath)+`"}]}`)
+	claim := contextpack.Claim{
+		ID:        "quality.grade",
+		Subject:   "demo",
+		Predicate: "quality.grade",
+		Value:     0.8,
+		Grade:     "observed",
+		Status:    "current",
+		AsOf:      "2026-12-01",
+		Source:    "fixture",
+		Binding: &contextpack.Binding{
+			Evaluator: contextpack.EvaluatorVersion,
+			Evidence: []contextpack.EvidenceRef{
+				{Kind: contextpack.EvidenceFile, Path: "observations/eval.json", SHA256: readSHA(t, filepath.Join(packDir, "observations/eval.json"))},
+			},
+			Definitions: []contextpack.DefinitionRef{
+				{Path: "requirements.json", SHA256: readSHA(t, filepath.Join(packDir, "requirements.json"))},
+				{Path: "ontology/people.yaml", SHA256: readSHA(t, ontologyPath)},
+			},
+		},
+	}
+	selfHash, err := contextpack.ClaimSelfHash(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim.SelfHash = selfHash
+	body, err := json.MarshalIndent(claim, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, packDir, "claims/quality.grade.json", string(body))
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "pack with ontology source")
+	baseDir := filepath.Join(t.TempDir(), "baseline")
+	copyAcceptanceTree(t, packDir, baseDir)
+
+	cleanGit := contextDiffReport(t, packDir, "HEAD", asOf)
+	cleanDir := contextDiffReport(t, packDir, baseDir, asOf)
+	if cleanGit.Impacted || len(cleanGit.Claims) != 0 {
+		t.Fatalf("clean pack with ontology source reported impact: %#v", cleanGit)
+	}
+	if cleanDir.Impacted || len(cleanDir.Claims) != 0 {
+		t.Fatalf("clean pack against directory baseline reported impact: %#v", cleanDir)
+	}
+	assertContextDiffParity(t, cleanGit, cleanDir)
+
+	writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology+"# changed\n")
+	driftGit := contextDiffReport(t, packDir, "HEAD", asOf)
+	driftDir := contextDiffReport(t, packDir, baseDir, asOf)
+	if !driftGit.Impacted || len(driftGit.Claims) != 1 {
+		t.Fatalf("changed ontology source should surface one stale claim: %#v", driftGit)
+	}
+	if dr := driftGit.Claims[0]; dr.OldState != "current" || dr.NewState != "stale" {
+		t.Fatalf("drift claim = %#v", dr)
+	}
+	assertContextDiffParity(t, driftGit, driftDir)
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
 const cliOssieOntology = `version: "0.3.0.dev0"
 name: people
 concepts:
