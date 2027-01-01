@@ -210,6 +210,7 @@ Numbered design decisions and their status.
 - [ADR 0024: Cross-installation dataset replication as pull-only immutable revisions](../adr/0024-cross-installation-dataset-replication.md) — Accepted
 - [ADR 0025: Cloud object-storage connector driver abstraction](../adr/0025-cloud-object-storage-connector-abstraction.md) — Accepted
 - [ADR 0026: Portable contract expression semantics](../adr/0026-portable-contract-expression-semantics.md) — Accepted
+- [ADR 0027: Cross-dataset measures and duplication-free row identity for revision evidence](../adr/0027-cross-dataset-measures-and-row-identity.md) — Proposed
 
 ## Contributing
 
