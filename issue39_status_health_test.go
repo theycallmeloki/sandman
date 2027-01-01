@@ -205,7 +205,9 @@ func TestJobListingContentionAfterEnsureReturns503(t *testing.T) {
 	defer func() {
 		if !released {
 			close(release)
-			<-ensureDone
+			if err := <-ensureDone; err != nil {
+				t.Errorf("background rebuild err = %v", err)
+			}
 		}
 	}()
 
