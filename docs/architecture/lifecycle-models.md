@@ -143,7 +143,7 @@ Job lifecycle responsibilities span these packages and daemon files.
 
 - record schema, file storage, and outcome and usage projections in
   `internal/jobs/record/`, phase timing in `internal/jobs/phases.go`,
-  and pipeline usage totals in `pipeline_usage.go`
+  and pipeline usage totals in `internal/report/pipeline.go`
 - persistence, deletion, reads, and indexes: `job_store.go`, `job_read.go`,
   `internal/jobs/index/`, `job_output_index.go`;
 - live runtime, gate, cancellation, and completion:

@@ -517,7 +517,13 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		}
 		wantGPU = workers * gpuPerDatum
 	}
-	request := placementRequestForJob(pl, rec, wantGPU)
+	request := placement.PipelineRequest(pl.Pipeline, wantGPU)
+	if rec != nil {
+		request.JobID = rec.ID
+		if rec.Pipeline != "" {
+			request.Pipeline = rec.Pipeline
+		}
+	}
 	if pl.Pipeline.Placement == "" && wantGPU <= 0 {
 		// Unconstrained jobs keep local execution; record the local_default
 		// decision so explain can show the same snapshot the dispatcher used.

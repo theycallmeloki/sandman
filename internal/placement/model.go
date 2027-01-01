@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/resources"
 )
 
 // InputFile is one resolved input file digest and byte size. Only
@@ -90,3 +91,19 @@ type Host struct {
 }
 
 type GpuInfo = client.GpuInfo
+
+// PipelineRequest combines pipeline resource requests with the actual GPU
+// count needed by this dispatch. Callers may add job-specific overrides.
+func PipelineRequest(p client.Pipeline, wantGPU int) Request {
+	amounts := resources.Requested(p.Transform)
+	req := Request{
+		Pipeline: p.Name, GPURequest: max(wantGPU, 0),
+		CPURequestMillis:   amounts.CPUMillis,
+		MemoryRequestBytes: amounts.MemoryBytes,
+		DiskRequestBytes:   amounts.DiskBytes,
+	}
+	if p.Placement != "" {
+		req.RequiredLabels = []string{p.Placement}
+	}
+	return req
+}

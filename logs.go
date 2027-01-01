@@ -1,174 +1,169 @@
 package main
 
-// Meta plane, log store: every job's container output is captured as
-// timestamped JSON lines under <state>/logs/<jobid>.jsonl and served
-// through GET /api/v1/logs. Plain files, no
-// external backend: a job's logs are streamable in follow mode and
-// searchable globally, with per-file rotation and age retention bounding
-// disk use and per-query limits bounding response cost.
+// The daemon resolves job and datum filters, coordinates retention sweeps,
+// and exposes JSON and streaming responses. Capture and query I/O live in internal/logs.
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
+
+	"sandman/internal/logs"
 )
 
-// logLineRec is one stored log line: the captured text and its emission
-// time (for since-window filtering).
-type logLineRec struct {
-	T    string `json:"t"` // RFC3339Nano, capture time
-	Line string `json:"line"`
+type logConfig = logs.Config
+type logLineRec = logs.Line
+
+type logRuntime struct {
+	cfgMu   sync.Mutex
+	logCfg  *logConfig
+	sweepMu sync.Mutex
+	swept   bool
+}
+
+func (d *daemon) logConfig() logConfig {
+	s := &d.runtime().logs
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	if s.logCfg == nil {
+		cfg := logs.FromEnv()
+		s.logCfg = &cfg
+	}
+	cfg := *s.logCfg
+	cfg.Normalize()
+	return cfg
+}
+
+// configureLogs mutates this daemon's log configuration (tests and
+// programmatic embedders); nil fields keep their current value.
+func (d *daemon) configureLogs(fn func(*logConfig)) {
+	s := &d.runtime().logs
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	if s.logCfg == nil {
+		cfg := logs.FromEnv()
+		s.logCfg = &cfg
+	}
+	fn(s.logCfg)
+	s.logCfg.Normalize()
 }
 
 func (d *daemon) logPath(id string) string {
 	return filepath.Join(d.state, "logs", id+".jsonl")
 }
 
-// logCapture turns a job's container output into timestamped JSON lines in
-// its log file. Only complete lines are ever appended (partials are held
-// until the newline arrives or Close), so a reader can always parse the
-// file tail — follow tails never need to handle torn lines. Writes are
-// serialized: exec.Cmd happens to funnel both fds through one copy
-// goroutine when Stdout and Stderr are the same writer, but that is a
-// property of the caller's wiring, not of this type — concurrent writers
-// must be safe (the partial-line buffer and the file are shared state).
-// emit rotates the file when it would exceed MaxBytes, keeping at most
-// MaxBackups archives so a job's log size is bounded.
-type logCapture struct {
-	f          *os.File
-	path       string
-	size       int64
-	maxBytes   int64
-	maxBackups int
-	mu         sync.Mutex
-	part       []byte
+func newLogCapture(path string) (*logs.Capture, error) {
+	return logs.OpenCapture(path, logs.FromEnv())
 }
 
-func newLogCapture(path string) (*logCapture, error) {
-	return newLogCaptureConfig(path, loadLogConfigFromEnv())
-}
+func (d *daemon) logChain(id string) []string { return logs.Chain(d.logPath(id)) }
 
-func newLogCaptureConfig(path string, cfg logConfig) (*logCapture, error) {
-	cfg.normalize()
-	f, size, err := openRotatingLog(path, cfg)
-	if err != nil {
-		return nil, err
+func (d *daemon) removeJobLogs(id string) {
+	for _, p := range d.logChain(id) {
+		_ = os.Remove(p)
 	}
-	return &logCapture{f: f, path: path, size: size, maxBytes: cfg.MaxBytes, maxBackups: cfg.MaxBackups}, nil
 }
 
-func (l *logCapture) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	data := append(l.part, p...)
-	l.part = l.part[:0]
-	start := 0
-	for {
-		i := bytes.IndexByte(data[start:], '\n')
-		if i < 0 {
-			break
-		}
-		l.emit(string(data[start : start+i]))
-		start += i + 1
-	}
-	l.part = append(l.part, data[start:]...)
-	return len(p), nil
+// ---- retention ----
+
+type logPruneResult struct {
+	OlderThan string `json:"olderThan"`
+	DryRun    bool   `json:"dryRun"`
+	Logs      int    `json:"logs"`
+	HasMore   bool   `json:"hasMore,omitempty"`
+	Next      string `json:"next,omitempty"`
 }
 
-func (l *logCapture) emit(line string) {
-	b, _ := json.Marshal(logLineRec{T: now(), Line: strings.TrimSuffix(line, "\r")})
-	b = append(b, '\n')
-	if l.maxBytes > 0 && l.size > 0 && l.size+int64(len(b)) > l.maxBytes {
-		l.rotate()
-	}
-	n, _ := l.f.Write(b)
-	l.size += int64(n)
+// pruneLogs deletes log files (active and rotated) for job ids whose logs
+// are older than olderThan and whose job is terminal or gone. Selection and
+// execution live in internal/retention; the daemon supplies the job index and
+// serializes sweeps.
+func (d *daemon) pruneLogs(olderThan time.Duration, dryRun bool, limit int, after string) (int, string, error) {
+	return d.retentionEngine().PruneLogs(time.Now(), olderThan, dryRun, limit, after)
 }
 
-func (l *logCapture) rotate() {
-	if l.f != nil {
-		_ = l.f.Close()
-	}
-	if err := rotateLogFile(l.path, l.maxBackups); err != nil {
-		// reopen the original file so logging continues
-		f, _, _ := openRotatingLog(l.path, logConfig{MaxBytes: 0, MaxBackups: l.maxBackups})
-		l.f = f
+// maybeSweepLogs applies log retention lazily once per daemon so existing
+// logs are bounded even when no background retention ticker is wired.
+func (d *daemon) maybeSweepLogs() {
+	cfg := d.logConfig()
+	if cfg.Retention <= 0 {
 		return
 	}
-	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		l.f = nil
+	s := &d.runtime().logs
+	s.sweepMu.Lock()
+	if s.swept {
+		s.sweepMu.Unlock()
 		return
 	}
-	l.f = f
-	l.size = 0
-}
-
-// Close flushes any unterminated line and closes the file.
-func (l *logCapture) Close() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.part) > 0 {
-		l.emit(string(l.part))
-		l.part = nil
-	}
-	if l.f != nil {
-		_ = l.f.Close()
+	s.swept = true
+	s.sweepMu.Unlock()
+	if _, _, err := d.pruneLogs(cfg.Retention, false, 0, ""); err != nil {
+		log.Printf("sandman: log retention: %v", err)
 	}
 }
 
-// readLogLines decodes a job's active log file. A missing file is an
-// empty log; a line a hard crash left torn is skipped, not fatal.
-//
-//nolint:unused // retained for package tests and backward-compatible helpers
-func (d *daemon) readLogLines(id string) []logLineRec {
-	b, err := os.ReadFile(d.logPath(id))
+// startLogRetention runs the log retention sweep at startup and then
+// hourly. It is invoked by startJobRetention (the daemon's existing
+// retention lifecycle hook); the lazy sweep in logsH also applies
+// retention on the first log query for directly constructed daemons.
+func (d *daemon) startLogRetention() {
+	if d.logConfig().Retention <= 0 {
+		return
+	}
+	go guard(func() {
+		if _, _, err := d.pruneLogs(d.logConfig().Retention, false, 0, ""); err != nil {
+			log.Printf("sandman: log retention: %v", err)
+		}
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for range t.C {
+			if _, _, err := d.pruneLogs(d.logConfig().Retention, false, 0, ""); err != nil {
+				log.Printf("sandman: log retention: %v", err)
+			}
+		}
+	})
+}
+
+func (d *daemon) pruneLogsH(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		OlderThan string `json:"olderThan"`
+		DryRun    bool   `json:"dryRun"`
+		Limit     int    `json:"limit"`
+		After     string `json:"after"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return fmt.Errorf("invalid request body")
+	}
+	olderThan := d.logConfig().Retention
+	if body.OlderThan != "" {
+		dur, err := time.ParseDuration(body.OlderThan)
+		if err != nil || dur <= 0 {
+			return fmt.Errorf("olderThan: want a positive duration such as 168h")
+		}
+		olderThan = dur
+	}
+	if olderThan <= 0 {
+		return fmt.Errorf("log retention is disabled; pass olderThan")
+	}
+	n, next, err := d.pruneLogs(olderThan, body.DryRun, body.Limit, body.After)
 	if err != nil {
-		return nil
+		return fmt.Errorf("pruned %d log(s): %w", n, err)
 	}
-	var out []logLineRec
-	for _, raw := range bytes.Split(b, []byte{'\n'}) {
-		if len(raw) == 0 {
-			continue
-		}
-		var r logLineRec
-		if json.Unmarshal(raw, &r) != nil {
-			continue
-		}
-		out = append(out, r)
-	}
-	return out
+	writeJSON(w, logPruneResult{
+		OlderThan: olderThan.String(),
+		DryRun:    body.DryRun,
+		Logs:      n,
+		HasMore:   next != "",
+		Next:      next,
+	})
+	return nil
 }
-
-// sinceOK reports whether a line falls inside the since-window (cutoff is
-// zero when no window is requested).
-func sinceOK(r logLineRec, cutoff time.Time) bool {
-	if cutoff.IsZero() {
-		return true
-	}
-	t, err := time.Parse(time.RFC3339Nano, r.T)
-	return err == nil && !t.Before(cutoff)
-}
-
-func untilOK(r logLineRec, cutoff time.Time) bool {
-	if cutoff.IsZero() {
-		return true
-	}
-	t, err := time.Parse(time.RFC3339Nano, r.T)
-	return err == nil && !t.After(cutoff)
-}
-
-// ---- query surface ----
 
 // logFilter is the resolved form of GET /api/v1/logs.
 type logFilter struct {
@@ -344,12 +339,6 @@ func datumMatch(ds []datumRef, path, raw string) bool {
 	return false
 }
 
-type logQueryResult struct {
-	Lines     []string
-	Truncated bool
-	Reason    string
-}
-
 // collectLogs gathers the matching lines, oldest first, with the default
 // per-query limit. It is the compatibility entry point for callers that
 // only need the lines (MCP job_logs, tests).
@@ -367,193 +356,31 @@ func (d *daemon) collectLogs(f *logFilter) ([]string, error) {
 // query returns the newest bounded slice rather than loading every line of
 // every job. Explicit limit/offset slice the oldest-first result; tail=N
 // selects the newest N lines.
-func (d *daemon) collectLogsBounded(f *logFilter) (logQueryResult, error) {
+func (d *daemon) collectLogsBounded(f *logFilter) (logs.Result, error) {
 	cfg := d.logConfig()
 	ids, err := d.logJobIDs(f)
 	if err != nil {
-		return logQueryResult{}, err
+		return logs.Result{}, err
 	}
-	var res logQueryResult
-	if len(ids) == 0 {
-		res.Lines = []string{}
-		return res, nil
+
+	paths := make([]string, len(ids))
+	for i, id := range ids {
+		paths[i] = d.logPath(id)
 	}
-	deadline := f.deadline
-	if deadline.IsZero() {
-		deadline = time.Now().UTC().Add(cfg.QueryTimeout)
-	}
-	tailMode := f.tailSet || !f.limitSet
-	effectiveLimit := cfg.QueryLimit
-	scoped := f.jobID != "" || f.pipeline != "" || f.datumPath != "" || f.datum != ""
-	if !scoped {
-		effectiveLimit = cfg.QueryGlobalLimit
+	query := logs.Query{
+		Since:    f.since,
+		Until:    f.until,
+		Deadline: f.deadline,
+		Offset:   f.offset,
+		Global:   f.jobID == "" && f.pipeline == "" && f.datumPath == "" && f.datum == "",
 	}
 	if f.limitSet {
-		effectiveLimit = f.limit
+		query.Limit = &f.limit
 	}
 	if f.tailSet {
-		effectiveLimit = f.tail
+		query.Tail = &f.tail
 	}
-	if effectiveLimit > cfg.QueryMaxLimit {
-		effectiveLimit = cfg.QueryMaxLimit
-	}
-	if effectiveLimit <= 0 {
-		res.Lines = []string{}
-		return res, nil
-	}
-	offset := f.offset
-	if tailMode {
-		offset = 0
-	}
-	needed := effectiveLimit
-	if !tailMode {
-		needed = offset + effectiveLimit
-	}
-	match := func(r logLineRec) bool {
-		return sinceOK(r, f.since) && untilOK(r, f.until)
-	}
-
-	if !tailMode {
-		// Head mode reads oldest jobs first so the bounded scan matches
-		// the oldest-first result slice.
-		for i, j := 0, len(ids)-1; i < j; i, j = i+1, j-1 {
-			ids[i], ids[j] = ids[j], ids[i]
-		}
-	}
-
-	budget := cfg.QueryMaxBytes
-	var entries []logEntry
-	truncated := false
-	reason := ""
-	var parts [][]logEntry
-	totalTail := 0
-	stop := false
-	for _, id := range ids {
-		if stop {
-			break
-		}
-		if !deadline.IsZero() && time.Now().After(deadline) {
-			truncated = true
-			reason = "timeout"
-			break
-		}
-		chain := d.logChain(id)
-		if !tailMode {
-			// Head/range mode: oldest job and oldest log file first.
-			for ci := 0; ci < len(chain) && !stop; ci++ {
-				path := chain[ci]
-				remaining := needed - len(entries)
-				if remaining <= 0 {
-					break
-				}
-				got, trunc, why := readLogHead(path, match, remaining, &budget, deadline)
-				if len(got) > 0 {
-					entries = append(entries, got...)
-				}
-				if trunc {
-					truncated = true
-					reason = why
-				}
-				if trunc && why == "limit" {
-					stop = true
-				}
-				if why == "timeout" || why == "bytes" {
-					stop = true
-				}
-				if len(entries) >= needed {
-					if ci+1 < len(chain) || id != ids[len(ids)-1] {
-						truncated = true
-						if reason == "" {
-							reason = "limit"
-						}
-					}
-					stop = true
-				}
-			}
-		} else {
-			// Tail mode: newest file and newest job first; collect newest
-			// chunks bounded by needed and byte budget.
-			var jobParts [][]logEntry
-			collected := 0
-			for ci := len(chain) - 1; ci >= 0; ci-- {
-				if collected >= needed {
-					break
-				}
-				path := chain[ci]
-				if _, err := os.Stat(path); err != nil {
-					continue
-				}
-				got, trunc, why := readLogTail(path, match, needed-collected, &budget, deadline)
-				if len(got) > 0 {
-					jobParts = append(jobParts, got)
-					collected += len(got)
-				}
-				if trunc && (why == "timeout" || why == "bytes") {
-					truncated = true
-					reason = why
-					stop = why == "timeout"
-					break
-				}
-				if trunc && why == "limit" {
-					truncated = true
-					if reason == "" {
-						reason = "limit"
-					}
-				}
-				if budget <= 0 {
-					truncated = true
-					if reason == "" {
-						reason = "bytes"
-					}
-					stop = true
-					break
-				}
-			}
-			// jobParts are newest-first chunks; flatten oldest-first.
-			for i := len(jobParts) - 1; i >= 0; i-- {
-				parts = append(parts, jobParts[i])
-			}
-			totalTail += collected
-			if totalTail >= needed && !stop {
-				stop = true
-				if id != ids[len(ids)-1] {
-					truncated = true
-					if reason == "" {
-						reason = "limit"
-					}
-				}
-			}
-		}
-	}
-	if tailMode {
-		for _, p := range parts {
-			entries = append(entries, p...)
-		}
-	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].t.Before(entries[j].t) })
-	if tailMode {
-		if len(entries) > effectiveLimit {
-			entries = entries[len(entries)-effectiveLimit:]
-		}
-	}
-	if !tailMode {
-		if offset >= len(entries) {
-			entries = nil
-		} else {
-			entries = entries[offset:]
-		}
-		if len(entries) > effectiveLimit {
-			entries = entries[:effectiveLimit]
-		}
-	}
-	lines := make([]string, len(entries))
-	for i, e := range entries {
-		lines[i] = e.line
-	}
-	res.Lines = lines
-	res.Truncated = truncated
-	res.Reason = reason
-	return res, nil
+	return logs.Collect(paths, cfg, query), nil
 }
 
 // logsH serves GET /api/v1/logs: a JSON {"lines": [...]} listing, or a
@@ -588,11 +415,9 @@ func (d *daemon) logsH(w http.ResponseWriter, r *http.Request) error {
 func (d *daemon) followLogs(w http.ResponseWriter, r *http.Request, f *logFilter) error {
 	// Snapshot current file sizes first so pre-request lines are never
 	// replayed: follow streams logs as they are produced.
-	offsets := map[string]int64{}
+	follow := logs.NewFollower(f.since, f.until)
 	for _, id := range d.currentLogIDs(f) {
-		if st, err := os.Stat(d.logPath(id)); err == nil {
-			offsets[d.logPath(id)] = st.Size()
-		}
+		follow.Snapshot(d.logPath(id))
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
@@ -601,59 +426,20 @@ func (d *daemon) followLogs(w http.ResponseWriter, r *http.Request, f *logFilter
 		return nil
 	}
 	fl.Flush()
-	enc := struct {
-		Line string `json:"line"`
-	}{}
+
+	encoder := json.NewEncoder(w)
+	emit := func(line string) error {
+		return encoder.Encode(struct {
+			Line string `json:"line"`
+		}{Line: line})
+	}
 	for {
 		for _, id := range d.currentLogIDs(f) {
-			p := d.logPath(id)
-			st, err := os.Stat(p)
-			if err != nil {
-				delete(offsets, p)
-				continue
+			if err := follow.Poll(d.logPath(id), emit); err != nil {
+				return nil
 			}
-			off := offsets[p]
-			if st.Size() < off {
-				delete(offsets, p) // truncated: restart from the top
-				off = 0
-			}
-			if st.Size() == off {
-				continue
-			}
-			fh, err := os.Open(p)
-			if err != nil {
-				continue
-			}
-			fh.Seek(off, 0)
-			// ReadString has no token cap: a bufio.Scanner (64KB default
-			// max token) stops on longer lines — ErrTooLong aborts the
-			// scan mid-line, the recorded offset lands mid-line, and the
-			// line is silently dropped. ReadString grows as needed
-			// and the offset stays exact (at EOF everything is consumed).
-			rd := bufio.NewReader(fh)
-			for {
-				line, err := rd.ReadString('\n')
-				if len(line) > 0 {
-					var rec logLineRec
-					if json.Unmarshal([]byte(line), &rec) == nil && sinceOK(rec, f.since) && untilOK(rec, f.until) {
-						enc.Line = rec.Line
-						b, _ := json.Marshal(enc)
-						b = append(b, '\n')
-						if _, err := w.Write(b); err != nil {
-							fh.Close()
-							return nil // client gone; follow is best-effort
-						}
-					}
-				}
-				if err != nil {
-					break // EOF or a read error: this poll is done
-				}
-			}
-			pos, _ := fh.Seek(0, io.SeekCurrent)
-			fh.Close()
-			offsets[p] = pos
-			fl.Flush()
 		}
+		fl.Flush()
 		select {
 		case <-r.Context().Done():
 			return nil

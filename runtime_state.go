@@ -62,6 +62,7 @@ import (
 	"sandman/internal/capacity"
 	"sandman/internal/connectors"
 	"sandman/internal/contracts"
+	"sandman/internal/diskpressure"
 	"sandman/internal/events"
 	"sandman/internal/events/notify"
 	jobindex "sandman/internal/jobs/index"
@@ -220,7 +221,7 @@ type runtimeState struct {
 	shutdownFinishedAt string
 	// Disk-pressure manager lifecycle and the reclaim fault-injection seam.
 	diskPressureInitMu    sync.Mutex
-	diskPressureMgr       *diskPressureManager
+	diskPressureMgr       *diskpressure.Manager
 	diskPressureStarted   bool
 	diskPressureReclaimFn func(time.Time) (client.RetentionApplyResult, error)
 	// Capacity history manager lifecycle and the sample serialization seam.

@@ -12,7 +12,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,9 +21,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -295,7 +292,7 @@ func cmdWorker(args []string) {
 		}
 	}()
 
-	gpus := detectGPUs(gpuFilter)
+	gpus := worker.DetectGPUs(gpuFilter)
 	if len(gpus) > 0 {
 		names := make([]string, 0, len(gpus))
 		for _, g := range gpus {
@@ -335,135 +332,27 @@ func workerExecHandler(token string, executor worker.Executor) http.HandlerFunc 
 	}
 }
 
-// detectGPUs enumerates the worker's NVIDIA GPUs via nvidia-smi and
-// returns the devices the operator made schedulable (every detected
-// device when the filter is empty). A host without the NVIDIA driver or
-// toolkit advertises no GPUs, and GPU pipelines are simply never placed
-// there. Enumerated once at startup: device topology is static for the
-// process's lifetime.
-func detectGPUs(filter []string) []GpuInfo {
-	out, err := exec.Command("nvidia-smi",
-		"--query-gpu=index,name,memory.total", "--format=csv,noheader,nounits").Output()
-	if err != nil {
-		return nil
-	}
-	filtered := map[int]bool{}
-	for _, f := range filter {
-		if i, err := strconv.Atoi(f); err == nil {
-			filtered[i] = true
-		}
-	}
-	var gpus []GpuInfo
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		// "0, NVIDIA GeForce RTX 3090, 24576"
-		parts := strings.SplitN(line, ",", 3)
-		if len(parts) != 3 {
-			continue
-		}
-		idx, err := strconv.Atoi(strings.TrimSpace(parts[0]))
-		if err != nil {
-			continue
-		}
-		if len(filtered) > 0 && !filtered[idx] {
-			continue
-		}
-		mem, _ := strconv.ParseInt(strings.TrimSpace(parts[2]), 10, 64)
-		gpus = append(gpus, GpuInfo{Index: idx, Name: strings.TrimSpace(parts[1]), MemoryMiB: mem})
-	}
-	return gpus
+func workerControl(control string, auth authConfig, token string) fleet.Control {
+	return fleet.Control{URL: control, Authorize: func(req *http.Request) {
+		auth.apply(req)
+		applyWorkerToken(req, token)
+	}}
 }
 
-// reportHostCache pushes a cache report from a worker to the control plane.
-func reportHostCache(control, name string, report hostCacheReport, auth authConfig, workerToken string) error {
+func reportHostCache(control, name string, report hostCacheReport, auth authConfig, token string) error {
 	report.Name = name
-	body, err := json.Marshal(report)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequest("POST", strings.TrimRight(control, "/")+"/api/v1/hosts/cache", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	auth.apply(req)
-	applyWorkerToken(req, workerToken)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	return nil
+	return workerControl(control, auth, token).ReportCache(report)
 }
 
-// registerHost joins (or refreshes) the worker in the control plane's
-// host registry. The shared worker token, when set, travels in
-// X-Sandman-Worker-Token alongside any HTTP Basic Auth credentials.
-func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig, workerToken string) error {
-	body, err := json.Marshal(map[string]any{
-		"name": name, "addr": addr, "labels": labels, "gpus": gpus, "streamInputs": true,
-		"version": Version, "protocol": CurrentWorkerProtocol, "capabilities": workerCapabilities(),
+func registerHost(control, name, addr string, labels []string, gpus []GpuInfo, auth authConfig, token string) error {
+	return workerControl(control, auth, token).Register(fleet.Registration{
+		Name: name, Addr: addr, Labels: labels, Gpus: gpus, StreamInputs: true,
+		Version: Version, Protocol: CurrentWorkerProtocol, Capabilities: workerCapabilities(),
 	})
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequest("POST", strings.TrimRight(control, "/")+"/api/v1/hosts", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	auth.apply(req)
-	applyWorkerToken(req, workerToken)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	return nil
 }
 
-func deregisterHost(control, name string, auth authConfig, workerToken string) error {
-	if strings.TrimSpace(control) == "" {
-		return nil
-	}
-	req, err := http.NewRequest(http.MethodDelete,
-		strings.TrimRight(control, "/")+"/api/v1/hosts/"+name, nil)
-	if err != nil {
-		return err
-	}
-	auth.apply(req)
-	applyWorkerToken(req, workerToken)
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		var buf bytes.Buffer
-		_, _ = buf.ReadFrom(http.MaxBytesReader(nil, resp.Body, 512))
-		return &workerDeregisterError{Status: resp.StatusCode, Body: strings.TrimSpace(buf.String())}
-	}
-	return nil
-}
-
-type workerDeregisterError struct {
-	Status int
-	Body   string
-}
-
-func (e *workerDeregisterError) Error() string {
-	if e.Body == "" {
-		return "host deregister failed"
-	}
-	return "host deregister failed: " + e.Body
+func deregisterHost(control, name string, auth authConfig, token string) error {
+	return workerControl(control, auth, token).Deregister(name)
 }
 
 // execOnHost pushes one datum attempt to a worker and decodes the result.

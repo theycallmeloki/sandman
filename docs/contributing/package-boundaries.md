@@ -152,6 +152,21 @@ guard above are denied at the root so extraction does not silently regress.
 - [Host statistics](../../internal/hoststats/) samples CPU and memory using
   platform-specific readers. The daemon and worker choose the sampling interval
   and encode the results in the peer protocol.
+- [Worker fleet](../../internal/worker/fleet/) handles registration messages,
+  heartbeat updates, cache reports, and GPU allocation. [Drain policy](../../internal/worker/drain/)
+  owns durable drain marks, cancellation deadlines, and status projections.
+  The daemon coordinates timers, placement locks, and cancellation.
+- [Quotas](../../internal/quota/) manages durable reservations, admission,
+  waiting jobs, and usage by scope. The daemon resolves workspace ownership,
+  checks job state at startup, and sends refusal notifications.
+- [Disk pressure](../../internal/diskpressure/) evaluates thresholds and
+  persists status. The daemon supplies storage observations and runs retention.
+- [Backup scheduling](../../internal/backup/) owns deadlines, history, archive
+  publication, and retention. The daemon runs the scheduler and verifies backups.
+- [Job logs](../../internal/logs/) handles capture, rotation, and reading.
+  The daemon supplies job metadata and serves HTTP requests.
+- [Usage reports](../../internal/report/) computes usage totals and cost
+  estimates and redacts report fields. The daemon supplies records and secrets.
 - [Placement](../../internal/placement/) evaluates frozen snapshots. The daemon
   assembles job and locality inputs. The host registry owns locking, reservations
   and lease release. The explain endpoint reads the recorded decision.
