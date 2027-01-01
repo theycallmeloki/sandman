@@ -96,20 +96,25 @@ func (idx *Index) replace(entries map[string]client.Job) {
 	}
 }
 
-// listingIDs returns the global listing-order snapshot without taking the
-// write lock on the common cached path.
-func (idx *Index) listingIDs() []string {
-	idx.mu.RLock()
+// listingIDsWithin returns the global listing-order snapshot without taking
+// the write lock on the common cached path. The caller deadline bounds both
+// lock acquisitions; zero means wait indefinitely.
+func (idx *Index) listingIDsWithin(deadline time.Time) ([]string, error) {
+	if err := idx.mu.RLockWithin(deadline); err != nil {
+		return nil, err
+	}
 	if !idx.dirty && idx.ids != nil {
 		ids := idx.ids
 		idx.mu.RUnlock()
-		return ids
+		return ids, nil
 	}
 	idx.mu.RUnlock()
-	idx.mu.Lock()
+	if err := idx.mu.LockWithin(deadline); err != nil {
+		return nil, err
+	}
 	ids := idx.sortedIDs()
 	idx.mu.Unlock()
-	return ids
+	return ids, nil
 }
 
 func (idx *Index) sortedByIDLocked() []string {
@@ -189,11 +194,21 @@ func (idx *Index) Remove(id string) {
 	if id == "" {
 		return
 	}
-	if err := idx.Ensure(); err != nil {
+	if err := idx.remove(id, time.Time{}); err != nil {
 		log.Printf("sandman: job index load: %v", err)
-		return
 	}
-	idx.mu.Lock()
+}
+
+func (idx *Index) remove(id string, deadline time.Time) error {
+	if id == "" {
+		return nil
+	}
+	if err := idx.ensureWithin(deadline); err != nil {
+		return err
+	}
+	if err := idx.mu.LockWithin(deadline); err != nil {
+		return err
+	}
 	defer idx.mu.Unlock()
 	if old, ok := idx.entries[id]; ok {
 		delete(idx.entries, id)
@@ -203,6 +218,7 @@ func (idx *Index) Remove(id string) {
 		idx.idDirty = true
 	}
 	idx.appendLocked(payload{ID: id, Delete: true})
+	return nil
 }
 
 // Clear resets the in-memory index and removes the durable file

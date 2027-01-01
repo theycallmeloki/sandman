@@ -159,6 +159,71 @@ func TestJobListingConcurrentRebuildDeadlineReturns503(t *testing.T) {
 	}
 }
 
+// TestJobListingContentionAfterEnsureReturns503 holds index write contention
+// during ghost cleanup, after the listing's Ensure already succeeded, and
+// verifies the HTTP handler still returns its explicit 503 within the request
+// budget instead of hanging behind the writer.
+func TestJobListingContentionAfterEnsureReturns503(t *testing.T) {
+	state := t.TempDir()
+	d := &daemon{state: state, running: map[string]*runningJob{}}
+	d.runtime()
+	indexPath := filepath.Join(state, "indexes", "jobs.jsonl")
+	if err := jobindex.WriteFile(indexPath, map[string]client.Job{
+		"ghost": {ID: "ghost", State: stateSuccess, Started: now()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scanStarted := make(chan struct{})
+	release := make(chan struct{})
+	ensureDone := make(chan error, 1)
+	var triggerOnce sync.Once
+	var idx *jobindex.Index
+	idx = jobindex.New(indexPath, jobindex.Sources{
+		Scan: func() (map[string]client.Job, error) {
+			close(scanStarted)
+			<-release
+			return map[string]client.Job{"ghost": {ID: "ghost", State: stateSuccess}}, nil
+		},
+		Exists: func(string) bool {
+			triggered := false
+			triggerOnce.Do(func() {
+				triggered = true
+				if err := os.Remove(indexPath); err != nil {
+					t.Errorf("remove index: %v", err)
+				}
+				go func() { ensureDone <- idx.Ensure() }()
+				<-scanStarted
+			})
+			return !triggered
+		},
+	})
+	d.runtime().jobIndex = idx
+	if err := idx.Ensure(); err != nil {
+		t.Fatalf("warm index: %v", err)
+	}
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+			<-ensureDone
+		}
+	}()
+
+	rec := httptest.NewRecorder()
+	hErr(d.listJobsH).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/jobs", nil))
+	if rec.Code != 503 {
+		t.Fatalf("status = %d, want 503; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "job_listing_unavailable") {
+		t.Fatalf("error body missing stable code: %s", rec.Body.String())
+	}
+	released = true
+	close(release)
+	if err := <-ensureDone; err != nil {
+		t.Fatalf("background rebuild err = %v", err)
+	}
+}
+
 // TestHealthReportDeadlineReturnsExplicitPartial pins the health fail-open
 // contract: once the scan budget is exhausted the report still returns, but
 // dependent indicators are unknown and the incompleteness is an explicit

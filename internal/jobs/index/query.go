@@ -29,8 +29,9 @@ type Query struct {
 	Limit        int // 0 = no limit (internal callers)
 	Offset       int
 	Cursor       string
-	// Deadline optionally bounds index loading/rebuild and authoritative
-	// record validation. Zero means no deadline.
+	// Deadline optionally bounds index loading/rebuild, selection locks,
+	// authoritative record validation, and ghost cleanup. Zero means no
+	// deadline.
 	Deadline time.Time
 }
 
@@ -217,7 +218,9 @@ func (idx *Index) List(q Query) (Page, error) {
 		}
 		if len(ghosts) > 0 {
 			for _, id := range ghosts {
-				idx.Remove(id)
+				if err := idx.remove(id, q.Deadline); err != nil {
+					return Page{}, err
+				}
 			}
 			continue
 		}
@@ -229,26 +232,31 @@ func (idx *Index) List(q Query) (Page, error) {
 // selectBucketPageIDs applies cursor, offset, and limit over a bucket's
 // listing-ordered ids. A nil filter means every candidate matches; the
 // common uncursored/unoffset page then slices ids directly without touching
-// the index entries map.
-func selectBucketPageIDs(idx *Index, ids []string, q *Query, cursor cursorKey, filter func(client.Job) bool) ([]string, bool) {
+// the index entries map. The query deadline bounds its reader lock.
+func selectBucketPageIDs(idx *Index, ids []string, q *Query, cursor cursorKey, filter func(client.Job) bool) ([]string, bool, error) {
 	if q.Cursor == "" && q.Offset == 0 && filter == nil {
 		n := len(ids)
 		if n == 0 {
-			return nil, false
+			return nil, false, nil
 		}
 		if q.Limit > 0 && n > q.Limit {
 			n = q.Limit
 		}
-		return ids[:n], n < len(ids)
+		return ids[:n], n < len(ids), nil
 	}
 	var selected []string
 	if q.Limit > 0 {
 		selected = make([]string, 0, min(q.Limit, len(ids)))
 	}
-	idx.mu.RLock()
+	if err := idx.mu.RLockWithin(q.Deadline); err != nil {
+		return nil, false, err
+	}
 	defer idx.mu.RUnlock()
 	skipped := 0
-	for _, id := range ids {
+	for i, id := range ids {
+		if i%64 == 0 && expiredDeadline(q.Deadline) {
+			return nil, false, ErrDeadlineExceeded
+		}
 		j, ok := idx.entries[id]
 		if !ok {
 			continue
@@ -266,10 +274,10 @@ func selectBucketPageIDs(idx *Index, ids []string, q *Query, cursor cursorKey, f
 		if q.Limit == 0 || len(selected) < q.Limit {
 			selected = append(selected, id)
 		} else {
-			return selected, true
+			return selected, true, nil
 		}
 	}
-	return selected, false
+	return selected, false, nil
 }
 
 // validateJobListings validates the selected page against authoritative
@@ -285,7 +293,9 @@ func (idx *Index) validateJobListings(ids []string, full bool, deadline time.Tim
 	if !full && idx.src.Exists != nil {
 		selected := make([]client.Job, len(ids))
 		present := make([]bool, len(ids))
-		idx.mu.RLock()
+		if err := idx.mu.RLockWithin(deadline); err != nil {
+			return nil, nil, err
+		}
 		for i, id := range ids {
 			j, ok := idx.entries[id]
 			selected[i] = j
@@ -353,9 +363,15 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int, dead
 	// full-index scan.
 	if q.Limit > 0 && len(q.States) == 1 && q.States[0] != "" &&
 		q.Pipeline == "" && q.OutputCommit == "" && len(q.InputCommits) == 0 && q.History == nil {
-		ids := idx.stateBucketSnapshot(q.States[0])
+		ids, err := idx.stateBucketSnapshot(q.States[0], deadline)
+		if err != nil {
+			return Page{}, nil, err
+		}
 		page.Total = len(ids)
-		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, nil)
+		selected, hasMore, err := selectBucketPageIDs(idx, ids, &q, cursor, nil)
+		if err != nil {
+			return Page{}, nil, err
+		}
 		page.HasMore = hasMore
 		jobs, ghosts, err := idx.validateJobListings(selected, q.Full, deadline)
 		if err != nil {
@@ -369,9 +385,15 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int, dead
 	// produced the commit (duplicates included).
 	if q.Limit > 0 && q.OutputCommit != "" &&
 		q.Pipeline == "" && len(q.States) == 0 && len(q.InputCommits) == 0 && q.History == nil {
-		ids := idx.outputBucketSnapshot(q.OutputCommit)
+		ids, err := idx.outputBucketSnapshot(q.OutputCommit, deadline)
+		if err != nil {
+			return Page{}, nil, err
+		}
 		page.Total = len(ids)
-		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, nil)
+		selected, hasMore, err := selectBucketPageIDs(idx, ids, &q, cursor, nil)
+		if err != nil {
+			return Page{}, nil, err
+		}
 		page.HasMore = hasMore
 		jobs, ghosts, err := idx.validateJobListings(selected, q.Full, deadline)
 		if err != nil {
@@ -400,13 +422,19 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int, dead
 				floor = cur - h
 			}
 		}
-		ids, total, allMatch := idx.pipelineBucketSnapshot(q.Pipeline, floor, useFloor)
+		ids, total, allMatch, err := idx.pipelineBucketSnapshot(q.Pipeline, floor, useFloor, deadline)
+		if err != nil {
+			return Page{}, nil, err
+		}
 		page.Total = total
 		var filter func(client.Job) bool
 		if useFloor && !allMatch {
 			filter = func(j client.Job) bool { return j.Version >= floor }
 		}
-		selected, hasMore := selectBucketPageIDs(idx, ids, &q, cursor, filter)
+		selected, hasMore, err := selectBucketPageIDs(idx, ids, &q, cursor, filter)
+		if err != nil {
+			return Page{}, nil, err
+		}
 		page.HasMore = hasMore
 		jobs, ghosts, err := idx.validateJobListings(selected, q.Full, deadline)
 		if err != nil {
@@ -418,18 +446,26 @@ func (idx *Index) query(q Query, cursor cursorKey, versions map[string]int, dead
 
 	matcher := newJobQueryMatcher(&q, versions)
 	var ids []string
-	if candidate, bounded := idx.candidateSnapshot(q); bounded {
+	if candidate, bounded, err := idx.candidateSnapshot(q); err != nil {
+		return Page{}, nil, err
+	} else if bounded {
 		ids = candidate
-	} else {
-		ids = idx.listingIDs()
+	} else if ids, err = idx.listingIDsWithin(deadline); err != nil {
+		return Page{}, nil, err
 	}
 	if q.Limit > 0 {
 		page.Jobs = make([]client.Job, 0, q.Limit)
 	}
 	var ghosts []string
 	skipped := 0
-	idx.mu.RLock()
-	for _, id := range ids {
+	if err := idx.mu.RLockWithin(deadline); err != nil {
+		return Page{}, nil, err
+	}
+	for i, id := range ids {
+		if i%64 == 0 && expiredDeadline(deadline) {
+			idx.mu.RUnlock()
+			return Page{}, nil, ErrDeadlineExceeded
+		}
 		j, ok := idx.entries[id]
 		if !ok {
 			continue
@@ -477,17 +513,24 @@ func (idx *Index) queryIndexOnly(q Query, cursor cursorKey, versions map[string]
 		return Page{}, err
 	}
 	var ids []string
-	if candidate, bounded := idx.candidateSnapshot(q); bounded {
+	if candidate, bounded, err := idx.candidateSnapshot(q); err != nil {
+		return Page{}, err
+	} else if bounded {
 		ids = candidate
-	} else {
-		ids = idx.listingIDs()
+	} else if ids, err = idx.listingIDsWithin(deadline); err != nil {
+		return Page{}, err
 	}
 	matcher := newJobQueryMatcher(&q, versions)
 	page := Page{Limit: q.Limit, Offset: q.Offset, Jobs: []client.Job{}}
-	idx.mu.RLock()
+	if err := idx.mu.RLockWithin(deadline); err != nil {
+		return Page{}, err
+	}
 	defer idx.mu.RUnlock()
 	skipped := 0
-	for _, id := range ids {
+	for i, id := range ids {
+		if i%64 == 0 && expiredDeadline(deadline) {
+			return Page{}, ErrDeadlineExceeded
+		}
 		j := idx.entries[id]
 		if !matcher.matches(j) {
 			continue
