@@ -73,6 +73,10 @@ func TestIndexScalingOutputCommitIndexRebuildAndInvalidation(t *testing.T) {
 
 	save := func(rec *jobRec) {
 		t.Helper()
+		// These synthetic terminal records exercise the output-commit index,
+		// not assessment persistence; keep their later output corrections
+		// independent of immutable assessment identity checks.
+		rec.AssessmentDeferred = true
 		if err := d1.saveJob(rec); err != nil {
 			t.Fatalf("save job %s: %v", rec.ID, err)
 		}

@@ -129,6 +129,9 @@ func TestJobIndexBucketsReflectUpdatesAndRemovals(t *testing.T) {
 	updated.Pipeline = "p2"
 	updated.State = stateSuccess
 	updated.Version = 0
+	// Synthetic index fixture: prevent immutable assessment identity checks
+	// from blocking the later output-commit correction this test exercises.
+	updated.AssessmentDeferred = true
 	if err := d.saveJob(&updated); err != nil {
 		t.Fatalf("save updated job: %v", err)
 	}
