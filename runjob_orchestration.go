@@ -494,6 +494,8 @@ func (p daemonJobDedupPlanner) Plan(pl pipelineRec, rec *jobRec, inputs *prepare
 type daemonJobPlacer struct{ d *daemon }
 
 func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobPlacement {
+	// rec is the durable job record and is required (non-nil): it is both
+	// the source of placement inputs and the destination for the decision.
 	p.d.ensureWorkerDrainsLoaded()
 	// Record the execution participant for the reproducibility manifest:
 	// the control-plane daemon by default, overridden by the placed host
@@ -518,20 +520,16 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		wantGPU = workers * gpuPerDatum
 	}
 	request := placement.PipelineRequest(pl.Pipeline, wantGPU)
-	if rec != nil {
-		request.JobID = rec.ID
-		if rec.Pipeline != "" {
-			request.Pipeline = rec.Pipeline
-		}
+	request.JobID = rec.ID
+	if rec.Pipeline != "" {
+		request.Pipeline = rec.Pipeline
 	}
 	if pl.Pipeline.Placement == "" && wantGPU <= 0 {
 		// Unconstrained jobs keep local execution; record the local_default
 		// decision so explain can show the same snapshot the dispatcher used.
-		if rec != nil {
-			policy, _ := p.d.placementPolicyContext(time.Now())
-			dec := p.d.hosts.placementLocalDecisionWith(request, policy)
-			p.recordPlacementDecision(rec, dec, true)
-		}
+		policy, _ := p.d.placementPolicyContext(time.Now())
+		dec := p.d.hosts.placementLocalDecisionWith(request, policy)
+		p.recordPlacementDecision(rec, dec, true)
 		return jobPlacement{}
 	}
 	// Placement: a pipeline may require its work to run on a host bearing a
@@ -595,7 +593,7 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 		// Persist the unplaceable decision when it first appears or its
 		// deterministic reason/candidate shape changes; never rewrite the
 		// record on every polling iteration.
-		if rec != nil && p.recordPlacementDecisionChanged(rec, dec) {
+		if p.recordPlacementDecisionChanged(rec, dec) {
 			p.recordPlacementDecision(rec, dec, true)
 		}
 		select {
@@ -610,9 +608,6 @@ func (p daemonJobPlacer) Place(pl pipelineRec, rj *runningJob, rec *jobRec) jobP
 // job record. Persisting is optional for callers that already persist the
 // record immediately afterwards; the in-memory assignment is always kept.
 func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec placement.Decision, persist bool) {
-	if rec == nil {
-		return
-	}
 	cp := dec
 	rec.PlacementDecision = &cp
 	if persist && p.d != nil {
@@ -626,9 +621,6 @@ func (p daemonJobPlacer) recordPlacementDecision(rec *jobRec, dec placement.Deci
 // decision differs from the one already stored in a way explain should see:
 // mode, deterministic waiting reason, or candidate/rejection shape.
 func (p daemonJobPlacer) recordPlacementDecisionChanged(rec *jobRec, dec placement.Decision) bool {
-	if rec == nil {
-		return false
-	}
 	prev := rec.PlacementDecision
 	if prev == nil {
 		return true
