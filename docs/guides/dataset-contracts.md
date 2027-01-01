@@ -595,8 +595,13 @@ apply/bind/check/drift tests in `internal/cli/contracts_test.go`. The
   schema introspection is reported as `schema_unreadable` rather than parsed,
   and truncation is explicit (`truncated: true` plus `evaluation_truncated`)
   rather than silently partial.
-- Contract/drift qualification is L3 (documented, deterministic unit/fixture
-  tests, and in-process API/CLI boundary tests). There is no fault-injection,
+ - Contracts currently have no derived-field, row-filter, or custom-metric
+   expression field. Any future expression surface must use the portable
+   `OSSIE_SQL_2026` subset and fixed semantics in
+   [ADR 0026](../adr/0026-portable-contract-expression-semantics.md); no
+   expression validator or evaluator is implemented today.
+ - Contract/drift qualification is L3 (documented, deterministic unit/fixture
+   tests, and in-process API/CLI boundary tests). There is no fault-injection,
   scale, or recorded benchmark-budget baseline for contracts
   (`evaluate_bench_test.go` provides opt-in synthetic microbenchmarks only; see
   [`benchmarks.md`](../contributing/benchmarks.md#contract-evaluation-microbenchmarks)),
