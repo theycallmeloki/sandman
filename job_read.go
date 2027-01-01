@@ -8,11 +8,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"sandman/client"
 	jobindex "sandman/internal/jobs/index"
 	"sandman/internal/jobs/recovery"
 )
+
+// jobListRequestBudget bounds HTTP job listing work (index rebuild and page
+// validation) so an operator status/doctor probe cannot hang indefinitely
+// on a large job history or large per-job datum payloads.
+const jobListRequestBudget = 2 * time.Second
 
 func (d *daemon) listJobs() ([]client.Job, error) {
 	return d.listJobsFiltered("", "", nil, false, nil, nil)
@@ -278,4 +284,9 @@ func (d *daemon) jobIndex() *jobindex.Index { return d.runtime().jobIndex }
 func (d *daemon) scanJobRecords() (map[string]client.Job, error) {
 	d.runtime().jobHistoryListings.Add(1)
 	return d.jobFiles().Scan()
+}
+
+func (d *daemon) scanJobRecordsWithin(deadline time.Time) (map[string]client.Job, error) {
+	d.runtime().jobHistoryListings.Add(1)
+	return d.jobFiles().ScanWithin(deadline)
 }

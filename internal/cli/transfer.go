@@ -77,14 +77,15 @@ func joinPath(prefix, rel string) string {
 
 // putOptions are the streaming upload controls exposed by `put`.
 type putOptions struct {
-	resumable   bool
-	sha256      string
-	chunkSize   int64
-	maxRate     int64
-	concurrency int
-	jsonOut     bool
-	out         io.Writer
-	client      *client.Client
+	resumable     bool
+	sha256        string
+	chunkSize     int64
+	maxRate       int64
+	concurrency   int
+	finishTimeout time.Duration
+	jsonOut       bool
+	out           io.Writer
+	client        *client.Client
 }
 
 func putCmd() *cobra.Command {
@@ -125,6 +126,7 @@ path (cp semantics); --append grows accumulated content instead.`,
 	cmd.Flags().Int64Var(&opts.chunkSize, "chunk-size", 0, "resumable chunk size in bytes (default 4 MiB)")
 	cmd.Flags().Int64Var(&opts.maxRate, "max-rate", 0, "bandwidth limit in bytes per second (0 = unlimited)")
 	cmd.Flags().IntVar(&opts.concurrency, "concurrency", 1, "maximum concurrent file uploads (1..256)")
+	cmd.Flags().DurationVar(&opts.finishTimeout, "finish-timeout", client.DefaultFinishTimeout, "maximum time to wait for the commit finish request (large trees can take minutes)")
 	cmd.Flags().BoolVar(&opts.jsonOut, "json", false, "emit a stable JSON upload result document")
 	attachProjectContextFlags(cmd)
 	opts.out = cmd.OutOrStdout()
@@ -134,7 +136,7 @@ path (cp semantics); --append grows accumulated content instead.`,
 // putRun is the shared upload: `file put <ref> <src>` (reference order)
 // and `put <src>... <ref>` (cp order) both land here.
 func putRun(srcs []string, dst string, append_, noProgress bool, verb string) {
-	putRunOpts(srcs, dst, append_, noProgress, verb, putOptions{concurrency: 1})
+	putRunOpts(srcs, dst, append_, noProgress, verb, putOptions{concurrency: 1, finishTimeout: client.DefaultFinishTimeout})
 }
 
 func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string, opts putOptions) {
@@ -143,6 +145,9 @@ func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string
 	}
 	if opts.concurrency < 1 || opts.concurrency > 256 {
 		die(fmt.Sprintf("%s: --concurrency must be between 1 and 256", verb), 2)
+	}
+	if opts.finishTimeout <= 0 {
+		die(fmt.Sprintf("%s: --finish-timeout must be positive", verb), 2)
 	}
 	if opts.out == nil {
 		opts.out = os.Stdout
@@ -255,10 +260,14 @@ func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string
 			dieErr(verb, err, "")
 		}
 		cmID = cm.ID
-		// a failed transfer must not leave an open commit on the branch
+		// a failed upload before finish must not leave an open commit on
+		// the branch; a failed finish is different (see below) and is never
+		// compensated by deleting the uploaded commit
 		cleanup = func() {
 			if err := c.DeleteCommit(cmID); err == nil {
 				fmt.Fprintf(os.Stderr, "%s: upload failed, commit %s discarded\n", verb, cmID)
+			} else {
+				fmt.Fprintf(os.Stderr, "%s: upload failed, open commit %s preserved (delete failed: %v); remove it with `sandman commit delete %s`\n", verb, cmID, err, cmID)
 			}
 		}
 	}
@@ -388,10 +397,15 @@ func putRunOpts(srcs []string, dst string, append_, noProgress bool, verb string
 		}
 	}
 	if !explicit {
-		if _, err := c.FinishCommit(cmID, "", false); err != nil {
-			cleanup()
-			dieErr(verb, err, "")
+		if _, err := c.FinishCommitWithTimeout(cmID, "", false, opts.finishTimeout); err != nil {
+			// Never delete the commit on a finish failure: a client timeout
+			// can leave the daemon still finalizing it, and the uploaded
+			// data is preserved and finishable through the explicit flow.
+			dieFinishErr(verb, cmID, err)
 		}
+		// The revision is published; later output errors must not trigger
+		// the upload-failure cleanup path on a finished commit.
+		cleanup = func() {}
 	}
 	if opts.jsonOut {
 		doc := struct {

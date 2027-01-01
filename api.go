@@ -1661,8 +1661,16 @@ func (d *daemon) listJobsH(w http.ResponseWriter, r *http.Request) error {
 	if r.URL.Path == "/api/v1/jobs/query" {
 		pageFormat = true
 	}
+	jq.Deadline = time.Now().Add(jobListRequestBudget)
 	page, err := d.jobIndex().List(jq)
 	if err != nil {
+		if errors.Is(err, jobindex.ErrDeadlineExceeded) {
+			return &apiStatusError{
+				status: http.StatusServiceUnavailable,
+				code:   "job_listing_unavailable",
+				msg:    "job listing exceeded its time budget; retry the request",
+			}
+		}
 		return err
 	}
 	w.Header().Set("X-Sandman-Total", strconv.Itoa(page.Total))

@@ -349,14 +349,40 @@ func (d *daemon) saveDedupForJob(rec *jobRec, pipeline string, m map[string]datu
 
 // loadJobDedup returns the datum-record view belonging to one job: the
 // isolated historical namespace (overlaid on the job's own immutable
-// results) for historical jobs, never the live pipeline dedup table; live
-// jobs read the live table as before.
+// results) for historical jobs, never the live pipeline dedup table. A
+// terminal live job reads the live table as before; an in-flight live job
+// is scoped to entries produced by this job (plus its explicitly skipped
+// datums), so prior jobs' outcomes in the pipeline-wide table never appear
+// for datums this job has not started.
 func (d *daemon) loadJobDedup(rec *jobRec) map[string]datumState {
 	if rec == nil {
 		return map[string]datumState{}
 	}
 	if !jobIsHistoricalRec(rec) {
-		return d.loadDedup(rec.Pipeline)
+		live := d.loadDedup(rec.Pipeline)
+		if terminalJobState(rec.State) {
+			return live
+		}
+		out := map[string]datumState{}
+		for id, st := range live {
+			if rec.ID != "" && st.ProducerJobID == rec.ID {
+				out[id] = st
+			}
+		}
+		for id, state := range rec.DatumStates {
+			if state != stateSkipped {
+				continue
+			}
+			if _, ok := out[id]; ok {
+				continue
+			}
+			if st, ok := live[id]; ok {
+				out[id] = st
+			} else {
+				out[id] = datumState{Outcome: stateSkipped}
+			}
+		}
+		return out
 	}
 	out := map[string]datumState{}
 	for id, st := range rec.DatumResults {

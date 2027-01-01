@@ -18,9 +18,12 @@ type datumState = jobrecord.DatumState
 type datumCacheDecision = jobrecord.CacheDecision
 type fileRef = jobrecord.FileRef
 
-func (d *daemon) jobFiles() jobrecord.Files             { return jobrecord.NewFiles(d.state) }
-func (d *daemon) jobDir(id string) string               { return d.jobFiles().Dir(id) }
-func (d *daemon) loadJobRec(id string) (*jobRec, error) { return d.jobFiles().Load(id) }
+func (d *daemon) jobFiles() jobrecord.Files { return jobrecord.NewFiles(d.state) }
+func (d *daemon) jobDir(id string) string   { return d.jobFiles().Dir(id) }
+func (d *daemon) loadJobRec(id string) (*jobRec, error) {
+	d.runtime().jobRecordLoads.Add(1)
+	return d.jobFiles().Load(id)
+}
 
 func (d *daemon) saveJob(rec *jobRec) (err error) {
 	defer func() {

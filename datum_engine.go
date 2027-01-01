@@ -384,6 +384,36 @@ func (jx *jobExec) setDatum(id string, st datumState) {
 	jx.saveDedupBestEffort("datum " + id)
 }
 
+// settleCancelledDatums marks every datum still queued for a cancelled job
+// as failed/cancelled in one pass and writes the dedup table once. Settling
+// queued work through setDatum would serialize one full dedup snapshot per
+// datum; on a large queue (thousands of datums) that made cancel/stop drain
+// for many minutes while holding the pipeline gate. Outcomes already
+// produced by this job (success/recovered/failed) are preserved.
+func (jx *jobExec) settleCancelledDatums(todo []datum) {
+	jx.dedupMu.Lock()
+	defer jx.dedupMu.Unlock()
+	finished := now()
+	for _, dt := range todo {
+		st := jx.dedup[dt.ID]
+		if st.ProducerJobID == jx.id {
+			switch st.Outcome {
+			case stateSuccess, stateRecovered, stateFailed:
+				continue
+			}
+		}
+		jx.dedup[dt.ID] = datumState{
+			Hash:          dt.Hash,
+			Outcome:       stateFailed,
+			Reason:        reasonJobCancelled,
+			Started:       finished,
+			Finished:      finished,
+			ProducerJobID: jx.id,
+		}
+	}
+	jx.saveDedupBestEffort("cancel queued datums")
+}
+
 // registerContainer / unregisterContainer track a job's live containers on
 // the running-job handle so a cancel can kill all of them (per-datum
 // execution has many).
@@ -437,6 +467,11 @@ func (d *daemon) runDatums(jx *jobExec, todo []datum) bool {
 		go func(w int) {
 			defer wg.Done()
 			for i := range chans[w] {
+				if jx.canceled() {
+					// leave queued datums for settleCancelledDatums: no
+					// per-datum dedup snapshot while the queue drains
+					continue
+				}
 				// a restart re-runs the datum in place: no
 				// channel round-trip, so a re-queue can never hit a closed
 				// worker channel
@@ -445,14 +480,35 @@ func (d *daemon) runDatums(jx *jobExec, todo []datum) bool {
 			}
 		}(w)
 	}
+	cancelCh := (<-chan struct{})(nil)
+	if jx.rj != nil {
+		cancelCh = jx.rj.cancelCh
+	}
+feed:
 	for i := range todo {
-		chans[i%workers] <- i
-		jx.setQueue(i%workers, len(chans[i%workers]))
+		if jx.canceled() {
+			break feed
+		}
+		if cancelCh == nil {
+			chans[i%workers] <- i
+			jx.setQueue(i%workers, len(chans[i%workers]))
+			continue
+		}
+		select {
+		case chans[i%workers] <- i:
+			jx.setQueue(i%workers, len(chans[i%workers]))
+		case <-cancelCh:
+			break feed
+		}
 	}
 	for _, ch := range chans {
 		close(ch)
 	}
 	wg.Wait()
+	if jx.canceled() {
+		jx.settleCancelledDatums(todo)
+		return true
+	}
 	for _, dt := range todo {
 		if jx.dedup[dt.ID].Outcome == stateFailed {
 			return true

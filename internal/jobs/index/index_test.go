@@ -1,11 +1,13 @@
 package index
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"sandman/client"
 )
@@ -41,6 +43,42 @@ func TestReadOnlyNeverRebuilds(t *testing.T) {
 	}
 	if _, ok := fresh.Lookup("j"); !ok || scans != 1 {
 		t.Fatalf("rebuild missing job or wrong scan count %d", scans)
+	}
+}
+
+// TestListDeadlineIsExplicitAndDoesNotScan pins deadline enforcement in the
+// index: an expired budget fails with ErrDeadlineExceeded instead of
+// silently returning an empty page or rebuilding unbounded history.
+func TestListDeadlineIsExplicitAndDoesNotScan(t *testing.T) {
+	dir := t.TempDir()
+	scans := 0
+	idx := New(filepath.Join(dir, "jobs.jsonl"), Sources{
+		Scan: func() (map[string]client.Job, error) {
+			scans++
+			return map[string]client.Job{}, nil
+		},
+	})
+	if _, err := idx.List(Query{Limit: 10, Deadline: time.Now().Add(-time.Second)}); !errors.Is(err, ErrDeadlineExceeded) {
+		t.Fatalf("expired rebuild err = %v, want ErrDeadlineExceeded", err)
+	}
+	if scans != 0 {
+		t.Fatalf("expired rebuild ran %d scan(s), want 0", scans)
+	}
+
+	// A loaded index with an expired deadline fails during page validation
+	// rather than returning an unvalidated partial page.
+	path := filepath.Join(dir, "loaded.jsonl")
+	loaded := New(path, Sources{
+		Scan: func() (map[string]client.Job, error) {
+			return map[string]client.Job{"j1": {ID: "j1", State: "success"}}, nil
+		},
+		Exists: func(string) bool { return true },
+	})
+	if err := loaded.Ensure(); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	if _, err := loaded.List(Query{Limit: 10, Deadline: time.Now().Add(-time.Second)}); !errors.Is(err, ErrDeadlineExceeded) {
+		t.Fatalf("expired validation err = %v, want ErrDeadlineExceeded", err)
 	}
 }
 

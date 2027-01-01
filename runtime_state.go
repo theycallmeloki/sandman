@@ -89,6 +89,11 @@ type runtimeState struct {
 	// provenance lookups must stay off this path; tests assert it does not
 	// move while a trigger runs.
 	jobHistoryListings atomic.Int64
+	// jobRecordLoads counts authoritative full job-record reads (index page
+	// validation or direct record loads). Lightweight listings validate
+	// existence only and health diagnostics use index projections; tests
+	// assert this stays quiet on those steady-state paths.
+	jobRecordLoads atomic.Int64
 	// provenanceRebuilds counts deterministic reverse provenance index
 	// rebuilds (the only path that enumerates historical job records for
 	// provenance). Promotion queries must stay at zero on the indexed path.
@@ -300,7 +305,15 @@ func (d *daemon) runtime() *runtimeState {
 		d.rt.init()
 		d.rt.provenance.idx = provenance.NewIndex(d.provenanceIndexPath())
 		d.rt.jobIndex = jobindex.New(filepath.Join(d.state, stateinventory.RootIndexes, "jobs.jsonl"), jobindex.Sources{
-			Scan: d.scanJobRecords, Load: d.jobFiles().Listing, RequirePipeline: d.requirePipeline, Versions: d.currentPipelineVersions,
+			Scan:       d.scanJobRecords,
+			ScanWithin: d.scanJobRecordsWithin,
+			Load: func(id string, full bool) (client.Job, error) {
+				d.runtime().jobRecordLoads.Add(1)
+				return d.jobFiles().Listing(id, full)
+			},
+			Exists:          d.jobFiles().Exists,
+			RequirePipeline: d.requirePipeline,
+			Versions:        d.currentPipelineVersions,
 		})
 		d.rt.deliveryStore = publication.NewStore(filepath.Join(d.state, "deliveries"))
 		if d.store != nil {
