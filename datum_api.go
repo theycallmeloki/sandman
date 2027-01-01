@@ -181,7 +181,7 @@ func datumInfo(id string, st datumState, jobOutputCommit string) client.DatumInf
 // datumView returns the per-datum records for a job. A terminal job with
 // recorded immutable DatumResults answers from those (never the mutable
 // live pipeline dedup table); in-flight and legacy records fall back to
-// the job's dedup view.
+// the job's dedup view (scoped to this job's own records while in flight).
 func (d *daemon) datumView(rec *jobRec) map[string]datumState {
 	if rec != nil && len(rec.DatumResults) > 0 && terminalJobState(rec.State) {
 		return rec.DatumResults
@@ -295,7 +295,12 @@ func (d *daemon) inspectDatum(jobID, datumID string) (client.DatumInfo, error) {
 	dedup := d.datumView(rec)
 	st, ok := dedup[datumID]
 	if !ok {
-		return client.DatumInfo{}, notFound("datum %q not found in job %q", datumID, jobID)
+		// An in-flight job's datum that has not started yet is queued, not
+		// absent and never a prior job's dedup outcome.
+		if terminalJobState(rec.State) || !containsString(rec.DatumIDs, datumID) {
+			return client.DatumInfo{}, notFound("datum %q not found in job %q", datumID, jobID)
+		}
+		st = datumState{}
 	}
 	info := datumInfo(datumID, st, rec.OutputCommit)
 	if s, ok := rec.DatumStates[datumID]; ok {
