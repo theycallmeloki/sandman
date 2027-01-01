@@ -46,6 +46,11 @@ var packageImportAllowlist = map[string]map[string]bool{
 		"sandman/internal/provenance": true,
 		"sandman/internal/store":      true,
 	},
+	"internal/assessment": {
+		"sandman/client":           true,
+		"sandman/internal/project": true,
+		"sandman/internal/quality": true,
+	},
 	"internal/execution": {
 		"sandman/client":         true,
 		"sandman/internal/store": true,
@@ -67,6 +72,11 @@ var packageImportAllowlist = map[string]map[string]bool{
 var packageForbiddenImports = map[string]map[string]bool{
 	"internal/revision": {
 		"net/http": true,
+		"os/exec":  true,
+	},
+	"internal/assessment": {
+		"net/http": true,
+		"net":      true,
 		"os/exec":  true,
 	},
 	"internal/execution": {
@@ -185,6 +195,10 @@ var extractedRootHelperSymbols = map[string]bool{
 	"manifestDatumFileRefs":             true,
 	"manifestDatumResult":               true,
 	"manifestDatumResultsFor":           true,
+	"assessmentDatumCounts":             true,
+	"assessmentContractSnapshot":        true,
+	"assessmentQuarantinePolicy":        true,
+	"assessmentQuarantineEvidence":      true,
 }
 
 // TestArchitectureBoundaryImportDirections enforces the module import
@@ -439,6 +453,21 @@ func TestArchitectureBoundaryRejectsPackageCoupling(t *testing.T) {
 			forbidden: packageForbiddenImports["internal/connectors"],
 			want:      "internal/connectors boundary forbids",
 		},
+		{
+			name:    "assessment imports execution",
+			rel:     "internal/assessment/example.go",
+			src:     "package assessment\nimport \"sandman/internal/execution\"\n",
+			allowed: packageImportAllowlist["internal/assessment"],
+			want:    "internal/assessment may import only",
+		},
+		{
+			name:      "assessment imports net/http",
+			rel:       "internal/assessment/example.go",
+			src:       "package assessment\nimport \"net/http\"\n",
+			allowed:   packageImportAllowlist["internal/assessment"],
+			forbidden: packageForbiddenImports["internal/assessment"],
+			want:      "internal/assessment boundary forbids",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -516,6 +545,12 @@ func TestArchitectureBoundaryRejectsReaddedRootHelpers(t *testing.T) {
 			file: "example.go",
 			src:  "package main\nfunc ReadJobEvidenceReferences(stateDir string) (any, int) { return nil, 0 }\n",
 			want: "root package must not redeclare extracted helper ReadJobEvidenceReferences",
+		},
+		{
+			name: "moved assessment projection returns",
+			file: "example.go",
+			src:  "package main\nfunc assessmentDatumCounts(rec any) (int, int, int, int, int) { return 0, 0, 0, 0, 0 }\n",
+			want: "root package must not redeclare extracted helper assessmentDatumCounts",
 		},
 		{
 			name: "daemon method remains allowed",

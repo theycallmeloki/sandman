@@ -1031,10 +1031,10 @@ func (d *daemon) projectProvenanceProducer(repo, commit, jobID, managedJobID str
 			Commit: q.Commit, Error: q.Error,
 		}
 	}
-	total, processed, recovered, failed, skipped := assessmentDatumCounts(&rec)
+	counts := jobAssessmentDatumCounts(&rec)
 	base.Datums = provenance.Datums{
-		Total: total, Processed: processed, Recovered: recovered,
-		Failed: failed, Skipped: skipped,
+		Total: counts.Total, Processed: counts.Processed, Recovered: counts.Recovered,
+		Failed: counts.Failed, Skipped: counts.Skipped,
 		PartialOutput: jobrecord.PartialOutput(&rec),
 	}
 	if d.state != "" && strings.TrimSpace(rec.ID) != "" {
