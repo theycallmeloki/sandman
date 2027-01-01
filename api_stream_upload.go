@@ -29,7 +29,6 @@ package main
 // error/abort path.
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -341,7 +340,7 @@ func (d *daemon) handleSplitUpload(w http.ResponseWriter, r *http.Request, q url
 		return err
 	}
 	defer f.Close()
-	sc := newDelimScanner(f, []byte(delimStr))
+	sc := upload.NewDelimScanner(f, []byte(delimStr))
 	id, path := r.PathValue("id"), r.PathValue("path")
 	prefix := path + "/"
 	base := 0
@@ -355,7 +354,7 @@ func (d *daemon) handleSplitUpload(w http.ResponseWriter, r *http.Request, q url
 	delim := []byte(delimStr)
 	if header {
 		var headerBuf bytes.Buffer
-		found, err := sc.next(&headerBuf)
+		found, err := sc.Next(&headerBuf)
 		if err != nil {
 			return err
 		}
@@ -409,7 +408,7 @@ func (d *daemon) handleSplitUpload(w http.ResponseWriter, r *http.Request, q url
 				// The existing records were rewritten above; consume this
 				// upload record without creating another file.
 				var err error
-				found, err = sc.next(io.Discard)
+				found, err = sc.Next(io.Discard)
 				if err != nil {
 					return err
 				}
@@ -424,7 +423,7 @@ func (d *daemon) handleSplitUpload(w http.ResponseWriter, r *http.Request, q url
 						return err
 					}
 					var err error
-					found, err = sc.next(sw)
+					found, err = sc.Next(sw)
 					return err
 				})
 				if err != nil {
@@ -443,7 +442,7 @@ func (d *daemon) handleSplitUpload(w http.ResponseWriter, r *http.Request, q url
 			var found bool
 			err := d.stageAndCommit(id, target, true, func(sw *store.StagedWriter) error {
 				var err error
-				found, err = sc.next(sw)
+				found, err = sc.Next(sw)
 				return err
 			})
 			if err != nil {
@@ -973,74 +972,4 @@ func (d *daemon) deleteUploadH(w http.ResponseWriter, r *http.Request) error {
 	mgr.Remove(id)
 	writeJSON(w, map[string]string{"ok": "true"})
 	return nil
-}
-
-// ---- streaming delimiter scanner for split uploads ----
-
-// delimScanner streams records separated by an arbitrary byte delimiter
-// with bounded memory (one read buffer plus the delimiter-length overlap).
-type delimScanner struct {
-	br      *bufio.Reader
-	delim   []byte
-	buf     []byte
-	readBuf []byte
-	eof     bool
-}
-
-func newDelimScanner(r io.Reader, delim []byte) *delimScanner {
-	return &delimScanner{
-		br:      bufio.NewReaderSize(r, 64*1024),
-		delim:   delim,
-		readBuf: make([]byte, 32*1024),
-	}
-}
-
-// next writes the next record's bytes to w. It reports whether a delimiter
-// terminated the record. It mirrors strings.Split: a trailing delimiter
-// yields a final empty record, and an empty input yields one empty record.
-func (s *delimScanner) next(w io.Writer) (bool, error) {
-	keep := len(s.delim) - 1
-	if keep < 0 {
-		keep = 0
-	}
-	for {
-		if i := bytes.Index(s.buf, s.delim); i >= 0 {
-			if i > 0 {
-				if _, err := w.Write(s.buf[:i]); err != nil {
-					return false, err
-				}
-			}
-			rest := s.buf[i+len(s.delim):]
-			s.buf = append(s.buf[:0], rest...)
-			return true, nil
-		}
-		if s.eof {
-			if len(s.buf) > 0 {
-				if _, err := w.Write(s.buf); err != nil {
-					return false, err
-				}
-				s.buf = s.buf[:0]
-			}
-			return false, nil
-		}
-		if len(s.buf) > keep {
-			n := len(s.buf) - keep
-			if _, err := w.Write(s.buf[:n]); err != nil {
-				return false, err
-			}
-			copy(s.buf, s.buf[n:])
-			s.buf = s.buf[:keep]
-		}
-		n, err := s.br.Read(s.readBuf)
-		if n > 0 {
-			s.buf = append(s.buf, s.readBuf[:n]...)
-		}
-		if err == io.EOF {
-			s.eof = true
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-	}
 }
