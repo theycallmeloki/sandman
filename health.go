@@ -39,7 +39,35 @@ const (
 	// Filesystem usage thresholds for storage pressure.
 	storageWarningPercent  = 85.0
 	storageCriticalPercent = 95.0
+
+	// healthScanBudget bounds the read-only repository/object scans behind
+	// the health report. A large state must produce an explicit partial
+	// (unknown) result within this budget, never an unbounded request.
+	healthScanBudget = 2 * time.Second
 )
+
+// healthScanWindow tracks one health report's remaining scan time. When a
+// scan stops at the deadline the caller marks the report incomplete and
+// surfaces an explicit issue instead of claiming complete indicators.
+type healthScanWindow struct {
+	deadline   time.Time
+	incomplete bool
+}
+
+func newHealthScanWindow(deadline time.Time) *healthScanWindow {
+	return &healthScanWindow{deadline: deadline}
+}
+
+func (b *healthScanWindow) expired() bool {
+	if b == nil || b.deadline.IsZero() {
+		return false
+	}
+	if time.Now().Before(b.deadline) {
+		return false
+	}
+	b.incomplete = true
+	return true
+}
 
 // healthState is the daemon-scoped durability tracker for health counters.
 // It is guarded by daemon.healthMu.
@@ -166,8 +194,17 @@ func (d *daemon) healthH(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// healthReport computes the complete operational health snapshot.
+// healthReport computes the complete operational health snapshot within the
+// default scan budget.
 func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
+	return d.healthReportWithin(now, time.Now().Add(healthScanBudget))
+}
+
+// healthReportWithin is healthReport with an explicit scan deadline (zero
+// means unbounded). Scans that exceed the deadline stop early, mark the
+// affected indicators unknown, and record an explicit incomplete-scan issue.
+func (d *daemon) healthReportWithin(now time.Time, deadline time.Time) (client.HealthReport, error) {
+	budget := newHealthScanWindow(deadline)
 	now = now.UTC()
 	rep := client.HealthReport{
 		SchemaVersion:             client.HealthSchemaVersion,
@@ -184,29 +221,41 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		Alerts: []client.HealthAlert{},
 		Issues: []client.HealthIssue{},
 	}
-	if err := d.collectPendingDeliveryHealth(now, &rep); err != nil {
+	if err := d.collectPendingDeliveryHealth(now, &rep, budget); err != nil {
 		return rep, err
 	}
-	if err := d.collectInterruptedTransactionHealth(&rep); err != nil {
+	if err := d.collectInterruptedTransactionHealth(&rep, budget); err != nil {
 		return rep, err
 	}
 	if err := d.collectOrphanHealth(&rep); err != nil {
 		return rep, err
 	}
-	referenced, err := d.collectOpenCommitHealth(now, &rep)
+	referenced, complete, err := d.collectOpenCommitHealth(now, &rep, budget)
 	if err != nil {
 		return rep, err
 	}
-	if d.store != nil {
-		managedCommits := d.store.ManagedCommitSummary()
-		rep.ManagedCommits = managedCommits.Total
-		rep.OpenManagedCommits = managedCommits.Open
-		rep.AbandonedCommits = managedCommits.Abandoned
-		rep.RetainedCommits = managedCommits.Retained
-		rep.DiscardedCommits = managedCommits.Discarded
+	if complete {
+		rep.ProducerDispositions = d.dispositionDiagnosticsWithin(budget)
+		if d.store != nil {
+			managed, managedComplete := d.store.ManagedCommitSummaryWithin(budget.deadline)
+			rep.ManagedCommits = managed.Total
+			rep.OpenManagedCommits = managed.Open
+			rep.AbandonedCommits = managed.Abandoned
+			rep.RetainedCommits = managed.Retained
+			rep.DiscardedCommits = managed.Discarded
+			if !managedComplete {
+				budget.incomplete = true
+			}
+		}
+		rep.ReclaimableStorage = d.reclaimableStorage(referenced, budget)
+	} else {
+		rep.ProducerDispositions = client.ProducerDispositionDiagnostics{
+			Known:        false,
+			Samples:      []client.DispositionDiagnosticSample{},
+			Remediations: dispositionUnavailableRemediations(),
+		}
+		rep.ReclaimableStorage = client.ReclaimableStorage{Known: false}
 	}
-	rep.ProducerDispositions = d.dispositionDiagnostics()
-	rep.ReclaimableStorage = d.reclaimableStorage(referenced)
 	d.collectHostHealth(now, &rep)
 	if err := d.collectPipelineHealth(&rep); err != nil {
 		return rep, err
@@ -263,8 +312,18 @@ func (d *daemon) healthReport(now time.Time) (client.HealthReport, error) {
 		rep.CapacityHistoryTruncated = ch.Truncated
 		rep.CapacityHistoryLastErrorCode = ch.LastErrorCode
 	}
-	d.collectQueueHealth(now, &rep)
+	d.collectQueueHealth(now, &rep, budget)
 	classifyHealth(&rep, now)
+	if budget.incomplete {
+		rep.Issues = append(rep.Issues, client.HealthIssue{
+			Severity: "warning",
+			Code:     "health_scan_incomplete",
+			Message:  "health metadata scan exceeded its time budget; repository-history and storage indicators may be incomplete",
+		})
+		if rep.Status == client.HealthStatusHealthy {
+			rep.Status = client.HealthStatusDegraded
+		}
+	}
 	return rep, nil
 }
 
@@ -296,7 +355,7 @@ type undeliveredCandidate struct {
 // collectPendingDeliveryHealth counts pending/delivering commit deliveries
 // and pending trigger deliveries from their durable journals, and finds the
 // oldest undelivered revision.
-func (d *daemon) collectPendingDeliveryHealth(now time.Time, rep *client.HealthReport) error {
+func (d *daemon) collectPendingDeliveryHealth(now time.Time, rep *client.HealthReport, budget *healthScanWindow) error {
 	var best *undeliveredCandidate
 	consider := func(cand undeliveredCandidate) {
 		if best == nil {
@@ -310,7 +369,10 @@ func (d *daemon) collectPendingDeliveryHealth(now time.Time, rep *client.HealthR
 			best = &cand
 		}
 	}
-	for _, rec := range d.unresolvedCommitDeliveries() {
+	for i, rec := range d.unresolvedCommitDeliveries() {
+		if i%128 == 0 && budget.expired() {
+			return nil
+		}
 		if rec.State != deliveryPending && rec.State != deliveryDelivering {
 			continue
 		}
@@ -338,7 +400,10 @@ func (d *daemon) collectPendingDeliveryHealth(now time.Time, rep *client.HealthR
 	if err != nil {
 		return fmt.Errorf("health: trigger pending deliveries: %w", err)
 	}
-	for _, rec := range triggerRecs {
+	for i, rec := range triggerRecs {
+		if i%128 == 0 && budget.expired() {
+			return nil
+		}
 		rep.PendingTriggerDeliveries++
 		created := ""
 		if info, err := os.Stat(d.triggerPendingPath(rec.Pipeline, rec.Position, rec.ID)); err == nil {
@@ -370,7 +435,7 @@ func (d *daemon) collectPendingDeliveryHealth(now time.Time, rep *client.HealthR
 // finish journal left behind (a failed/crashed finish that rollback has not
 // yet cleared) and applied transaction resume records whose coordinator has
 // not finished.
-func (d *daemon) collectInterruptedTransactionHealth(rep *client.HealthReport) error {
+func (d *daemon) collectInterruptedTransactionHealth(rep *client.HealthReport, budget *healthScanWindow) error {
 	ids := map[string]string{}
 	dir := filepath.Join(d.state, "transactions")
 	entries, err := os.ReadDir(dir)
@@ -390,7 +455,10 @@ func (d *daemon) collectInterruptedTransactionHealth(rep *client.HealthReport) e
 			ids[e.Name()] = info.ModTime().UTC().Format(time.RFC3339Nano)
 		}
 	}
-	for _, rec := range d.allOperationJournals() {
+	for i, rec := range d.allOperationJournals() {
+		if i%256 == 0 && budget.expired() {
+			return nil
+		}
 		if rec.Kind != opKindTransaction || rec.State != opStateApplied {
 			continue
 		}
@@ -466,23 +534,28 @@ type repoCommitHealth struct {
 	} `json:"files"`
 }
 
-// collectOpenCommitHealth scans the durable repository commit records to
-// count stale open commits and to build the referenced-blob set used by the
-// reclaimable storage estimate. Repository metadata only: no job record is
-// read.
-func (d *daemon) collectOpenCommitHealth(now time.Time, rep *client.HealthReport) (map[string]bool, error) {
+// collectOpenCommitHealth scans the durable repository commit records once
+// to count stale open commits, build the referenced-blob set used by the
+// reclaimable storage estimate, and summarize managed commit lifecycles.
+// Repository metadata only: no job record is read. The scan is bounded by
+// the report budget; complete is false when the deadline cut it short, in
+// which case the caller must treat dependent indicators as unknown.
+func (d *daemon) collectOpenCommitHealth(now time.Time, rep *client.HealthReport, budget *healthScanWindow) (map[string]bool, bool, error) {
 	referenced := map[string]bool{}
 	reposDir := filepath.Join(d.state, "repos")
 	repos, err := os.ReadDir(reposDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return referenced, nil
+			return referenced, true, nil
 		}
-		return nil, fmt.Errorf("health: repo metadata: %w", err)
+		return nil, false, fmt.Errorf("health: repo metadata: %w", err)
 	}
 	var oldest *client.OpenCommit
 	var oldestTT time.Time
 	for _, repoEntry := range repos {
+		if budget.expired() {
+			return nil, false, nil
+		}
 		if !repoEntry.IsDir() || strings.HasPrefix(repoEntry.Name(), ".") {
 			continue
 		}
@@ -492,20 +565,23 @@ func (d *daemon) collectOpenCommitHealth(now time.Time, rep *client.HealthReport
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, fmt.Errorf("health: commits for %s: %w", repoEntry.Name(), err)
+			return nil, false, fmt.Errorf("health: commits for %s: %w", repoEntry.Name(), err)
 		}
 		for _, ce := range commits {
+			if budget.expired() {
+				return nil, false, nil
+			}
 			if ce.IsDir() || !strings.HasSuffix(ce.Name(), ".json") {
 				continue
 			}
 			p := filepath.Join(commitsDir, ce.Name())
 			b, err := os.ReadFile(p)
 			if err != nil {
-				return nil, fmt.Errorf("health: commit record %s/%s: %w", repoEntry.Name(), ce.Name(), err)
+				return nil, false, fmt.Errorf("health: commit record %s/%s: %w", repoEntry.Name(), ce.Name(), err)
 			}
 			var rec repoCommitHealth
 			if err := json.Unmarshal(b, &rec); err != nil {
-				return nil, fmt.Errorf("health: commit record %s/%s: %w", repoEntry.Name(), ce.Name(), err)
+				return nil, false, fmt.Errorf("health: commit record %s/%s: %w", repoEntry.Name(), ce.Name(), err)
 			}
 			for _, op := range rec.Ops {
 				if op.SHA != "" {
@@ -558,6 +634,9 @@ func (d *daemon) collectOpenCommitHealth(now time.Time, rep *client.HealthReport
 	// reclaimable.
 	if entries, err := os.ReadDir(filepath.Join(d.state, "tags")); err == nil {
 		for _, e := range entries {
+			if budget.expired() {
+				return nil, false, nil
+			}
 			if e.IsDir() {
 				continue
 			}
@@ -568,13 +647,13 @@ func (d *daemon) collectOpenCommitHealth(now time.Time, rep *client.HealthReport
 			}
 		}
 	}
-	return referenced, nil
+	return referenced, true, nil
 }
 
 // reclaimableStorage estimates the blobs GC would remove, without deleting
-// anything. An unreadable object directory is reported as unknown, never
-// as zero.
-func (d *daemon) reclaimableStorage(referenced map[string]bool) client.ReclaimableStorage {
+// anything. An unreadable object directory (or an object scan cut short by
+// the health budget) is reported as unknown, never as zero.
+func (d *daemon) reclaimableStorage(referenced map[string]bool, budget *healthScanWindow) client.ReclaimableStorage {
 	out := client.ReclaimableStorage{Known: true}
 	objects := filepath.Join(d.state, "repos", ".objects")
 	entries, err := os.ReadDir(objects)
@@ -585,7 +664,12 @@ func (d *daemon) reclaimableStorage(referenced map[string]bool) client.Reclaimab
 		out.Known = false
 		return out
 	}
+	scanned := 0
 	for _, e := range entries {
+		if budget.expired() {
+			out.Known = false
+			return out
+		}
 		if !e.IsDir() || len(e.Name()) != 2 {
 			continue
 		}
@@ -595,6 +679,11 @@ func (d *daemon) reclaimableStorage(referenced map[string]bool) client.Reclaimab
 			continue
 		}
 		for _, b := range sub {
+			scanned++
+			if scanned%128 == 0 && budget.expired() {
+				out.Known = false
+				return out
+			}
 			if b.IsDir() {
 				continue
 			}

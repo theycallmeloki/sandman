@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"sandman/client"
 )
@@ -95,15 +96,34 @@ func (s *Store) ManagedCommitSummaryForRepo(repo string) ManagedCommitSummary {
 	return s.managedCommitSummary(repo)
 }
 
+// ManagedCommitSummaryWithin is ManagedCommitSummary bounded by a deadline.
+// complete is false when the deadline cut the scan short; callers must not
+// present a partial summary as complete. The scan decodes only lifecycle
+// fields, never the commit's file-op arrays.
+func (s *Store) ManagedCommitSummaryWithin(deadline time.Time) (ManagedCommitSummary, bool) {
+	return s.managedCommitSummaryWithin("", deadline)
+}
+
 func (s *Store) managedCommitSummary(repo string) ManagedCommitSummary {
+	sum, _ := s.managedCommitSummaryWithin(repo, time.Time{})
+	return sum
+}
+
+func (s *Store) managedCommitSummaryWithin(repo string, deadline time.Time) (ManagedCommitSummary, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	sum := ManagedCommitSummary{Reasons: map[string]int{}}
+	expired := func() bool {
+		return !deadline.IsZero() && !time.Now().Before(deadline)
+	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return sum
+		return sum, true
 	}
 	for _, e := range entries {
+		if expired() {
+			return sum, false
+		}
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
@@ -115,6 +135,9 @@ func (s *Store) managedCommitSummary(repo string) ManagedCommitSummary {
 			continue
 		}
 		for _, ce := range commits {
+			if expired() {
+				return sum, false
+			}
 			if ce.IsDir() || !strings.HasSuffix(ce.Name(), ".json") {
 				continue
 			}
@@ -122,7 +145,12 @@ func (s *Store) managedCommitSummary(repo string) ManagedCommitSummary {
 			if err != nil {
 				continue
 			}
-			var rec CommitRec
+			var rec struct {
+				Finished        bool   `json:"finished"`
+				Lifecycle       string `json:"lifecycle,omitempty"`
+				LifecycleReason string `json:"lifecycleReason,omitempty"`
+				ManagedJobID    string `json:"managedJobId,omitempty"`
+			}
 			if err := json.Unmarshal(b, &rec); err != nil || rec.ManagedJobID == "" {
 				continue
 			}
@@ -144,7 +172,7 @@ func (s *Store) managedCommitSummary(repo string) ManagedCommitSummary {
 			}
 		}
 	}
-	return sum
+	return sum, true
 }
 
 // ---- tags ----

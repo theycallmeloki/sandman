@@ -168,7 +168,7 @@ func alertStatusRank(status string) int {
 // rather than walking historical job records. Queued jobs always hold a
 // registry handle from spawn until settlement, so this stays accurate
 // without a job-history scan.
-func (d *daemon) collectQueueHealth(now time.Time, rep *client.HealthReport) {
+func (d *daemon) collectQueueHealth(now time.Time, rep *client.HealthReport, budget *healthScanWindow) {
 	d.jobsMu.Lock()
 	ids := make([]string, 0, len(d.running))
 	for id := range d.running {
@@ -179,15 +179,23 @@ func (d *daemon) collectQueueHealth(now time.Time, rep *client.HealthReport) {
 	q := client.QueueHealth{Known: true}
 	var oldest int64 = -1
 	for _, id := range ids {
-		rec, err := d.loadJobRec(id)
-		if err != nil {
+		if budget.expired() {
+			q.Known = false
+			break
+		}
+		var stateName, started string
+		if j, ok := d.jobIndex().Lookup(id); ok {
+			stateName, started = j.State, j.Started
+		} else if rec, err := d.loadJobRec(id); err == nil {
+			stateName, started = rec.State, rec.Started
+		} else {
 			continue
 		}
-		if rec.State != stateQueued {
+		if stateName != stateQueued {
 			continue
 		}
 		q.Queued++
-		if t, ok := parseHealthTime(rec.Started); ok {
+		if t, ok := parseHealthTime(started); ok {
 			age := ageSeconds(now, t)
 			if oldest < 0 || age > oldest {
 				oldest = age
