@@ -271,6 +271,25 @@ page APIs below add bounded, composable views over the same durable evidence.
   Console shows the copied link, CLI command, findings snapshot, snapshot
   match/mismatch, and live destination status separately; `Copy investigation
   link` copies the current origin plus the server-owned reproducible route.
+- **Bound contract field semantics.** Top-level additive `fieldSemantics[]`
+  surfaces bound contract field metadata for profiled columns of the resolved
+  subject revision. Each entry is `{path, column, contract, semantics}` where
+  `contract` is `{name, version, hash}` and `semantics` mirrors the profile
+  contract `{aiContext, extendedMetadata}` (`ai_context` shorthand text or
+  object instructions/synonyms/examples, and extended metadata display name,
+  group labels, hidden, aggregation, time granularity, and desired direction).
+  Entries are emitted only for profiled tables whose path matches an active
+  repo/branch contract binding and columns whose declared field carries
+  `ai_context` or `extended_metadata`; table paths and columns are profiled
+  from the pinned immutable subject commit using the journey `maxFiles`,
+  `maxRows`, and `maxBytes` bounds. All metadata is untrusted display/agent
+  context (never policy or executable instructions), escaped as JSON, and
+  never changes stages, statuses, gaps, completeness, evaluation, coverage,
+  or the findings snapshot. Absent bindings or matching metadata omit
+  `fieldSemantics` entirely; repeated requests are deterministic. The CLI
+  renders a `field_semantics:` block with JSON-quoted values in both concise
+  and detailed human output and redacts configured credentials; `--json`
+  carries the additive field.
 - **Read-only page APIs.** Every `GET /api/v1/datasets/...` endpoint listed
   here is read-only and never creates commits, branches, jobs, manifests,
   events, evaluations, or promotions. Compute-on-read derivations are

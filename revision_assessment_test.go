@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -464,4 +465,101 @@ func TestRevisionAssessmentZeroDatumNoOutput(t *testing.T) {
 	if !a.Evidence.Complete {
 		t.Fatalf("zero-datum evidence incomplete: %+v", a.Evidence.Gaps)
 	}
+}
+
+func TestEnsureRevisionAssessmentRejectsConflictingExistingEvidence(t *testing.T) {
+	d, st, _ := ibNewDaemon(t)
+	if err := st.CreateRepo("src"); err != nil {
+		t.Fatal(err)
+	}
+	c1 := ibCommit(t, st, "src", "master", map[string]string{"a.txt": "one"})
+	p := assessmentTestPipeline("assess-identity")
+	rpSavePipeline(t, d, p, 1)
+
+	job := qualityWaitJob(t, d, p.Name, c1, nil)
+	waitTerminalDeliveries(t, d)
+	if job.State != stateSuccess || job.OutputCommit == "" || job.AssessmentID == "" || job.AssessmentHash == "" {
+		t.Fatalf("job = %s output=%q anchors=%q/%q", job.State, job.OutputCommit, job.AssessmentID, job.AssessmentHash)
+	}
+	a, raw := loadPersistedAssessment(t, d, job.ID)
+	if a.Subject.OutputCommit != job.OutputCommit || a.Subject.PipelineVersion != job.Version {
+		t.Fatalf("assessment subject = %+v, job output=%q version=%d", a.Subject, job.OutputCommit, job.Version)
+	}
+	assertPersistedUnchanged := func(bytesBefore []byte) {
+		t.Helper()
+		_, after := loadPersistedAssessment(t, d, job.ID)
+		if !bytes.Equal(bytesBefore, after) {
+			t.Fatal("ensureRevisionAssessment rewrote persisted assessment bytes")
+		}
+	}
+
+	t.Run("conflicting output commit", func(t *testing.T) {
+		bad := *job
+		bad.OutputCommit = "different-output-commit"
+		bad.AssessmentID = ""
+		bad.AssessmentHash = ""
+		err := d.ensureRevisionAssessment(&bad)
+		if err == nil || !errors.Is(err, errAssessmentConflict) || !strings.Contains(err.Error(), "output commit") {
+			t.Fatalf("error = %v, want output commit integrity conflict", err)
+		}
+		if bad.AssessmentID != "" || bad.AssessmentHash != "" {
+			t.Fatalf("failed ensure mutated anchors: id=%q hash=%q", bad.AssessmentID, bad.AssessmentHash)
+		}
+		assertPersistedUnchanged(raw)
+	})
+
+	t.Run("conflicting pipeline version", func(t *testing.T) {
+		bad := *job
+		bad.Version = a.Subject.PipelineVersion + 1
+		bad.AssessmentID = ""
+		bad.AssessmentHash = ""
+		err := d.ensureRevisionAssessment(&bad)
+		if err == nil || !errors.Is(err, errAssessmentConflict) || !strings.Contains(err.Error(), "pipeline version") {
+			t.Fatalf("error = %v, want pipeline version integrity conflict", err)
+		}
+		if bad.AssessmentID != "" || bad.AssessmentHash != "" {
+			t.Fatalf("failed ensure mutated anchors: id=%q hash=%q", bad.AssessmentID, bad.AssessmentHash)
+		}
+		assertPersistedUnchanged(raw)
+	})
+
+	t.Run("repo check preserved", func(t *testing.T) {
+		bad := *job
+		bad.Pipeline = "different-pipeline"
+		bad.AssessmentID = ""
+		bad.AssessmentHash = ""
+		err := d.ensureRevisionAssessment(&bad)
+		if err == nil || !errors.Is(err, errAssessmentConflict) || !strings.Contains(err.Error(), "subject repo") {
+			t.Fatalf("error = %v, want subject repo integrity conflict", err)
+		}
+		if bad.AssessmentID != "" || bad.AssessmentHash != "" {
+			t.Fatalf("failed ensure mutated anchors: id=%q hash=%q", bad.AssessmentID, bad.AssessmentHash)
+		}
+		assertPersistedUnchanged(raw)
+	})
+
+	t.Run("idempotent write", func(t *testing.T) {
+		again := *job
+		if err := d.ensureRevisionAssessment(&again); err != nil {
+			t.Fatalf("idempotent ensure: %v", err)
+		}
+		if again.AssessmentID != a.ID || again.AssessmentHash != a.AssessmentHash {
+			t.Fatalf("anchors = %q/%q, want %q/%q", again.AssessmentID, again.AssessmentHash, a.ID, a.AssessmentHash)
+		}
+		assertPersistedUnchanged(raw)
+	})
+
+	t.Run("valid legacy anchors and missing version", func(t *testing.T) {
+		legacy := *job
+		legacy.AssessmentID = ""
+		legacy.AssessmentHash = ""
+		legacy.Version = 0 // legacy record before archived pipeline version
+		if err := d.ensureRevisionAssessment(&legacy); err != nil {
+			t.Fatalf("valid legacy ensure: %v", err)
+		}
+		if legacy.AssessmentID != a.ID || legacy.AssessmentHash != a.AssessmentHash {
+			t.Fatalf("legacy anchors = %q/%q, want %q/%q", legacy.AssessmentID, legacy.AssessmentHash, a.ID, a.AssessmentHash)
+		}
+		assertPersistedUnchanged(raw)
+	})
 }

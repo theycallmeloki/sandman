@@ -437,6 +437,7 @@ func (d *daemon) datasetJourney(p journeyParams) (client.DatasetJourney, error) 
 	out.Summary = &summary
 	out.Reproducible = journeyReproducibleFor(ctx, state, &out, pinnedSnapshot, p.snapshot, p.destinationCommit)
 	out.IncidentSummary = assessment.IncidentSummary(&out, p.dashboardOrigin)
+	out.FieldSemantics = d.journeyFieldSemantics(ctx)
 	return out, nil
 }
 

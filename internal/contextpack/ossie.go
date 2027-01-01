@@ -1433,11 +1433,27 @@ func convertOssieRelationship(sourcePath, concept string, rel *ossieRelationship
 		From:         concept,
 		Predicate:    rel.Name,
 		To:           to,
+		Cardinality:  ossieRelationCardinality(rel.Multiplicity),
 		ValidatedBy:  sourcePath + "#" + concept + "." + rel.Name,
 		Note:         rel.Description,
 		Roles:        roles,
 		Multiplicity: rel.Multiplicity,
 		Verbalizes:   verbalizes,
+	}
+}
+
+// ossieRelationCardinality maps an Ossie relationship multiplicity to the
+// context/v1 upper bound on the declaring subject's entries for the predicate.
+// Both ManyToOne and OneToOne mean one target per declaring instance; the
+// reverse direction of OneToOne is not expressible without a declared
+// reciprocal predicate, which Ossie multiplicity does not name. An omitted
+// multiplicity leaves the relation unconstrained.
+func ossieRelationCardinality(multiplicity string) string {
+	switch multiplicity {
+	case "ManyToOne", "OneToOne":
+		return CardinalityOne
+	default:
+		return ""
 	}
 }
 

@@ -27,6 +27,7 @@ var architectureBoundaryPackages = []string{
 	"internal/transactions",
 	"internal/recovery",
 	"internal/retention",
+	"internal/logs",
 	"internal/publication",
 	"internal/project",
 	"internal/workspace",

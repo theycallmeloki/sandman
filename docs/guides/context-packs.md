@@ -414,8 +414,18 @@ Conversion and validation rules:
   concept for a unary relationship), `validatedBy` is
   `<document>#<Concept>.<relationship>`, `note` is the relationship
   description, and explicit roles, `multiplicity`, and `verbalizes` are
-  preserved as optional metadata. Multiplicity is metadata for now; cardinality
-  constraint enforcement is separate work.
+  preserved as optional metadata.
+- Ossie `multiplicity` maps deterministically to relation `cardinality`:
+  both `ManyToOne` (many declaring instances to one role instance) and
+  `OneToOne` (one declaring instance to one role instance) set `cardinality`
+  to `one`, so a subject with more than one entry for the predicate is
+  invalid under `context validate` and `context coverage`. An omitted
+  multiplicity leaves `cardinality` unconstrained. `multiplicity` is still
+  preserved as metadata.
+- `inverse` is not derived from multiplicity: Ossie multiplicity does not name
+  a reciprocal predicate, and a `OneToOne` reverse constraint cannot be
+  expressed without one. Declare `inverse` explicitly in `relations.json` (or
+  the pack's relation declaration) when reciprocity should be enforced.
 - Ontology validation checks unique concept and relationship names, unknown
   `extends` and type mismatches, `extends` cycles, `identify_by` references and
   binary arity, role concept references and duplicate role names, multiplicity

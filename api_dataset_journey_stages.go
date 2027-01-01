@@ -289,7 +289,7 @@ func (d *daemon) buildJourneyState(ctx journeyResolvedContext, p journeyParams) 
 			rec = r
 		}
 		if rec == nil {
-			if all, _ := d.scanJobRecsBounded(); all != nil {
+			if all, _ := d.scanJobRecsBounded(focusJob); all != nil {
 				for i := range all {
 					if all[i].OutputCommit == focusJob {
 						if r, err := d.loadJobRec(all[i].ID); err == nil && r != nil {

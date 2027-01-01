@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const ossieTestOntology = `version: "0.3.0.dev0"
@@ -196,6 +197,12 @@ func TestImportOssieValidConversion(t *testing.T) {
 	if worksIn.To != "Department" || worksIn.Multiplicity != "ManyToOne" {
 		t.Fatalf("works_in = %+v", worksIn)
 	}
+	if worksIn.Cardinality != CardinalityOne || worksIn.Inverse != "" {
+		t.Fatalf("works_in constraints = cardinality %q inverse %q, want one and empty", worksIn.Cardinality, worksIn.Inverse)
+	}
+	if nr := relations["Employee.nr"]; nr.Multiplicity != "OneToOne" || nr.Cardinality != CardinalityOne || nr.Inverse != "" {
+		t.Fatalf("nr = %+v, want OneToOne mapped to cardinality one without inverse", nr)
+	}
 	if len(worksIn.Roles) != 1 || worksIn.Roles[0] != (RelationRole{Name: "Department", Concept: "Department"}) {
 		t.Fatalf("works_in roles = %#v", worksIn.Roles)
 	}
@@ -212,6 +219,9 @@ func TestImportOssieValidConversion(t *testing.T) {
 	regrettable := relations["ExitEvent.regrettable"]
 	if regrettable.To != "ExitEvent" || len(regrettable.Roles) != 0 {
 		t.Fatalf("unary regrettable = %+v", regrettable)
+	}
+	if regrettable.Cardinality != "" || regrettable.Inverse != "" {
+		t.Fatalf("regrettable constraints = cardinality %q inverse %q, want unconstrained", regrettable.Cardinality, regrettable.Inverse)
 	}
 
 	if len(imp.Mappings) != 4 {
@@ -266,6 +276,99 @@ func TestImportOssieValidConversion(t *testing.T) {
 	}
 	if len(mini.Terms) != 1 || mini.Terms[0].ID != "Code" || len(mini.Terms[0].Synonyms) != 1 {
 		t.Fatalf("json terms = %#v", mini.Terms)
+	}
+}
+
+func TestImportedOssieMultiplicityConstraints(t *testing.T) {
+	dir, ontologyPath, _ := ossieTestFiles(t, ossieTestOntology, "")
+	imp, err := ImportOssie(OssieImportOptions{OntologyPaths: []string{ontologyPath}, BaseDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relations := make(map[string]RelationDecl, len(imp.Relations))
+	for _, rel := range imp.Relations {
+		relations[rel.From+"."+rel.Predicate] = rel
+	}
+	for _, key := range []string{"Employee.works_in", "Employee.nr", "Employee.reports_to"} {
+		rel := relations[key]
+		if rel.Cardinality != CardinalityOne || rel.Multiplicity == "" {
+			t.Fatalf("%s = %+v, want cardinality one with preserved multiplicity", key, rel)
+		}
+		if rel.Inverse != "" {
+			t.Fatalf("%s inverse = %q, want not derived", key, rel.Inverse)
+		}
+	}
+	if rel := relations["ExitEvent.exit_date"]; rel.Cardinality != CardinalityOne {
+		t.Fatalf("ExitEvent.exit_date cardinality = %q, want one", rel.Cardinality)
+	}
+
+	p := &Pack{
+		SchemaVersion: SchemaVersion,
+		Grades:        []Grade{{ID: "unknown", Rank: 0}, {ID: "observed", Rank: 2}},
+		SubjectTypes:  []string{"Employee", "Department", "EmployeeNumber"},
+		Requirements: []Requirement{
+			{ID: "employee.works_in", AppliesTo: "Employee", Kind: KindRelation, Predicate: "works_in", Weight: 1},
+			{ID: "employee.nr", AppliesTo: "Employee", Kind: KindRelation, Predicate: "nr", Weight: 1},
+			{ID: "employee.reports_to", AppliesTo: "Employee", Kind: KindRelation, Predicate: "reports_to", Weight: 1},
+		},
+		Dir: t.TempDir(),
+	}
+	p, err = imp.ApplyTo(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConstraintSubject(t, p, "e-good", "Employee",
+		`{"works_in":[{"id":"d1"}],"nr":[{"id":"n1"}],"reports_to":[{"id":"e2"}]}`)
+	writeConstraintSubject(t, p, "e-bad", "Employee",
+		`{"works_in":[{"id":"d1"},{"id":"d2"}],"nr":[{"id":"n1"},{"id":"n2"}],"reports_to":[{"id":"e2"}]}`)
+
+	asOf := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	good, err := LoadSubject(filepath.Join(p.Dir, "subjects", "e-good.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := Evaluate(p, good, asOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range report.Items {
+		if item.Status != StatusSatisfied {
+			t.Fatalf("good subject item = %#v, want satisfied", item)
+		}
+	}
+
+	bad, err := LoadSubject(filepath.Join(p.Dir, "subjects", "e-bad.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err = Evaluate(p, bad, asOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Invalid != 2 {
+		t.Fatalf("invalid = %d, want 2: %#v", report.Invalid, report.Items)
+	}
+	for _, item := range report.Items {
+		switch item.ID {
+		case "employee.works_in", "employee.nr":
+			if item.Status != StatusInvalid || !strings.Contains(item.Reason, "cardinality") {
+				t.Fatalf("item = %#v, want cardinality invalid", item)
+			}
+		default:
+			if item.Status != StatusSatisfied {
+				t.Fatalf("item = %#v, want satisfied", item)
+			}
+		}
+	}
+
+	diags := p.ValidateSubjects()
+	if len(diags) != 2 {
+		t.Fatalf("diagnostics = %#v, want two cardinality violations", diags)
+	}
+	for _, d := range diags {
+		if d.Path != "subjects/e-bad.json" || d.Code != CodeRelationCardinality {
+			t.Fatalf("diagnostic = %#v, want e-bad cardinality", d)
+		}
 	}
 }
 
