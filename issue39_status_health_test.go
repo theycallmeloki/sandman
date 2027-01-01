@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,6 +97,65 @@ func TestJobListingRebuildDeadlineReturnsExplicitUnavailable(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "job_listing_unavailable") {
 		t.Fatalf("error body missing stable code: %s", rec.Body.String())
+	}
+}
+
+// TestJobListingConcurrentRebuildDeadlineReturns503 pins a listing racing a
+// blocked rebuild: the HTTP handler respects its request budget and returns
+// an explicit 503 without waiting for the rebuild to release.
+func TestJobListingConcurrentRebuildDeadlineReturns503(t *testing.T) {
+	state := t.TempDir()
+	d := &daemon{state: state, running: map[string]*runningJob{}}
+	d.runtime()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	d.runtime().jobIndex = jobindex.New(filepath.Join(state, "indexes", "jobs.jsonl"), jobindex.Sources{
+		Scan: func() (map[string]client.Job, error) {
+			once.Do(func() { close(started) })
+			<-release
+			return map[string]client.Job{}, nil
+		},
+	})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+
+	first := httptest.NewRecorder()
+	firstDone := make(chan struct{})
+	go func() {
+		hErr(d.listJobsH).ServeHTTP(first, httptest.NewRequest("GET", "/api/v1/jobs", nil))
+		close(firstDone)
+	}()
+	<-started
+
+	rec := httptest.NewRecorder()
+	hErr(d.listJobsH).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/jobs", nil))
+	if rec.Code != 503 {
+		t.Fatalf("status = %d, want 503; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "job_listing_unavailable") {
+		t.Fatalf("error body missing stable code: %s", rec.Body.String())
+	}
+	select {
+	case <-firstDone:
+		t.Fatal("first request finished before rebuild release")
+	default:
+	}
+
+	released = true
+	close(release)
+	<-firstDone
+	if first.Code != 200 {
+		t.Fatalf("first status = %d, want 200; body=%s", first.Code, first.Body.String())
+	}
+	normal := httptest.NewRecorder()
+	hErr(d.listJobsH).ServeHTTP(normal, httptest.NewRequest("GET", "/api/v1/jobs", nil))
+	if normal.Code != 200 {
+		t.Fatalf("normal status = %d, want 200; body=%s", normal.Code, normal.Body.String())
 	}
 }
 
