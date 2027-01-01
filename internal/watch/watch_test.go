@@ -1039,7 +1039,10 @@ func TestRunnerReconcilesMissedEventsPeriodically(t *testing.T) {
 	}
 	cancel()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("runner did not stop")
 	}
@@ -1085,7 +1088,10 @@ func TestRunnerPollSynthesizesChangeEvents(t *testing.T) {
 	}
 	cancel()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("runner did not stop")
 	}

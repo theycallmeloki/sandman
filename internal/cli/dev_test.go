@@ -862,14 +862,16 @@ func startDevHelper(t *testing.T, dir string, args ...string) *devHelperProc {
 		_ = syscall.Kill(-pgid, syscall.SIGTERM)
 		waited := false
 		select {
-		case <-p.waitCh:
+		case err := <-p.waitCh:
+			_ = err
 			waited = true
 		case <-time.After(2 * time.Second):
 		}
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		if !waited {
 			select {
-			case <-p.waitCh:
+			case err := <-p.waitCh:
+				_ = err
 			case <-time.After(time.Second):
 			}
 		}
