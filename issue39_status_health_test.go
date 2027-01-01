@@ -1,0 +1,178 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"sandman/client"
+	"sandman/internal/disposition"
+	jobindex "sandman/internal/jobs/index"
+)
+
+// TestJobListingExistenceValidationSkipsFullRecordReads pins the bounded
+// listing path: a lightweight page validates record existence (so a removed
+// record is still detected as a ghost) without decoding every job record,
+// which scales with the per-job datum payload on large pipelines.
+func TestJobListingExistenceValidationSkipsFullRecordReads(t *testing.T) {
+	d := &daemon{state: t.TempDir(), running: map[string]*runningJob{}}
+	base := time.Now().UTC().Add(-time.Hour)
+	for i := range 3 {
+		writeDirectJob(t, d, makeJobRec(fmt.Sprintf("j%02d", i), "p", stateSuccess, i, base))
+	}
+	if err := d.jobIndex().Ensure(); err != nil {
+		t.Fatalf("build job index: %v", err)
+	}
+	before := d.runtime().jobRecordLoads.Load()
+
+	rec := httptest.NewRecorder()
+	if err := d.listJobsH(rec, httptest.NewRequest("GET", "/api/v1/jobs", nil)); err != nil {
+		t.Fatalf("listJobsH: %v", err)
+	}
+	if got := d.runtime().jobRecordLoads.Load(); got != before {
+		t.Fatalf("lightweight listing loaded %d job record(s), want 0", got-before)
+	}
+	var jobs []client.Job
+	if err := json.Unmarshal(rec.Body.Bytes(), &jobs); err != nil {
+		t.Fatalf("decode listing: %v", err)
+	}
+	if len(jobs) != 3 {
+		t.Fatalf("listing returned %d jobs, want 3", len(jobs))
+	}
+
+	// A removed authoritative record is still detected and pruned as a ghost
+	// by the existence check.
+	if err := os.RemoveAll(d.jobDir("j01")); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	if err := d.listJobsH(rec, httptest.NewRequest("GET", "/api/v1/jobs", nil)); err != nil {
+		t.Fatalf("listJobsH after removal: %v", err)
+	}
+	if got := d.runtime().jobRecordLoads.Load(); got != before {
+		t.Fatalf("ghost validation loaded %d job record(s), want 0", got-before)
+	}
+	var after []client.Job
+	if err := json.Unmarshal(rec.Body.Bytes(), &after); err != nil {
+		t.Fatalf("decode listing after removal: %v", err)
+	}
+	if len(after) != 2 {
+		t.Fatalf("listing after removal returned %d jobs, want 2: %v", len(after), listIDs(after))
+	}
+	for _, j := range after {
+		if j.ID == "j01" {
+			t.Fatal("removed job remained in the listing")
+		}
+	}
+}
+
+// TestJobListingRebuildDeadlineReturnsExplicitUnavailable pins the bounded
+// rebuild failure mode: when the index cannot be built within the request
+// budget the handler returns an explicit 503 instead of blocking on the
+// full job history.
+func TestJobListingRebuildDeadlineReturnsExplicitUnavailable(t *testing.T) {
+	state := t.TempDir()
+	d := &daemon{state: state, running: map[string]*runningJob{}}
+	d.runtime()
+	d.runtime().jobIndex = jobindex.New(filepath.Join(state, "indexes", "jobs.jsonl"), jobindex.Sources{
+		ScanWithin: func(time.Time) (map[string]client.Job, error) {
+			return nil, context.DeadlineExceeded
+		},
+		Scan: func() (map[string]client.Job, error) {
+			return map[string]client.Job{}, nil
+		},
+	})
+
+	rec := httptest.NewRecorder()
+	hErr(d.listJobsH).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/jobs", nil))
+	if rec.Code != 503 {
+		t.Fatalf("status = %d, want 503; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "job_listing_unavailable") {
+		t.Fatalf("error body missing stable code: %s", rec.Body.String())
+	}
+}
+
+// TestHealthReportDeadlineReturnsExplicitPartial pins the health fail-open
+// contract: once the scan budget is exhausted the report still returns, but
+// dependent indicators are unknown and the incompleteness is an explicit
+// issue (status degraded, never healthy-as-if-complete).
+func TestHealthReportDeadlineReturnsExplicitPartial(t *testing.T) {
+	d := newHealthTestDaemon(t)
+	dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "complete"}, "")
+
+	rep, err := d.healthReportWithin(time.Now().UTC(), time.Now().Add(-time.Second))
+	if err != nil {
+		t.Fatalf("healthReportWithin: %v", err)
+	}
+	if rep.ReclaimableStorage.Known {
+		t.Fatalf("expired scan reported reclaimable storage known: %+v", rep.ReclaimableStorage)
+	}
+	if rep.ProducerDispositions.Known {
+		t.Fatalf("expired scan reported producer dispositions known: %+v", rep.ProducerDispositions)
+	}
+	found := false
+	for _, issue := range rep.Issues {
+		if issue.Code == "health_scan_incomplete" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expired scan missing health_scan_incomplete issue: %+v", rep.Issues)
+	}
+	if rep.Status != client.HealthStatusDegraded {
+		t.Fatalf("expired scan status = %q, want degraded", rep.Status)
+	}
+
+	// A normal small-state report is complete and carries no such issue.
+	normal, err := d.healthReport(time.Now().UTC())
+	if err != nil {
+		t.Fatalf("healthReport: %v", err)
+	}
+	if !normal.ReclaimableStorage.Known || !normal.ProducerDispositions.Known {
+		t.Fatalf("normal report indicators unknown: reclaim=%+v dispositions=%+v", normal.ReclaimableStorage, normal.ProducerDispositions)
+	}
+	for _, issue := range normal.Issues {
+		if issue.Code == "health_scan_incomplete" {
+			t.Fatalf("normal report marked incomplete: %+v", normal.Issues)
+		}
+	}
+}
+
+// TestHealthDoesNotLoadJobRecordsForDispositionAnchors pins the health path
+// off full job-record loads: with the job index warm, disposition anchor
+// verification uses the index projection instead of reading each (possibly
+// huge) job record.
+func TestHealthDoesNotLoadJobRecordsForDispositionAnchors(t *testing.T) {
+	d := newHealthTestDaemon(t)
+	const jobID = "job-health-anchor"
+	cm := dispositionTestCommit(t, d, "out", defaultBranch, map[string]string{"r.txt": "complete"}, jobID)
+	mustSaveDisposition(t, d, dispositionLifecycleRecord(t, "out", cm.ID, jobID, nil,
+		disposition.CompletenessComplete, disposition.PubPublished, disposition.LifecycleFinished,
+		"producer_complete", nil))
+	writeDirectJob(t, d, jobRec{
+		ID: jobID, Pipeline: "out", State: stateSuccess,
+		Started: now(), Finished: now(), OutputCommit: cm.ID,
+	})
+	if err := d.jobIndex().Ensure(); err != nil {
+		t.Fatalf("build job index: %v", err)
+	}
+	before := d.runtime().jobRecordLoads.Load()
+	rep, err := d.healthReport(time.Now().UTC())
+	if err != nil {
+		t.Fatalf("healthReport: %v", err)
+	}
+	if got := d.runtime().jobRecordLoads.Load(); got != before {
+		t.Fatalf("health loaded %d full job record(s), want 0", got-before)
+	}
+	diag := rep.ProducerDispositions
+	if diag.Valid != 1 || diag.Conflict != 0 || diag.Missing != 0 {
+		t.Fatalf("producer dispositions = %+v, want valid=1 conflict=0 missing=0", diag)
+	}
+}

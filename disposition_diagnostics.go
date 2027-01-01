@@ -9,10 +9,14 @@ package main
 // host-private paths.
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"sandman/client"
 	"sandman/internal/disposition"
@@ -114,6 +118,13 @@ func (s *dispositionDiagnosticSummary) addSample(sample client.DispositionDiagno
 		sample.OutputCommit = ""
 	}
 	s.out.Samples = append(s.out.Samples, sample)
+}
+
+// dispositionUnavailableRemediations returns the explicit remediation list
+// used when disposition diagnostics could not complete (including budget
+// exhaustion): unknown is never reported as healthy/complete.
+func dispositionUnavailableRemediations() []client.DispositionRemediation {
+	return []client.DispositionRemediation{dispositionDiagnosticRemediations[dispositionDiagCodeUnavailable]}
 }
 
 func (s *dispositionDiagnosticSummary) finish() client.ProducerDispositionDiagnostics {
@@ -282,20 +293,30 @@ func dispositionDiagIssueMessage(code string) string {
 }
 
 // dispositionDiagnostics computes the bounded read-only disposition coverage
-// summary for the daemon state directory.
+// summary for the daemon state directory within the default health scan
+// budget.
 func (d *daemon) dispositionDiagnostics() client.ProducerDispositionDiagnostics {
+	return d.dispositionDiagnosticsWithin(newHealthScanWindow(time.Now().Add(healthScanBudget)))
+}
+
+func (d *daemon) dispositionDiagnosticsWithin(budget *healthScanWindow) client.ProducerDispositionDiagnostics {
 	s := newDispositionDiagnosticSummary()
 	if d == nil || strings.TrimSpace(d.state) == "" {
 		s.out.Known = false
 		s.addRemediation(dispositionDiagCodeUnavailable)
 		return s.finish()
 	}
-	repoNames, commitsByRepo, err := d.readStorageRepoCommits()
-	if err != nil {
+	repoNames, commitsByRepo, complete, err := d.readDispositionCommitMetadata(budget)
+	if err != nil || !complete {
 		s.out.Known = false
 		s.addRemediation(dispositionDiagCodeUnavailable)
 		return s.finish()
 	}
+	// Read the durable job index if present so anchor checks use the
+	// lightweight projection instead of loading large job records. A
+	// missing/corrupt index is never rebuilt here; the fallback loader
+	// handles those rare cases.
+	_ = d.jobIndex().LoadReadOnlyWithin(budget.deadline)
 
 	type managedCommit struct {
 		repo string
@@ -304,6 +325,11 @@ func (d *daemon) dispositionDiagnostics() client.ProducerDispositionDiagnostics 
 	commitsByID := map[string]*storageCommitAttr{}
 	var managed []managedCommit
 	for _, repo := range repoNames {
+		if budget.expired() {
+			s.out.Known = false
+			s.addRemediation(dispositionDiagCodeUnavailable)
+			return s.finish()
+		}
 		commits := append([]*storageCommitAttr{}, commitsByRepo[repo]...)
 		sort.Slice(commits, func(i, j int) bool { return commits[i].ID < commits[j].ID })
 		for _, cm := range commits {
@@ -345,7 +371,12 @@ func (d *daemon) dispositionDiagnostics() client.ProducerDispositionDiagnostics 
 			}, dispositionDiagCodeUnreadable)
 		}
 	} else {
-		for _, entry := range entries {
+		for i, entry := range entries {
+			if i%256 == 0 && budget.expired() {
+				s.out.Known = false
+				s.addRemediation(dispositionDiagCodeUnavailable)
+				return s.finish()
+			}
 			name := entry.Name()
 			if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".tmp") {
 				continue
@@ -376,6 +407,11 @@ func (d *daemon) dispositionDiagnostics() client.ProducerDispositionDiagnostics 
 	}
 
 	for _, mc := range managed {
+		if budget.expired() {
+			s.out.Known = false
+			s.addRemediation(dispositionDiagCodeUnavailable)
+			return s.finish()
+		}
 		s.out.Managed++
 		scan := d.scanPromotionDispositions(mc.repo, mc.cm.ID)
 		path := dispositionDiagnosticPath(mc.cm.ID, "")
@@ -427,21 +463,25 @@ func (d *daemon) dispositionDiagnostics() client.ProducerDispositionDiagnostics 
 			}, remedCode)
 		}
 		if !issueSeen["conflict"] && mc.cm.ManagedJobID != "" {
-			if job, jerr := d.loadJobRec(mc.cm.ManagedJobID); jerr == nil && job != nil {
-				if reason := dispositionDiagnosticJobAnchorConflict(job, mc.cm, scan.Valid); reason != "" {
-					issueSeen["conflict"] = true
-					unverified = true
-					s.out.Conflict++
-					s.addSample(client.DispositionDiagnosticSample{
-						Repo:         mc.repo,
-						OutputCommit: mc.cm.ID,
-						JobID:        mc.cm.ManagedJobID,
-						Code:         dispositionDiagCodeConflict,
-						Severity:     dispositionDiagSeverityViolation,
-						Path:         path,
-						Message:      reason,
-					}, dispositionDiagCodeConflict)
-				}
+			var reason string
+			if job, ok := d.jobIndex().Lookup(mc.cm.ManagedJobID); ok {
+				reason = dispositionDiagnosticJobAnchorConflictFields(job.OutputCommit, job.DispositionID, job.DispositionHash, mc.cm, scan.Valid)
+			} else if job, jerr := d.loadJobRec(mc.cm.ManagedJobID); jerr == nil && job != nil {
+				reason = dispositionDiagnosticJobAnchorConflict(job, mc.cm, scan.Valid)
+			}
+			if reason != "" {
+				issueSeen["conflict"] = true
+				unverified = true
+				s.out.Conflict++
+				s.addSample(client.DispositionDiagnosticSample{
+					Repo:         mc.repo,
+					OutputCommit: mc.cm.ID,
+					JobID:        mc.cm.ManagedJobID,
+					Code:         dispositionDiagCodeConflict,
+					Severity:     dispositionDiagSeverityViolation,
+					Path:         path,
+					Message:      reason,
+				}, dispositionDiagCodeConflict)
 			}
 		}
 		for _, rec := range scan.Valid {
@@ -510,14 +550,104 @@ func (d *daemon) dispositionDiagnostics() client.ProducerDispositionDiagnostics 
 	return s.finish()
 }
 
+// readDispositionCommitMetadata reads the commit-record fields disposition
+// diagnostics needs without decoding the large per-file ops/files arrays.
+// It is bounded by the health scan budget.
+func (d *daemon) readDispositionCommitMetadata(budget *healthScanWindow) ([]string, map[string][]*storageCommitAttr, bool, error) {
+	reposDir := filepath.Join(d.state, stateinventory.RootRepos)
+	entries, err := os.ReadDir(reposDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, map[string][]*storageCommitAttr{}, true, nil
+		}
+		return nil, nil, false, fmt.Errorf("disposition: repos: %w", err)
+	}
+	var repos []string
+	byRepo := map[string][]*storageCommitAttr{}
+	for _, e := range entries {
+		if budget.expired() {
+			return nil, nil, false, nil
+		}
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		repos = append(repos, e.Name())
+		commitsDir := filepath.Join(reposDir, e.Name(), "commits")
+		commits, err := os.ReadDir(commitsDir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, nil, false, fmt.Errorf("disposition: repo %s: %w", e.Name(), err)
+		}
+		for _, ce := range commits {
+			if budget.expired() {
+				return nil, nil, false, nil
+			}
+			if ce.IsDir() || !strings.HasSuffix(ce.Name(), ".json") {
+				continue
+			}
+			p := filepath.Join(commitsDir, ce.Name())
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return nil, nil, false, fmt.Errorf("disposition: commit %s/%s: %w", e.Name(), ce.Name(), err)
+			}
+			var rec struct {
+				ID              string `json:"id"`
+				Repo            string `json:"repo"`
+				Branch          string `json:"branch"`
+				CreatedAt       string `json:"createdAt,omitempty"`
+				Finished        bool   `json:"finished"`
+				Lifecycle       string `json:"lifecycle,omitempty"`
+				ManagedJobID    string `json:"managedJobId,omitempty"`
+				ManagedPipeline string `json:"managedPipeline,omitempty"`
+			}
+			if err := json.Unmarshal(b, &rec); err != nil {
+				return nil, nil, false, fmt.Errorf("disposition: commit %s/%s: %w", e.Name(), ce.Name(), err)
+			}
+			attr := &storageCommitAttr{
+				ID:              rec.ID,
+				Repo:            rec.Repo,
+				Branch:          rec.Branch,
+				CreatedAt:       rec.CreatedAt,
+				Finished:        rec.Finished,
+				Lifecycle:       rec.Lifecycle,
+				ManagedJobID:    rec.ManagedJobID,
+				ManagedPipeline: rec.ManagedPipeline,
+			}
+			if attr.ID == "" {
+				attr.ID = strings.TrimSuffix(ce.Name(), ".json")
+			}
+			if attr.Repo == "" {
+				attr.Repo = e.Name()
+			}
+			if attr.CreatedAt == "" {
+				if info, err := ce.Info(); err == nil {
+					attr.CreatedAt = info.ModTime().UTC().Format(time.RFC3339Nano)
+				}
+			}
+			byRepo[e.Name()] = append(byRepo[e.Name()], attr)
+		}
+	}
+	sort.Strings(repos)
+	return repos, byRepo, true, nil
+}
+
 func dispositionDiagnosticJobAnchorConflict(job *jobRec, cm *storageCommitAttr, valid []*disposition.Record) string {
-	if job == nil || cm == nil {
+	if job == nil {
 		return ""
 	}
-	if job.OutputCommit != "" && job.OutputCommit != cm.ID {
+	return dispositionDiagnosticJobAnchorConflictFields(job.OutputCommit, job.DispositionID, job.DispositionHash, cm, valid)
+}
+
+func dispositionDiagnosticJobAnchorConflictFields(outputCommit, dispositionID, dispositionHash string, cm *storageCommitAttr, valid []*disposition.Record) string {
+	if cm == nil {
+		return ""
+	}
+	if outputCommit != "" && outputCommit != cm.ID {
 		return "producing job record outputCommit does not match the managed output revision"
 	}
-	if job.DispositionID == "" && job.DispositionHash == "" {
+	if dispositionID == "" && dispositionHash == "" {
 		return ""
 	}
 	if len(valid) == 0 {
@@ -529,8 +659,8 @@ func dispositionDiagnosticJobAnchorConflict(job *jobRec, cm *storageCommitAttr, 
 		if rec == nil {
 			continue
 		}
-		if (job.DispositionID == "" || job.DispositionID == rec.ID) &&
-			(job.DispositionHash == "" || job.DispositionHash == rec.RecordHash) {
+		if (dispositionID == "" || dispositionID == rec.ID) &&
+			(dispositionHash == "" || dispositionHash == rec.RecordHash) {
 			return ""
 		}
 	}

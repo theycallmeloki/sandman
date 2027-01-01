@@ -8,20 +8,35 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"time"
 
 	"sandman/client"
 )
 
-// Sources supplies job and pipeline data. Scan is used only for rebuilds.
+// ErrDeadlineExceeded reports that an index load/rebuild or page validation
+// ran out of its caller-supplied time budget. Callers map it to an explicit
+// unavailable result instead of blocking indefinitely on a large history.
+var ErrDeadlineExceeded = errors.New("job index operation exceeded its deadline")
+
+// Sources supplies job and pipeline data. Scan is used only for rebuilds;
+// ScanWithin is the optional bounded variant. Load reads an authoritative
+// record for a full listing; Exists validates a lightweight page member
+// without reading its (potentially large) record payload.
 type Sources struct {
 	Scan            func() (map[string]client.Job, error)
+	ScanWithin      func(deadline time.Time) (map[string]client.Job, error)
 	Load            func(id string, full bool) (client.Job, error)
+	Exists          func(id string) bool
 	RequirePipeline func(string) error
 	Versions        func(string) map[string]int
 }
 
 func New(path string, src Sources) *Index { return &Index{path: path, src: src} }
-func (idx *Index) Path() string           { return idx.path }
+
+func expiredDeadline(deadline time.Time) bool {
+	return !deadline.IsZero() && !time.Now().Before(deadline)
+}
+func (idx *Index) Path() string { return idx.path }
 
 // Lookup returns a projection from an already loaded index.
 func (idx *Index) Lookup(id string) (client.Job, bool) {
