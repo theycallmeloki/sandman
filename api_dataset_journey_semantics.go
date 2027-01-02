@@ -45,40 +45,7 @@ func (d *daemon) journeyFieldSemantics(ctx journeyResolvedContext) []client.Data
 		return nil
 	}
 
-	type resolvedContract struct {
-		rec client.ContractRecord
-		doc *client.DatasetContract
-		ok  bool
-	}
-	resolvedDocs := make(map[string]resolvedContract)
-	resolve := func(ref string) resolvedContract {
-		if got, seen := resolvedDocs[ref]; seen {
-			return got
-		}
-		got := resolvedContract{}
-		if rec, rerr := store.Resolve(ref); rerr == nil {
-			if doc, derr := decodeContractRecordDoc(rec); derr == nil && doc.Schema != nil {
-				got = resolvedContract{rec: rec, doc: doc, ok: true}
-			}
-		}
-		resolvedDocs[ref] = got
-		return got
-	}
-	for i := range prof.Tables {
-		table := &prof.Tables[i]
-		if table.Path == "" {
-			continue
-		}
-		chosen := dataset.ProfileContractBinding(bindings, table.Path)
-		if chosen == nil {
-			continue
-		}
-		got := resolve(chosen.Contract)
-		if !got.ok {
-			continue
-		}
-		dataset.ApplyProfileContractSemantics(table, got.rec, got.doc)
-	}
+	applyProfileContractSemantics(&prof, bindings, store)
 
 	var out []client.DatasetJourneyFieldSemantics
 	for _, table := range prof.Tables {

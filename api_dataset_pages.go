@@ -83,9 +83,10 @@ func (d *daemon) datasetProfileH(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// profileContractStore is the narrow contract-store surface used by profile
-// semantics: repo/branch binding lookup and exact contract resolution.
-type profileContractStore interface {
+// datasetContractStore is the narrow contract-store surface used by dataset
+// profile and journey semantics: repo/branch binding lookup and exact
+// contract resolution.
+type datasetContractStore interface {
 	BindingsFor(repo, branch, glob string) ([]client.ContractBinding, error)
 	Resolve(ref string) (client.ContractRecord, error)
 }
@@ -102,17 +103,32 @@ func (d *daemon) attachProfileContractSemantics(prof *client.DatasetProfile) {
 }
 
 // attachProfileContractSemanticsWith lists the profile's repo/branch bindings
-// once, resolves each distinct bound contract ref at most once, and projects
-// field metadata with the pure internal/dataset helpers.
-func attachProfileContractSemanticsWith(prof *client.DatasetProfile, store profileContractStore) {
+// once, then applies shared contract enrichment.
+func attachProfileContractSemanticsWith(prof *client.DatasetProfile, store datasetContractStore) {
+	if prof == nil || len(prof.Tables) == 0 {
+		return
+	}
 	bindings, err := store.BindingsFor(prof.Revision.Repo, dataset.EffectiveBranch(prof.Revision.Branch), "")
 	if err != nil {
 		return
 	}
-	type resolvedProfileContract struct {
-		rec client.ContractRecord
-		doc *client.DatasetContract
-		ok  bool
+	applyProfileContractSemantics(prof, bindings, store)
+}
+
+type resolvedProfileContract struct {
+	rec client.ContractRecord
+	doc *client.DatasetContract
+	ok  bool
+}
+
+// applyProfileContractSemantics enriches prof tables from already-listed
+// repo/branch bindings: each table selects its binding with the pure
+// internal/dataset helper, each distinct contract ref resolves at most once,
+// and field metadata is projected onto matching columns. Shared by dataset
+// profile and journey field semantics.
+func applyProfileContractSemantics(prof *client.DatasetProfile, bindings []client.ContractBinding, store datasetContractStore) {
+	if prof == nil || len(prof.Tables) == 0 || len(bindings) == 0 || store == nil {
+		return
 	}
 	resolved := make(map[string]resolvedProfileContract)
 	resolve := func(ref string) resolvedProfileContract {
