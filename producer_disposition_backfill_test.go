@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/assessment"
 	"sandman/internal/disposition"
 	"sandman/internal/migrations"
 	"sandman/internal/quality"
@@ -280,7 +281,7 @@ func TestProducerDispositionBackfillMissingProducerNegativeEvidence(t *testing.T
 		if err != nil {
 			t.Fatalf("build assessment: %v", err)
 		}
-		if _, err := d.saveRevisionAssessment(&a); err != nil {
+		if _, err := assessment.Save(assessment.Root(d.state), &a); err != nil {
 			t.Fatalf("save assessment: %v", err)
 		}
 		if err := os.RemoveAll(d.jobDir(job.ID)); err != nil {

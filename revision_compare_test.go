@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/assessment"
 	"sandman/internal/dataset"
 	"sandman/internal/execution"
 	"sandman/internal/quality"
@@ -429,7 +430,7 @@ func TestRevisionCompareMissingEvidenceFailClosedAndExternalRoot(t *testing.T) {
 	job := comparisonJob(t, d, "job-missing", "data", headCommit.ID, "manifest-missing", missingInput, 2,
 		nil, "")
 	comparisonPersistAssessment(t, d, job, stateSuccess)
-	if err := os.Remove(d.assessmentPath(job.ID)); err != nil {
+	if err := os.Remove(assessment.Path(assessment.Root(d.state), job.ID)); err != nil {
 		t.Fatalf("remove persisted assessment: %v", err)
 	}
 

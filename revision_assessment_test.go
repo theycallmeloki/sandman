@@ -170,7 +170,7 @@ func TestRevisionAssessmentSuccessPersistedAndImmutable(t *testing.T) {
 	if err := conflict.Seal(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.saveRevisionAssessment(&conflict); err == nil || !strings.Contains(err.Error(), "integrity conflict") {
+	if _, err := assessment.Save(assessment.Root(d.state), &conflict); err == nil || !strings.Contains(err.Error(), "integrity conflict") {
 		t.Fatalf("conflicting assessment write error = %v, want integrity conflict", err)
 	}
 	_, raw3 := loadPersistedAssessment(t, d, job.ID)
@@ -499,7 +499,7 @@ func TestEnsureRevisionAssessmentRejectsConflictingExistingEvidence(t *testing.T
 		bad.AssessmentID = ""
 		bad.AssessmentHash = ""
 		err := d.ensureRevisionAssessment(&bad)
-		if err == nil || !errors.Is(err, errAssessmentConflict) || !strings.Contains(err.Error(), "output commit") {
+		if err == nil || !errors.Is(err, assessment.ErrConflict) || !strings.Contains(err.Error(), "output commit") {
 			t.Fatalf("error = %v, want output commit integrity conflict", err)
 		}
 		if bad.AssessmentID != "" || bad.AssessmentHash != "" {
@@ -514,7 +514,7 @@ func TestEnsureRevisionAssessmentRejectsConflictingExistingEvidence(t *testing.T
 		bad.AssessmentID = ""
 		bad.AssessmentHash = ""
 		err := d.ensureRevisionAssessment(&bad)
-		if err == nil || !errors.Is(err, errAssessmentConflict) || !strings.Contains(err.Error(), "pipeline version") {
+		if err == nil || !errors.Is(err, assessment.ErrConflict) || !strings.Contains(err.Error(), "pipeline version") {
 			t.Fatalf("error = %v, want pipeline version integrity conflict", err)
 		}
 		if bad.AssessmentID != "" || bad.AssessmentHash != "" {
@@ -529,7 +529,7 @@ func TestEnsureRevisionAssessmentRejectsConflictingExistingEvidence(t *testing.T
 		bad.AssessmentID = ""
 		bad.AssessmentHash = ""
 		err := d.ensureRevisionAssessment(&bad)
-		if err == nil || !errors.Is(err, errAssessmentConflict) || !strings.Contains(err.Error(), "subject repo") {
+		if err == nil || !errors.Is(err, assessment.ErrConflict) || !strings.Contains(err.Error(), "subject repo") {
 			t.Fatalf("error = %v, want subject repo integrity conflict", err)
 		}
 		if bad.AssessmentID != "" || bad.AssessmentHash != "" {

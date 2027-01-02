@@ -52,9 +52,10 @@ var packageImportAllowlist = map[string]map[string]bool{
 		"sandman/internal/store":      true,
 	},
 	"internal/assessment": {
-		"sandman/client":           true,
-		"sandman/internal/project": true,
-		"sandman/internal/quality": true,
+		"sandman/client":                  true,
+		"sandman/internal/project":        true,
+		"sandman/internal/quality":        true,
+		"sandman/internal/stateinventory": true,
 	},
 	"internal/execution": {
 		"sandman/client":         true,

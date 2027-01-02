@@ -1,8 +1,10 @@
 // Package assessment owns the schema-version-1 immutable revision assessment
 // document, its deterministic identity/hash, strict decoding, the pure
-// classification/eligibility rules, and pure projections from durable job,
-// quality, and policy evidence. It performs no I/O and holds no mutable
-// package state; the daemon gathers durable evidence and persists records.
+// classification/eligibility rules, pure projections from durable job,
+// quality, and policy evidence, and the immutable record storage: paths,
+// validated reads, and atomic write-once persistence. It holds no mutable
+// package state; the daemon gathers durable evidence and binds producer
+// identity around these records.
 package assessment
 
 // SchemaVersion is the only revision assessment schema version written or

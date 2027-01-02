@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"sandman/client"
+	"sandman/internal/assessment"
 )
 
 func TestRevisionComparisonDashboardMappingAndCompatibility(t *testing.T) {
@@ -188,7 +189,7 @@ func TestRevisionComparisonDashboardGapsAndNoBaseStates(t *testing.T) {
 	const missingInput = "deadbeefdeadbeef"
 	job := comparisonJob(t, d, "job-review-missing", "data", headCommit.ID, "manifest-review-missing", missingInput, 2, nil, "")
 	comparisonPersistAssessment(t, d, job, stateSuccess)
-	if err := os.Remove(d.assessmentPath(job.ID)); err != nil {
+	if err := os.Remove(assessment.Path(assessment.Root(d.state), job.ID)); err != nil {
 		t.Fatalf("remove persisted assessment: %v", err)
 	}
 

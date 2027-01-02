@@ -34,7 +34,7 @@ quietly acquire an API, runtime, or sibling-subsystem dependency:
 | Package | Allowed `sandman/*` imports | Also forbidden |
 | --- | --- | --- |
 | `internal/revision` | `client`, `internal/assessment`, `internal/provenance`, `internal/store` | `net/http`, `os/exec`, root, `internal/cli`, execution, connectors, scheduler |
-| `internal/assessment` | `client`, `internal/project`, `internal/quality` | `net/http`, `net`, `os/exec`, root, `internal/cli` |
+| `internal/assessment` | `client`, `internal/project`, `internal/quality`, `internal/stateinventory` | `net/http`, `net`, `os/exec`, root, `internal/cli` |
 | `internal/execution` | `client`, `internal/store` | `net/http`, `net`, `os/exec`, root, `internal/cli`, revision, connectors, scheduler |
 | `internal/store` | `client`, `internal/stateinventory` | `net/http`, `net`, `os/exec`, root, `internal/cli`, execution, revision, connectors, scheduler |
 | `internal/connectors` | `client`, `internal/store`, `internal/stateinventory` | `os/exec`, root, `internal/cli`, execution, revision, scheduler |
@@ -220,7 +220,7 @@ Prefer the existing package that owns the behavior:
 | Approvals and promotion risk gates | `internal/approvals`, `internal/promotion` |
 | Replication, federation prototype, and object-store backend contracts | `internal/replication`, `internal/federation`, `internal/objectstore` |
 | Revision comparison resolution, side loading, and assessment derivations | `internal/revision` |
-| Revision assessment schema, canonical sealing, pure classifier, and evidence projections | `internal/assessment` |
+| Revision assessment schema, canonical sealing, pure classifier, evidence projections, and immutable record storage | `internal/assessment` |
 | Source connectors, adapters, checkpoints, and secret references | `internal/connectors` |
 | Scheduler pairing, caches, watchers, transactions, migrations, project apply | `internal/scheduler`, `internal/cache`, `internal/watch`, `internal/transactions`, `internal/migrations`, `internal/project` |
 
@@ -236,12 +236,15 @@ package and its documented extension point rather than widening the seam:
 
 - **Revision assessment (`internal/assessment`).** Owns the schema-version-1
   immutable assessment document, canonical JSON/hash/id derivation, strict
-  decode, pure classification/eligibility rules, and pure evidence projections
-  (datum counts, contract snapshots, quarantine policy/evidence). It performs
-  no I/O and holds no mutable package state; the daemon reads durable job,
-  quality, policy, and artifact evidence and persists sealed records. Extend
+  decode, pure classification/eligibility rules, pure evidence projections
+  (datum counts, contract snapshots, quarantine policy/evidence), and the
+  immutable record storage: state-layout path derivation, validated reads, and
+  atomic write-once persistence. It holds no mutable package state; the daemon
+  gathers durable job, quality, policy, and artifact evidence, binds producer
+  identity/anchors, and orchestrates ensure before terminal settlement. Extend
   projection rules here with only `client`, `internal/project`, and
-  `internal/quality` evidence types; never pass root types or add state reads.
+  `internal/quality` evidence types; never pass root types or add evidence
+  state reads beyond the assessment record directory.
 - **Revision derivations (`internal/revision`).** Read-only, deterministic
   derivations behind revision comparison and dataset assessment surfaces:
   reference resolution, side loading, producer summaries, inputs/pipeline/

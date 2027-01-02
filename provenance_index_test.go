@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"sandman/client"
+	"sandman/internal/assessment"
 	"sandman/internal/migrations"
 	"sandman/internal/provenance"
 	"sandman/internal/quality"
@@ -508,7 +509,7 @@ func TestProvenanceIndexWriteFailureDoesNotFailAuthoritativeWrites(t *testing.T)
 	if _, err := os.Stat(d.provenanceIndexPath()); err == nil {
 		t.Fatal("provenance index unexpectedly exists behind blocked directory")
 	}
-	if _, _, err := d.loadRevisionAssessment(job.ID); err != nil {
+	if _, _, err := assessment.Load(assessment.Root(d.state), job.ID); err != nil {
 		t.Fatalf("authoritative assessment missing after blocked index write: %v", err)
 	}
 	// Remove the blocker: the next lookup rebuilds the derived index from

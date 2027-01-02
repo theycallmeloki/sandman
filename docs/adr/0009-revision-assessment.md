@@ -473,8 +473,10 @@ The implementation fixes exact route/client naming; the contract is:
 
 - `internal/assessment` (or equivalent isolated package) owns the schema
   types, canonical JSON/hash/id derivation, strict decode, pure classifier,
-  evidence digest verification, and legacy-derived evaluator; it performs no
-  I/O. The daemon owns persistence, settlement integration, query
+  evidence digest verification, legacy-derived evaluator, and immutable record
+  storage: path derivation, validated reads, and atomic write-once
+  persistence. The daemon owns producer identity/binding, ensure
+  orchestration, evidence gathering, settlement integration, query
   aggregation, promotion wiring, and state inventory/migration registration.
 - The schema document `docs/revision-assessment.schema.json` is the contract
   fixture source; Go types and golden fixtures lock the exact JSON shape and
