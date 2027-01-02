@@ -76,7 +76,7 @@ func promotionTestPersistAssessment(t *testing.T, d *daemon, rec *jobRec, execut
 	if err := a.Seal(); err != nil {
 		t.Fatalf("seal assessment: %v", err)
 	}
-	if _, err := d.saveRevisionAssessment(&a); err != nil {
+	if _, err := assessment.Save(assessment.Root(d.state), &a); err != nil {
 		t.Fatalf("save assessment: %v", err)
 	}
 	return &a
@@ -519,7 +519,7 @@ func TestPromotionPersistedAssessmentQualityAnchorTamper(t *testing.T) {
 	if err := sealed.Seal(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.saveRevisionAssessment(&sealed); err != nil {
+	if _, err := assessment.Save(assessment.Root(d.state), &sealed); err != nil {
 		t.Fatal(err)
 	}
 	code, raw := promotionTestPostPlan(t, h, client.PromotionPlanRequest{Source: "data@staging", Destination: "data@production"})

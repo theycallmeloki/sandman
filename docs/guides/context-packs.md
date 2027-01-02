@@ -381,9 +381,11 @@ evaluator as coverage. `--against` accepts a baseline pack directory or a git
 revision of the repository containing `--pack` (read locally with `git`; no
 network). It reports added/removed/changed requirements, relations, and
 terms; subjects whose coverage, answerability, or requirement statuses
-change; and claims whose bindings are stale or removed. The comparison is
-deterministic for the same packs and `--as-of` date, and `--json` emits the
-complete report.
+change; and claims added, removed, or whose verification state or reasons
+change. A claim that is stale or revoked in both packs with the same reasons
+is unchanged and not reported, though `claims verify` and `claims list` still
+show its state. The comparison is deterministic for the same packs and
+`--as-of` date, and `--json` emits the complete report.
 
 ## Ossie ontology and mapping import
 

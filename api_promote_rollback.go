@@ -76,7 +76,7 @@ func (d *daemon) buildRollbackPromotionPlan(req client.PromotionPlanRequest, des
 	req.ValidationPolicy = policyRes.ValidationPolicy
 	req.AllowEmpty = policyRes.AllowEmpty
 
-	records, err := d.allPromotionRecords()
+	records, err := promotion.List(d.state)
 	if err != nil {
 		return client.PromotionPlan{}, promotionErr(http.StatusInternalServerError, "persistence_failed",
 			"load promotion records: %v", err)
@@ -245,7 +245,7 @@ func (d *daemon) applyRollbackPromotion(req client.PromotionApplyRequest) (clien
 	rt.branchRetargetMu.Lock()
 	defer rt.branchRetargetMu.Unlock()
 
-	existing, found, err := d.loadPromotionRecord(promoID)
+	existing, found, err := promotion.Load(d.state, promoID)
 	if err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "load promotion record: %v", err)
 	}

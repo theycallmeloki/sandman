@@ -270,7 +270,7 @@ func TestPromoteRollbackDownstreamRestoreRevertsDerivedDatasets(t *testing.T) {
 	if e := evByName["report"]; !e.Consistent || e.Revision != reportBase.ID || e.DestinationRevision != base.ID || e.OutputBranch != "master" {
 		t.Fatalf("promoted report consistency evidence = %+v", e)
 	}
-	persisted, ok, err := d.loadPromotionRecord(promoted.ID)
+	persisted, ok, err := promotion.Load(d.state, promoted.ID)
 	if err != nil || !ok || len(persisted.DownstreamConsistency) != 2 {
 		t.Fatalf("persisted consistency evidence = ok=%t err=%v record=%+v", ok, err, persisted.DownstreamConsistency)
 	}
@@ -435,7 +435,7 @@ func TestPromoteRollbackRestoreRefusesCorruptOrMissingConsistencyEvidence(t *tes
 	})
 
 	// Mismatched destination revision in persisted evidence is refused.
-	rec, ok, err := d.loadPromotionRecord(promoted.ID)
+	rec, ok, err := promotion.Load(d.state, promoted.ID)
 	if err != nil || !ok || len(rec.DownstreamConsistency) != 1 {
 		t.Fatalf("load promotion evidence = ok=%t err=%v rec=%+v", ok, err, rec.DownstreamConsistency)
 	}

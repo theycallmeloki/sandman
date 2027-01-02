@@ -1004,7 +1004,7 @@ func TestContextValidateEnforcesImportedOntologyCardinality(t *testing.T) {
 	writeFile(t, packDir, "subjects/e1.json", `{"id":"e1","type":"Employee","record":{},"relations":{"works_in":[{"id":"d1"},{"id":"d2"}]}}`)
 	ontologyPath := writeFile(t, packDir, "ontology/people.yaml", cliOssieOntology)
 
-	out, errOut, code := runCLI(t, newFakeDaemon(), nil,
+	out, errOut, code := runContextCLI(t,
 		"context", "validate", "--pack", packDir, "--ontology", ontologyPath)
 	if code == 0 {
 		t.Fatalf("validate should fail on imported cardinality violation\nstdout: %s", out)

@@ -1,7 +1,8 @@
-// Package promotion holds the pure, daemon-independent parts of dataset
-// promotion: revision-reference grammar, canonical plan hashing, validation
-// policy aggregation, and deterministic ordering helpers. It holds no
-// package-level mutable state and never touches daemon state.
+// Package promotion holds the daemon-independent parts of dataset promotion:
+// revision-reference grammar, canonical plan hashing, validation policy
+// aggregation, deterministic ordering helpers, and promotion record storage.
+// It holds no package-level mutable state and leaves locking and event
+// emission to the daemon.
 package promotion
 
 import (

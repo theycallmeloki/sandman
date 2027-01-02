@@ -34,12 +34,13 @@ quietly acquire an API, runtime, or sibling-subsystem dependency:
 | Package | Allowed `sandman/*` imports | Also forbidden |
 | --- | --- | --- |
 | `internal/revision` | `client`, `internal/assessment`, `internal/provenance`, `internal/store` | `net/http`, `os/exec`, root, `internal/cli`, execution, connectors, scheduler |
-| `internal/assessment` | `client`, `internal/project`, `internal/quality` | `net/http`, `net`, `os/exec`, root, `internal/cli` |
+| `internal/assessment` | `client`, `internal/project`, `internal/quality`, `internal/stateinventory` | `net/http`, `net`, `os/exec`, root, `internal/cli` |
 | `internal/execution` | `client`, `internal/store` | `net/http`, `net`, `os/exec`, root, `internal/cli`, revision, connectors, scheduler |
 | `internal/store` | `client`, `internal/stateinventory` | `net/http`, `net`, `os/exec`, root, `internal/cli`, execution, revision, connectors, scheduler |
 | `internal/connectors` | `client`, `internal/store`, `internal/stateinventory` | `os/exec`, root, `internal/cli`, execution, revision, scheduler |
 | `internal/workspace` | `client`, `internal/approvals` | `net/http`, `os/exec`, root, `internal/cli` |
 | `internal/approvals` | `client`, `internal/promotion`, `internal/stateinventory` | `net/http`, `os/exec`, root, `internal/cli` |
+| `internal/promotion` | `client`, `internal/assessment`, `internal/disposition`, `internal/execution`, `internal/quality`, `internal/stateinventory`, `internal/store` | `net/http`, `os/exec`, root, `internal/cli` |
 | `client` | none (standard library and external dependencies only) | all `sandman/...` packages |
 
 The root service-pipeline adapter (`service.go` and `service_*.go`) is pinned
@@ -67,8 +68,8 @@ Other module imports are disallowed.
 - `TestArchitectureBoundaryPackageDependencies` — enforces the exact
   `sandman/*` allowlists and forbidden runtime imports for `internal/revision`,
   `internal/execution`, `internal/store`, `internal/connectors`,
-  `internal/workspace`, and `internal/approvals`, and keeps `client` a leaf
-  through the import-direction guard.
+  `internal/workspace`, `internal/approvals`, and `internal/promotion`, and keeps
+  `client` a leaf through the import-direction guard.
 - `TestArchitectureBoundaryExecutionService` — restricts the root
   `service.go`/`service_*.go` runtime adapter to `client`,
   `internal/execution`, `internal/runner` and `internal/store` module imports.
@@ -145,9 +146,12 @@ guard above are denied at the root so extraction does not silently regress.
   Provenance reads use `LoadReadOnly` to avoid scans or writes during inspection.
 
 - [Promotion](../../internal/promotion/) computes downstream impact, validation,
-  warnings and plan hashes. Its [evidence reader](../../internal/promotion/evidence/)
-  resolves refs and verifies ancestry and file contents for promotion and rollback.
-  The daemon assembles job and policy evidence, checks approvals and applies changes.
+  warnings and plan hashes, and owns durable promotion record paths, id
+  validation, atomic save/load, and listing. Its
+  [evidence reader](../../internal/promotion/evidence/) resolves refs and verifies
+  ancestry and file contents for promotion and rollback. The daemon assembles job
+  and policy evidence, checks approvals, applies changes, and emits promotion events
+  after successful saves.
 - [Dataset reads](../../internal/dataset/) resolve revisions and compute
   diffs, previews and profiles from the store. Revision comparisons use the
   same bounded profile scan. Pure profile contract-semantics projection
@@ -220,7 +224,7 @@ Prefer the existing package that owns the behavior:
 | Approvals and promotion risk gates | `internal/approvals`, `internal/promotion` |
 | Replication, federation prototype, and object-store backend contracts | `internal/replication`, `internal/federation`, `internal/objectstore` |
 | Revision comparison resolution, side loading, and assessment derivations | `internal/revision` |
-| Revision assessment schema, canonical sealing, pure classifier, and evidence projections | `internal/assessment` |
+| Revision assessment schema, canonical sealing, pure classifier, evidence projections, and immutable record storage | `internal/assessment` |
 | Source connectors, adapters, checkpoints, and secret references | `internal/connectors` |
 | Scheduler pairing, caches, watchers, transactions, migrations, project apply | `internal/scheduler`, `internal/cache`, `internal/watch`, `internal/transactions`, `internal/migrations`, `internal/project` |
 
@@ -236,12 +240,15 @@ package and its documented extension point rather than widening the seam:
 
 - **Revision assessment (`internal/assessment`).** Owns the schema-version-1
   immutable assessment document, canonical JSON/hash/id derivation, strict
-  decode, pure classification/eligibility rules, and pure evidence projections
-  (datum counts, contract snapshots, quarantine policy/evidence). It performs
-  no I/O and holds no mutable package state; the daemon reads durable job,
-  quality, policy, and artifact evidence and persists sealed records. Extend
+  decode, pure classification/eligibility rules, pure evidence projections
+  (datum counts, contract snapshots, quarantine policy/evidence), and the
+  immutable record storage: state-layout path derivation, validated reads, and
+  atomic write-once persistence. It holds no mutable package state; the daemon
+  gathers durable job, quality, policy, and artifact evidence, binds producer
+  identity/anchors, and orchestrates ensure before terminal settlement. Extend
   projection rules here with only `client`, `internal/project`, and
-  `internal/quality` evidence types; never pass root types or add state reads.
+  `internal/quality` evidence types; never pass root types or add evidence
+  state reads beyond the assessment record directory.
 - **Revision derivations (`internal/revision`).** Read-only, deterministic
   derivations behind revision comparison and dataset assessment surfaces:
   reference resolution, side loading, producer summaries, inputs/pipeline/

@@ -52,9 +52,10 @@ var packageImportAllowlist = map[string]map[string]bool{
 		"sandman/internal/store":      true,
 	},
 	"internal/assessment": {
-		"sandman/client":           true,
-		"sandman/internal/project": true,
-		"sandman/internal/quality": true,
+		"sandman/client":                  true,
+		"sandman/internal/project":        true,
+		"sandman/internal/quality":        true,
+		"sandman/internal/stateinventory": true,
 	},
 	"internal/execution": {
 		"sandman/client":         true,
@@ -77,6 +78,15 @@ var packageImportAllowlist = map[string]map[string]bool{
 		"sandman/client":                  true,
 		"sandman/internal/promotion":      true,
 		"sandman/internal/stateinventory": true,
+	},
+	"internal/promotion": {
+		"sandman/client":                  true,
+		"sandman/internal/assessment":     true,
+		"sandman/internal/disposition":    true,
+		"sandman/internal/execution":      true,
+		"sandman/internal/quality":        true,
+		"sandman/internal/stateinventory": true,
+		"sandman/internal/store":          true,
 	},
 	"internal/investigation": {
 		"sandman/client":         true,
@@ -115,6 +125,10 @@ var packageForbiddenImports = map[string]map[string]bool{
 		"os/exec":  true,
 	},
 	"internal/approvals": {
+		"net/http": true,
+		"os/exec":  true,
+	},
+	"internal/promotion": {
 		"net/http": true,
 		"os/exec":  true,
 	},

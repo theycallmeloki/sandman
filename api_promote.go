@@ -206,7 +206,7 @@ func decodePromotionPlanRequest(r *http.Request) (client.PromotionPlanRequest, *
 		if strings.TrimSpace(req.Source) != "" {
 			return req, promotionErr(http.StatusBadRequest, "invalid_request", "source is not valid for rollback")
 		}
-		if req.PromotionID != "" && !validPromotionID(req.PromotionID) {
+		if req.PromotionID != "" && !promotion.ValidID(req.PromotionID) {
 			return req, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
 		}
 	}

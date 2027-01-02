@@ -15,6 +15,7 @@ import (
 
 	"sandman/client"
 	jobexplain "sandman/internal/jobs/explain"
+	jobindex "sandman/internal/jobs/index"
 	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/jobs/recovery"
 	"sandman/internal/logs"
@@ -36,8 +37,9 @@ const (
 )
 
 var (
-	explainStaleCommitAge   = time.Hour
-	explainStaleDeliveryAge = 10 * time.Minute
+	explainStaleCommitAge      = time.Hour
+	explainStaleDeliveryAge    = 10 * time.Minute
+	explainDirectoryScanBudget = 2 * time.Second
 )
 
 // ---- shared bounded readers ----
@@ -79,100 +81,31 @@ func (d *daemon) loadExplainJobRecs(ids []string) []jobRec {
 	return out
 }
 
-type explainJobMeta struct {
-	id           string
-	dir          string
-	state        string
-	outputCommit string
-	started      string
-}
-
 // scanJobRecsBoundedFromDirectory is the legacy/out-of-band fallback for
 // states without a usable durable job index. It reads lightweight listing
-// projections from the job directory and selects ids deterministically by
-// priority before decoding only the bounded selected records.
+// projections from the job directory under an explicit time budget and uses
+// the same priority ordering as the durable index before decoding only the
+// bounded selected records. An aborted scan is reported as truncated rather
+// than silently treated as an empty or complete listing.
 func (d *daemon) scanJobRecsBoundedFromDirectory(focusCommits ...string) ([]jobRec, bool) {
-	listings, err := d.jobFiles().Scan()
-	if err != nil || len(listings) == 0 {
+	listings, err := d.jobFiles().ScanWithin(time.Now().Add(explainDirectoryScanBudget))
+	if err != nil {
+		return nil, true
+	}
+	if len(listings) == 0 {
 		return nil, false
 	}
-	metas := make([]explainJobMeta, 0, len(listings))
+	candidates := make([]jobindex.Candidate, 0, len(listings))
 	for id, listing := range listings {
-		metas = append(metas, explainJobMeta{
-			id:           id,
-			dir:          id,
-			state:        listing.State,
-			outputCommit: listing.OutputCommit,
-			started:      listing.Started,
+		candidates = append(candidates, jobindex.Candidate{
+			ID:           id,
+			State:        listing.State,
+			OutputCommit: listing.OutputCommit,
+			Started:      listing.Started,
 		})
 	}
-	selected := selectExplainJobMetas(metas, explainMaxJobScan, focusCommits...)
-	ids := make([]string, 0, len(selected))
-	for _, meta := range selected {
-		ids = append(ids, meta.dir)
-	}
-	return d.loadExplainJobRecs(ids), len(metas) > len(selected)
-}
-
-func selectExplainJobMetas(metas []explainJobMeta, limit int, focusCommits ...string) []explainJobMeta {
-	if limit <= 0 || len(metas) == 0 {
-		return nil
-	}
-	capacity := limit
-	if capacity > len(metas) {
-		capacity = len(metas)
-	}
-	selected := make([]explainJobMeta, 0, capacity)
-	seen := make(map[string]struct{}, capacity)
-	add := func(candidates []explainJobMeta) {
-		sort.Slice(candidates, func(i, j int) bool {
-			a, b := candidates[i], candidates[j]
-			if a.started != b.started {
-				return a.started > b.started
-			}
-			if a.id != b.id {
-				return a.id < b.id
-			}
-			return a.dir < b.dir
-		})
-		for _, meta := range candidates {
-			if len(selected) >= limit {
-				return
-			}
-			if _, dup := seen[meta.dir]; dup {
-				continue
-			}
-			seen[meta.dir] = struct{}{}
-			selected = append(selected, meta)
-		}
-	}
-	active := make([]explainJobMeta, 0)
-	for _, meta := range metas {
-		if meta.state == stateQueued || meta.state == stateRunning {
-			active = append(active, meta)
-		}
-	}
-	add(active)
-	if len(selected) < limit && len(focusCommits) > 0 {
-		focus := make(map[string]struct{}, len(focusCommits))
-		for _, commit := range focusCommits {
-			if commit != "" {
-				focus[commit] = struct{}{}
-			}
-		}
-		producers := make([]explainJobMeta, 0)
-		for _, meta := range metas {
-			if _, ok := focus[meta.outputCommit]; ok {
-				producers = append(producers, meta)
-			}
-		}
-		add(producers)
-	}
-	if len(selected) < limit {
-		all := append([]explainJobMeta(nil), metas...)
-		add(all)
-	}
-	return selected
+	ids, truncated := jobindex.SelectBoundedCandidates(candidates, explainMaxJobScan, focusCommits...)
+	return d.loadExplainJobRecs(ids), truncated
 }
 
 type hostSnapshot struct {

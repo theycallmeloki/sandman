@@ -112,3 +112,40 @@ func PlanNotices(action, repo string, empty, allowEmpty bool, open []string, man
 	}
 	return NormalizeBlocking(blocking), NormalizeStrings(warnings)
 }
+
+// NormalizeRecord fills nil record arrays with empty slices so the persisted
+// on-disk JSON schema stays stable regardless of how the record was built.
+func NormalizeRecord(rec *client.PromotionRecord) {
+	if rec.Diff.Files == nil {
+		rec.Diff.Files = []client.PromotionDiffFile{}
+	}
+	if rec.Provenance.RecordedProvenance == nil {
+		rec.Provenance.RecordedProvenance = []string{}
+	}
+	if rec.Provenance.ProducerJobs == nil {
+		rec.Provenance.ProducerJobs = []client.PromotionProducerJob{}
+	}
+	for i := range rec.Provenance.ProducerJobs {
+		j := &rec.Provenance.ProducerJobs[i]
+		if j.InputBindings == nil {
+			j.InputBindings = []client.PromotionInputBinding{}
+		}
+		for k := range j.InputBindings {
+			if j.InputBindings[k].Path == nil {
+				j.InputBindings[k].Path = []int{}
+			}
+		}
+		if j.InputCommits == nil {
+			j.InputCommits = []string{}
+		}
+	}
+	if rec.Provenance.Unavailable == nil {
+		rec.Provenance.Unavailable = []client.PromotionGap{}
+	}
+	if rec.Validation.Checks == nil {
+		rec.Validation.Checks = []client.PromotionCheck{}
+	}
+	if rec.Downstream == nil {
+		rec.Downstream = []client.PromotionDownstreamEntry{}
+	}
+}

@@ -138,10 +138,9 @@ promotion planning can always find from the commit record alone.
 ### 2.3 Go type sketch
 
 The concrete types belong in a small pure package (for example
-`internal/disposition`) mirroring `internal/assessment`: schema constants,
-canonical encode/decode, hash/verify, classifier, and no I/O. Path/key I/O
-belongs in a daemon file (for example `producer_disposition.go`) mirroring
-`revision_assessment.go`.
+`internal/disposition`) mirroring the assessment schema/classifier document
+rules: schema constants, canonical encode/decode, hash/verify, and classifier.
+Path/key I/O belongs in a daemon file (for example `producer_disposition.go`).
 
 ```go
 package disposition

@@ -29,8 +29,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,7 +37,6 @@ import (
 	"sandman/client"
 	"sandman/internal/approvals"
 	"sandman/internal/promotion"
-	"sandman/internal/stateinventory"
 	"sandman/internal/store"
 )
 
@@ -94,7 +91,7 @@ func (d *daemon) promotionApplyH(w http.ResponseWriter, r *http.Request) {
 
 func (d *daemon) promotionInspectH(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	rec, ok, err := d.loadPromotionRecord(id)
+	rec, ok, err := promotion.Load(d.state, id)
 	if err != nil {
 		writePromotionError(w, promotionErr(http.StatusInternalServerError, "persistence_failed", "load promotion %q: %v", id, err))
 		return
@@ -134,7 +131,7 @@ func (d *daemon) reconcilePromotionByID(id string) (client.PromotionRecord, bool
 	rt := d.runtime()
 	rt.branchRetargetMu.Lock()
 	defer rt.branchRetargetMu.Unlock()
-	rec, ok, err := d.loadPromotionRecord(id)
+	rec, ok, err := promotion.Load(d.state, id)
 	if err != nil || !ok {
 		return rec, ok, err
 	}
@@ -160,7 +157,7 @@ func (d *daemon) promotionListH(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	recs, err := d.allPromotionRecords()
+	recs, err := promotion.List(d.state)
 	if err != nil {
 		writePromotionError(w, promotionErr(http.StatusInternalServerError, "persistence_failed", "list promotions: %v", err))
 		return
@@ -294,7 +291,7 @@ func decodePromotionApplyRequest(r *http.Request) (client.PromotionApplyRequest,
 		if strings.TrimSpace(req.Source) != "" {
 			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "source is not valid for rollback")
 		}
-		if req.PromotionID != "" && !validPromotionID(req.PromotionID) {
+		if req.PromotionID != "" && !promotion.ValidID(req.PromotionID) {
 			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
 		}
 	}
@@ -413,7 +410,7 @@ func (d *daemon) applyPromotionRequest(req client.PromotionApplyRequest, overrid
 	rt.branchRetargetMu.Lock()
 	defer rt.branchRetargetMu.Unlock()
 
-	existing, found, err := d.loadPromotionRecord(promoID)
+	existing, found, err := promotion.Load(d.state, promoID)
 	if err != nil {
 		return client.PromotionRecord{}, promotionErr(http.StatusInternalServerError, "persistence_failed", "load promotion record: %v", err)
 	}
@@ -771,43 +768,8 @@ func promotionRecordFromPlan(plan client.PromotionPlan, req client.PromotionAppl
 	if plan.DownstreamConsistency != nil {
 		rec.DownstreamConsistency = append([]client.PromotionDownstreamConsistency{}, plan.DownstreamConsistency...)
 	}
-	normalizePromotionRecordArrays(&rec)
+	promotion.NormalizeRecord(&rec)
 	return rec
-}
-
-func normalizePromotionRecordArrays(rec *client.PromotionRecord) {
-	if rec.Diff.Files == nil {
-		rec.Diff.Files = []client.PromotionDiffFile{}
-	}
-	if rec.Provenance.RecordedProvenance == nil {
-		rec.Provenance.RecordedProvenance = []string{}
-	}
-	if rec.Provenance.ProducerJobs == nil {
-		rec.Provenance.ProducerJobs = []client.PromotionProducerJob{}
-	}
-	for i := range rec.Provenance.ProducerJobs {
-		j := &rec.Provenance.ProducerJobs[i]
-		if j.InputBindings == nil {
-			j.InputBindings = []client.PromotionInputBinding{}
-		}
-		for k := range j.InputBindings {
-			if j.InputBindings[k].Path == nil {
-				j.InputBindings[k].Path = []int{}
-			}
-		}
-		if j.InputCommits == nil {
-			j.InputCommits = []string{}
-		}
-	}
-	if rec.Provenance.Unavailable == nil {
-		rec.Provenance.Unavailable = []client.PromotionGap{}
-	}
-	if rec.Validation.Checks == nil {
-		rec.Validation.Checks = []client.PromotionCheck{}
-	}
-	if rec.Downstream == nil {
-		rec.Downstream = []client.PromotionDownstreamEntry{}
-	}
 }
 
 func (d *daemon) finalizePromotionCompletedLocked(rec *client.PromotionRecord) *promotionAPIError {
@@ -959,7 +921,7 @@ func (d *daemon) reconcilePromotionRecords() {
 	rt := d.runtime()
 	rt.branchRetargetMu.Lock()
 	defer rt.branchRetargetMu.Unlock()
-	recs, err := d.allPromotionRecords()
+	recs, err := promotion.List(d.state)
 	if err != nil {
 		log.Printf("promotion recovery: list records: %v", err)
 		return
@@ -1140,116 +1102,14 @@ func (d *daemon) ensurePromotionDeliveryLocked(rec *client.PromotionRecord) (cli
 	return preview, true, state, nil
 }
 
-// ---- persisted record store ----
+// ---- persisted record events ----
 
-func (d *daemon) promotionsDir() string {
-	return filepath.Join(d.state, stateinventory.RootPromotions)
-}
-
-func (d *daemon) promotionRecordPath(id string) string {
-	return filepath.Join(d.promotionsDir(), id+".json")
-}
-
-func validPromotionID(id string) bool {
-	if len(id) != len("promo-")+32 || !strings.HasPrefix(id, "promo-") {
-		return false
-	}
-	if id != strings.ToLower(id) {
-		return false
-	}
-	_, err := hex.DecodeString(id[len("promo-"):])
-	return err == nil
-}
-
+// savePromotionRecord persists the record through internal/promotion and emits
+// the promotion event only after the atomic save succeeds.
 func (d *daemon) savePromotionRecord(rec *client.PromotionRecord) error {
-	if rec == nil || !validPromotionID(rec.ID) {
-		return fmt.Errorf("invalid promotion record id")
-	}
-	out := *rec
-	out.Replayed = false
-	normalizePromotionRecordArrays(&out)
-	b, err := json.MarshalIndent(&out, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	dir := d.promotionsDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".tmp-promo-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Chmod(0o644); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, d.promotionRecordPath(rec.ID)); err != nil {
+	if err := promotion.Save(d.state, rec); err != nil {
 		return err
 	}
 	d.emitPromotionEvent(rec)
 	return nil
-}
-
-func (d *daemon) loadPromotionRecord(id string) (client.PromotionRecord, bool, error) {
-	if !validPromotionID(id) {
-		return client.PromotionRecord{}, false, nil
-	}
-	b, err := os.ReadFile(d.promotionRecordPath(id))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return client.PromotionRecord{}, false, nil
-		}
-		return client.PromotionRecord{}, false, err
-	}
-	var rec client.PromotionRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return client.PromotionRecord{}, false, fmt.Errorf("decode %s: %w", id, err)
-	}
-	if rec.ID == "" || rec.ID != id {
-		return client.PromotionRecord{}, false, fmt.Errorf("promotion record %s has mismatched id %q", id, rec.ID)
-	}
-	return rec, true, nil
-}
-
-func (d *daemon) allPromotionRecords() ([]client.PromotionRecord, error) {
-	entries, err := os.ReadDir(d.promotionsDir())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []client.PromotionRecord{}, nil
-		}
-		return nil, err
-	}
-	out := make([]client.PromotionRecord, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		id := strings.TrimSuffix(e.Name(), ".json")
-		if !validPromotionID(id) {
-			continue
-		}
-		rec, ok, err := d.loadPromotionRecord(id)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			out = append(out, rec)
-		}
-	}
-	return out, nil
 }

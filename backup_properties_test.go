@@ -1686,7 +1686,7 @@ func TestBackupRestoreDaemonStartupReconcileServeReplay(t *testing.T) {
 
 	// The open promotion reconciles against the moved destination head,
 	// creates exactly one delivery, and fires its downstream pipeline once.
-	promo, ok, err := restored.loadPromotionRecord(promoID)
+	promo, ok, err := promotion.Load(restored.state, promoID)
 	if err != nil || !ok {
 		t.Fatalf("restored promotion = %+v ok=%t err=%v", promo, ok, err)
 	}

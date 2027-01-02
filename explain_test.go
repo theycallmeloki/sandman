@@ -1085,3 +1085,101 @@ func TestScanJobRecsBoundedPrioritizesRelevantJobs(t *testing.T) {
 		}
 	}
 }
+
+// TestScanJobRecsBoundedDirectoryFallbackBudgetAndCorruptIndex pins the
+// read-only directory fallback when no usable job index exists: a corrupt
+// durable index falls back without being rewritten, and an exhausted scan
+// budget reports the scan as incomplete instead of silently returning a
+// complete empty selection. Neither path creates or mutates durable state.
+func TestScanJobRecsBoundedDirectoryFallbackBudgetAndCorruptIndex(t *testing.T) {
+	writeJob := func(t *testing.T, d *daemon, rec *jobRec) {
+		t.Helper()
+		dir := d.jobDir(rec.ID)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "job.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("missing index", func(t *testing.T) {
+		d := newExplainTestDaemon(t)
+		writeJob(t, d, &jobRec{ID: "j-history", Pipeline: "p", State: stateSuccess,
+			Started: "2026-01-01T00:00:00Z", Version: 1})
+		writeJob(t, d, &jobRec{ID: "j-active", Pipeline: "p", State: stateQueued,
+			Started: "2025-01-01T00:00:00Z", Version: 1})
+		writeJob(t, d, &jobRec{ID: "j-producer", Pipeline: "p", State: stateSuccess,
+			OutputCommit: "out-1", Started: "2024-01-01T00:00:00Z", Version: 1})
+		got, truncated := d.scanJobRecsBounded("out-1")
+		if truncated {
+			t.Fatal("small complete fallback scan reported truncation")
+		}
+		want := []string{"j-active", "j-producer", "j-history"}
+		if len(got) != len(want) {
+			t.Fatalf("fallback returned %d jobs, want %d", len(got), len(want))
+		}
+		for i := range want {
+			if got[i].ID != want[i] {
+				t.Fatalf("fallback order[%d] = %q, want %q", i, got[i].ID, want[i])
+			}
+		}
+		if _, err := os.Stat(d.jobIndex().Path()); !os.IsNotExist(err) {
+			t.Fatalf("fallback created durable job index: %v", err)
+		}
+	})
+
+	t.Run("corrupt index", func(t *testing.T) {
+		d := newExplainTestDaemon(t)
+		writeJob(t, d, &jobRec{ID: "j-history", Pipeline: "p", State: stateSuccess,
+			Started: "2026-01-01T00:00:00Z", Version: 1})
+		writeJob(t, d, &jobRec{ID: "j-active", Pipeline: "p", State: stateRunning,
+			Started: "2025-01-01T00:00:00Z", Version: 1})
+		indexPath := d.jobIndex().Path()
+		if err := os.MkdirAll(filepath.Dir(indexPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		const corrupt = "not a job index\n"
+		if err := os.WriteFile(indexPath, []byte(corrupt), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, truncated := d.scanJobRecsBounded()
+		if truncated || len(got) != 2 || got[0].ID != "j-active" || got[1].ID != "j-history" {
+			t.Fatalf("corrupt-index fallback = %v truncated=%v", got, truncated)
+		}
+		after, err := os.ReadFile(indexPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(after) != corrupt {
+			t.Fatalf("fallback rewrote corrupt index: %q", after)
+		}
+		entries, err := os.ReadDir(filepath.Dir(indexPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "jobs.jsonl" {
+			t.Fatalf("fallback left durable index artifacts: %v", entries)
+		}
+	})
+
+	t.Run("exhausted budget", func(t *testing.T) {
+		d := newExplainTestDaemon(t)
+		writeJob(t, d, &jobRec{ID: "j-active", Pipeline: "p", State: stateQueued,
+			Started: "2025-01-01T00:00:00Z", Version: 1})
+		old := explainDirectoryScanBudget
+		explainDirectoryScanBudget = -time.Second
+		defer func() { explainDirectoryScanBudget = old }()
+		got, truncated := d.scanJobRecsBounded()
+		if !truncated {
+			t.Fatalf("budget-exhausted scan = %v truncated=%v, want explicit incomplete", got, truncated)
+		}
+		if _, err := os.Stat(d.jobIndex().Path()); !os.IsNotExist(err) {
+			t.Fatalf("budget-exhausted fallback created durable job index: %v", err)
+		}
+	})
+}

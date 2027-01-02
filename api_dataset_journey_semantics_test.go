@@ -109,3 +109,89 @@ func TestDatasetJourneySurfacesBoundContractFieldSemantics(t *testing.T) {
 		t.Fatalf("unbound journey stages changed: %+v vs %+v", plain.Stages, baseline.Stages)
 	}
 }
+
+func TestDatasetJourneyProfileFieldSemanticsParityAcrossTables(t *testing.T) {
+	d := newExplainTestDaemon(t)
+	h := contractTestHandler(d)
+	datasetTestCommit(t, d, "data", "master", map[string]string{
+		"data.csv":         "id,name\n1,Alice\n",
+		"second.csv":       "id,name\n2,Bob\n",
+		"nested/third.csv": "customer_id,email\n3,carol@example.com\n",
+		"other.tsv":        "id\tname\n1\tAlice\n",
+	}, nil, nil)
+
+	for name, doc := range map[string]string{
+		"orders":    profileSemanticsContractDoc(),
+		"customers": profileCustomersContractDoc,
+	} {
+		code, body := ctDo(t, h, "PUT", "/api/v1/contracts/"+name, doc)
+		if code != http.StatusOK {
+			t.Fatalf("apply contract %s status = %d body=%s", name, code, body)
+		}
+	}
+	for id, binding := range map[string]string{
+		"orders-csv":       `{"id":"orders-csv","contract":"orders@1","selector":{"repo":"data","branch":"master","pathGlob":"/*.csv"}}`,
+		"customers-nested": `{"id":"customers-nested","contract":"customers@1","selector":{"repo":"data","branch":"master","pathGlob":"/nested/*.csv"}}`,
+	} {
+		code, body := ctDo(t, h, "PUT", "/api/v1/contracts/bindings/"+id, binding)
+		if code != http.StatusOK {
+			t.Fatalf("put binding %s status = %d body=%s", id, code, body)
+		}
+	}
+
+	code, body := ctDo(t, h, "GET", "/api/v1/datasets/profile?repo=data&ref=master", "")
+	if code != http.StatusOK {
+		t.Fatalf("profile status = %d body=%s", code, body)
+	}
+	var prof client.DatasetProfile
+	ctDecode(t, "profile", body, &prof)
+
+	code, body = ctDo(t, h, "GET", "/api/v1/datasets/journey?repo=data&ref=master", "")
+	if code != http.StatusOK {
+		t.Fatalf("journey status = %d body=%s", code, body)
+	}
+	var journey client.DatasetJourney
+	ctDecode(t, "journey", body, &journey)
+
+	want := []client.DatasetJourneyFieldSemantics{}
+	contractTables := 0
+	for _, table := range prof.Tables {
+		if table.Contract == nil {
+			continue
+		}
+		contractTables++
+		for _, col := range table.Columns {
+			if col.Semantics == nil {
+				continue
+			}
+			want = append(want, client.DatasetJourneyFieldSemantics{
+				Path:      table.Path,
+				Column:    col.Name,
+				Contract:  table.Contract,
+				Semantics: col.Semantics,
+			})
+		}
+	}
+	if contractTables != 3 {
+		t.Fatalf("profile contracted tables = %d, want 3 (data.csv, second.csv, nested/third.csv)", contractTables)
+	}
+	if len(want) != 3 {
+		t.Fatalf("expected field semantics entries = %d, want 3", len(want))
+	}
+	if !reflect.DeepEqual(journey.FieldSemantics, want) {
+		t.Fatalf("journey fieldSemantics = %+v, want profile parity %+v", journey.FieldSemantics, want)
+	}
+	seen := map[string]bool{}
+	for _, item := range journey.FieldSemantics {
+		if item.Path == "other.tsv" {
+			t.Fatalf("unbound table appeared in fieldSemantics: %+v", item)
+		}
+		if item.Contract == nil {
+			t.Fatalf("fieldSemantics missing contract: %+v", item)
+		}
+		seen[item.Contract.Name] = true
+	}
+	if !seen["orders"] || !seen["customers"] {
+		t.Fatalf("fieldSemantics contracts = %+v, want orders and customers", seen)
+	}
+}

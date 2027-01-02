@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -27,12 +26,7 @@ import (
 	jobrecord "sandman/internal/jobs/record"
 	"sandman/internal/project"
 	"sandman/internal/quality"
-	"sandman/internal/stateinventory"
 )
-
-// errAssessmentConflict reports differing assessment bytes for an existing
-// deterministic id. The existing record is authoritative and never rewritten.
-var errAssessmentConflict = errors.New("revision assessment integrity conflict")
 
 func assessmentDigestBytes(b []byte) string {
 	sum := sha256.Sum256(b)
@@ -61,39 +55,6 @@ func assessmentBounded(s string, max int) string {
 		s = s[:max]
 	}
 	return s
-}
-
-func (d *daemon) assessmentsRoot() string {
-	return filepath.Join(d.state, stateinventory.RootAssessments)
-}
-
-// assessmentPath returns the immutable record path for jobID. Invalid job
-// identities (path separators, traversal, empty) are refused.
-func (d *daemon) assessmentPath(jobID string) string {
-	if !storeValidJobID(jobID) {
-		return ""
-	}
-	return filepath.Join(d.assessmentsRoot(), jobID+".json")
-}
-
-// loadRevisionAssessment reads and strictly verifies one persisted record.
-func (d *daemon) loadRevisionAssessment(jobID string) (*assessment.Assessment, []byte, error) {
-	path := d.assessmentPath(jobID)
-	if path == "" {
-		return nil, nil, fmt.Errorf("revision assessment: invalid job id %q", jobID)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	a, err := assessment.Decode(b)
-	if err != nil {
-		return nil, nil, fmt.Errorf("revision assessment %s: %w", jobID, err)
-	}
-	if a.Subject.JobID != jobID {
-		return nil, nil, fmt.Errorf("revision assessment %s: subject jobId %q mismatch", jobID, a.Subject.JobID)
-	}
-	return a, b, nil
 }
 
 // producerAssessmentSubject is the producer identity a persisted assessment
@@ -165,7 +126,7 @@ func (d *daemon) acquireRevisionAssessment(subject producerAssessmentSubject) re
 	if d == nil || subject.JobID == "" {
 		return revisionAssessmentAcquisition{Status: revisionAssessmentMissing}
 	}
-	loaded, raw, err := d.loadRevisionAssessment(subject.JobID)
+	loaded, raw, err := assessment.Load(assessment.Root(d.state), subject.JobID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if subject.AssessmentID != "" || subject.AssessmentHash != "" {
@@ -188,88 +149,6 @@ func (d *daemon) acquireRevisionAssessment(subject producerAssessmentSubject) re
 	}
 }
 
-// saveRevisionAssessment persists one immutable assessment with write-once
-// semantics. Existing identical hashes are an idempotent success; existing
-// differing bytes/hashes are an integrity conflict and never overwritten.
-func (d *daemon) saveRevisionAssessment(a *assessment.Assessment) ([]byte, error) {
-	if a == nil {
-		return nil, fmt.Errorf("revision assessment: nil document")
-	}
-	if err := a.Seal(); err != nil {
-		return nil, err
-	}
-	if err := assessment.Validate(a); err != nil {
-		return nil, err
-	}
-	path := d.assessmentPath(a.Subject.JobID)
-	if path == "" {
-		return nil, fmt.Errorf("revision assessment: invalid job id %q", a.Subject.JobID)
-	}
-	b, err := assessment.CanonicalJSON(*a)
-	if err != nil {
-		return nil, err
-	}
-	b = append(b, '\n')
-	if existing, existingBytes, rerr := d.loadRevisionAssessment(a.Subject.JobID); rerr == nil {
-		if existing.AssessmentHash == a.AssessmentHash && existing.ID == a.ID {
-			return existingBytes, nil
-		}
-		return nil, fmt.Errorf("%w: job %s already has assessment %s (%s), refusing %s (%s)",
-			errAssessmentConflict, a.Subject.JobID, existing.ID, existing.AssessmentHash, a.ID, a.AssessmentHash)
-	} else if !errors.Is(rerr, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: existing assessment for job %s is unreadable: %v", errAssessmentConflict, a.Subject.JobID, rerr)
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("revision assessment: create directory: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-"+filepath.Base(path)+"-*")
-	if err != nil {
-		return nil, fmt.Errorf("revision assessment: create temp: %w", err)
-	}
-	tmpName := tmp.Name()
-	cleanup := func() {
-		_ = os.Remove(tmpName)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return nil, fmt.Errorf("revision assessment: chmod temp: %w", err)
-	}
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return nil, fmt.Errorf("revision assessment: write temp: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return nil, fmt.Errorf("revision assessment: sync temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return nil, fmt.Errorf("revision assessment: close temp: %w", err)
-	}
-	// Link is atomic and refuses an existing target, so a concurrent writer
-	// can never overwrite a committed record.
-	if err := os.Link(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		if existing, existingBytes, rerr := d.loadRevisionAssessment(a.Subject.JobID); rerr == nil {
-			if existing.AssessmentHash == a.AssessmentHash && existing.ID == a.ID {
-				return existingBytes, nil
-			}
-			return nil, fmt.Errorf("%w: job %s assessment write conflicted with existing record", errAssessmentConflict, a.Subject.JobID)
-		}
-		return nil, fmt.Errorf("revision assessment: commit %s: %w", a.Subject.JobID, err)
-	}
-	_ = os.Remove(tmpName)
-	if df, derr := os.Open(dir); derr == nil {
-		_ = df.Sync()
-		_ = df.Close()
-	}
-	return b, nil
-}
-
 // ensureRevisionAssessment links an existing immutable assessment or builds
 // and persists the first one for a terminal job. It is called before the
 // terminal job record is written; a persistence failure is returned so the
@@ -281,14 +160,14 @@ func (d *daemon) ensureRevisionAssessment(rec *jobRec) error {
 	if d == nil || strings.TrimSpace(d.state) == "" {
 		return nil
 	}
-	path := d.assessmentPath(rec.ID)
-	if path == "" {
+	root := assessment.Root(d.state)
+	if assessment.Path(root, rec.ID) == "" {
 		return fmt.Errorf("revision assessment: invalid job id %q", rec.ID)
 	}
-	if existing, _, err := d.loadRevisionAssessment(rec.ID); err == nil {
+	if existing, _, err := assessment.Load(root, rec.ID); err == nil {
 		if rec.Pipeline != "" && existing.Subject.Repo != rec.Pipeline {
 			return fmt.Errorf("%w: assessment %s subject repo %q does not match job pipeline %q",
-				errAssessmentConflict, rec.ID, existing.Subject.Repo, rec.Pipeline)
+				assessment.ErrConflict, rec.ID, existing.Subject.Repo, rec.Pipeline)
 		}
 		if mismatch := producerAssessmentMismatch(existing, producerAssessmentSubject{
 			JobID:           rec.ID,
@@ -296,15 +175,15 @@ func (d *daemon) ensureRevisionAssessment(rec *jobRec) error {
 			Pipeline:        rec.Pipeline,
 			PipelineVersion: rec.Version,
 		}); mismatch != "" {
-			return fmt.Errorf("%w: job %s: %s", errAssessmentConflict, rec.ID, mismatch)
+			return fmt.Errorf("%w: job %s: %s", assessment.ErrConflict, rec.ID, mismatch)
 		}
 		if rec.AssessmentID != "" && rec.AssessmentID != existing.ID {
 			return fmt.Errorf("%w: job %s assessmentId %q disagrees with record %q",
-				errAssessmentConflict, rec.ID, rec.AssessmentID, existing.ID)
+				assessment.ErrConflict, rec.ID, rec.AssessmentID, existing.ID)
 		}
 		if rec.AssessmentHash != "" && rec.AssessmentHash != existing.AssessmentHash {
 			return fmt.Errorf("%w: job %s assessmentHash %q disagrees with record %q",
-				errAssessmentConflict, rec.ID, rec.AssessmentHash, existing.AssessmentHash)
+				assessment.ErrConflict, rec.ID, rec.AssessmentHash, existing.AssessmentHash)
 		}
 		rec.AssessmentID = existing.ID
 		rec.AssessmentHash = existing.AssessmentHash
@@ -323,7 +202,7 @@ func (d *daemon) ensureRevisionAssessment(rec *jobRec) error {
 	if err := a.Seal(); err != nil {
 		return err
 	}
-	if _, err := d.saveRevisionAssessment(&a); err != nil {
+	if _, err := assessment.Save(root, &a); err != nil {
 		return err
 	}
 	rec.AssessmentID = a.ID

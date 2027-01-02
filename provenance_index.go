@@ -174,7 +174,7 @@ func (d *daemon) projectAllProvenanceEntries() ([]provenance.Entry, error) {
 	}
 	// Persisted assessments can name a revision whose job record is missing
 	// or unreadable; include them as candidates with explicit gaps.
-	assessRoot := d.assessmentsRoot()
+	assessRoot := assessment.Root(d.state)
 	if entries, err := os.ReadDir(assessRoot); err == nil {
 		for _, e := range entries {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
@@ -1125,7 +1125,7 @@ func (d *daemon) verifyProvenanceEntry(e provenance.Entry) bool {
 		if !d.matchQualityReportAnchor(pd.Subject, pd.QualityReport) {
 			return false
 		}
-		if !d.matchFileAnchor(d.assessmentPath(pd.Subject), pd.Assessment) {
+		if !d.matchFileAnchor(assessment.Path(assessment.Root(d.state), pd.Subject), pd.Assessment) {
 			return false
 		}
 		if !d.matchFileAnchor(d.artifactManifestPath(pd.Subject), pd.ArtifactManifest) {

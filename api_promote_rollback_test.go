@@ -343,7 +343,7 @@ func TestPromoteRollbackSelectionStaleAndErrors(t *testing.T) {
 	if head, _ := d2.store.BranchHead("data", "production"); head != source2.ID {
 		t.Fatalf("stale rollback moved head to %q", head)
 	}
-	staleRec, ok, err := d2.loadPromotionRecord(promotion.PromotionID(staleKey))
+	staleRec, ok, err := promotion.Load(d2.state, promotion.PromotionID(staleKey))
 	if err != nil || !ok || staleRec.Status != promotion.StatusConflict || staleRec.RollbackOf != p2.ID ||
 		staleRec.Error == nil || staleRec.Error.Code != "destination_head_changed" {
 		t.Fatalf("stale rollback record = %+v ok=%t err=%v", staleRec, ok, err)
@@ -476,7 +476,7 @@ func TestPromoteRollbackPreviewValidationPinsAndEmptyTarget(t *testing.T) {
 	if head, _ := d.store.BranchHead("data", "production"); head != source.ID {
 		t.Fatalf("validation refusal moved head to %q", head)
 	}
-	rejected, ok, err := d.loadPromotionRecord(promotion.PromotionID(requireKey))
+	rejected, ok, err := promotion.Load(d.state, promotion.PromotionID(requireKey))
 	if err != nil || !ok || rejected.Status != promotion.StatusRejected || rejected.Action != promotion.ActionRollback ||
 		rejected.RollbackOf != promoted.ID || rejected.Error == nil || rejected.Error.Code != "validation_failed" {
 		t.Fatalf("rejected rollback record = %+v ok=%t err=%v", rejected, ok, err)
@@ -595,7 +595,7 @@ func TestPromoteRollbackLostResponseRecoveryAndNoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.reconcilePromotionRecords()
-	aborted, ok, err := d.loadPromotionRecord(promotion.PromotionID(key))
+	aborted, ok, err := promotion.Load(d.state, promotion.PromotionID(key))
 	if err != nil || !ok || aborted.Status != promotion.StatusAborted || aborted.Error == nil ||
 		aborted.Error.Code != "promotion_aborted" || aborted.RollbackOf != promoted.ID {
 		t.Fatalf("aborted rollback record = %+v ok=%t err=%v", aborted, ok, err)

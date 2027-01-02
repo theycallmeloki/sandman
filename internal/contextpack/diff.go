@@ -64,8 +64,8 @@ type SubjectImpact struct {
 	Error         string         `json:"error,omitempty"`
 }
 
-// ClaimImpact reports a claim whose verification state changes or remains
-// non-current in the new pack.
+// ClaimImpact reports a claim added or removed between packs, or whose
+// verification state or reasons changed.
 type ClaimImpact struct {
 	ID        string   `json:"id"`
 	Subject   string   `json:"subject,omitempty"`
@@ -93,8 +93,10 @@ type DiffReport struct {
 
 // Diff compares oldPack (the baseline revision) to newPack (the current
 // revision) at asOf: requirement/relation/term declarations that changed,
-// subjects whose coverage or per-requirement status changed, and claims whose
-// bindings are removed or become stale/non-current. Results are sorted
+// subjects whose coverage or per-requirement status changed, and claims that
+// were added (when non-current), removed, or whose verification state or
+// reasons changed. A claim that is stale or revoked in both packs with the
+// same reasons is unchanged and not reported. Results are sorted
 // deterministically and never touch the network.
 func Diff(oldPack, newPack *Pack, asOf time.Time) (*DiffReport, error) {
 	if oldPack == nil {
@@ -469,7 +471,7 @@ func diffClaims(oldPack, newPack *Pack) []ClaimImpact {
 		case hasOld && hasNew:
 			oldSt := oldPack.ClaimStatus(oldC)
 			newSt := newPack.ClaimStatus(newC)
-			if oldSt.State != newSt.State || newSt.State != EvidenceCurrent ||
+			if oldSt.State != newSt.State ||
 				!reflect.DeepEqual(oldSt.Reasons, newSt.Reasons) {
 				out = append(out, ClaimImpact{
 					ID:        id,
