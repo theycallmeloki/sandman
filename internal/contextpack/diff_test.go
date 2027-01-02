@@ -251,3 +251,161 @@ func TestDiffNoChanges(t *testing.T) {
 		t.Fatalf("no-change diff is not empty: %#v", report)
 	}
 }
+
+func appendDiffFile(t *testing.T, dir, rel, suffix string) {
+	t.Helper()
+	path := filepath.Join(dir, filepath.FromSlash(rel))
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(body, suffix...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setDiffClaimStatus(t *testing.T, dir, status string) {
+	t.Helper()
+	path := filepath.Join(dir, "claims", "quality.grade.json")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claim Claim
+	if err := json.Unmarshal(body, &claim); err != nil {
+		t.Fatal(err)
+	}
+	claim.Status = status
+	resealClaim(t, &claim)
+	body, err = json.MarshalIndent(claim, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiffIdenticalStaleAndRevokedClaimsUnchanged(t *testing.T) {
+	asOf := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		prep   func(t *testing.T, dir string)
+		state  string
+		reason string
+	}{
+		{
+			name: "stale",
+			prep: func(t *testing.T, dir string) {
+				appendDiffFile(t, dir, "observations/eval.json", "\nchanged\n")
+			},
+			state:  StatusStale,
+			reason: "evidence observations/eval.json changed",
+		},
+		{
+			name: "revoked",
+			prep: func(t *testing.T, dir string) {
+				setDiffClaimStatus(t, dir, StatusRevoked)
+			},
+			state:  StatusRevoked,
+			reason: "stored status is revoked",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			baseDir := writeDiffPack(t, diffBaseRequirementsJSON)
+			currentDir := writeDiffPack(t, diffBaseRequirementsJSON)
+			tc.prep(t, baseDir)
+			tc.prep(t, currentDir)
+			base, err := LoadDir(baseDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current, err := LoadDir(currentDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Claim status output still makes the non-current state visible.
+			for _, p := range []*Pack{base, current} {
+				statuses := p.ClaimStatuses()
+				if len(statuses) != 1 || statuses[0].State != tc.state || len(statuses[0].Reasons) == 0 ||
+					statuses[0].Reasons[0] != tc.reason {
+					t.Fatalf("claim statuses = %#v, want state %q reason %q", statuses, tc.state, tc.reason)
+				}
+			}
+			report, err := Diff(base, current, asOf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.Impacted || len(report.Claims) != 0 {
+				t.Fatalf("identical %s claims reported as changed: %#v", tc.name, report)
+			}
+		})
+	}
+}
+
+func TestDiffClaimChangedReasonsAndTransitions(t *testing.T) {
+	asOf := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	load := func(t *testing.T, dir string) *Pack {
+		t.Helper()
+		p, err := LoadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Same stale state with different reasons is a real change.
+	staleObs := writeDiffPack(t, diffBaseRequirementsJSON)
+	appendDiffFile(t, staleObs, "observations/eval.json", "\nchanged\n")
+	staleDef := writeDiffPack(t, diffBaseRequirementsJSON)
+	appendDiffFile(t, staleDef, "requirements.json", "\n")
+	report, err := Diff(load(t, staleObs), load(t, staleDef), asOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Claims) != 1 {
+		t.Fatalf("changed reasons claims = %#v, want one", report.Claims)
+	}
+	claim := report.Claims[0]
+	if claim.ID != "quality.grade" || claim.Change != ChangeChanged ||
+		claim.OldState != StatusStale || claim.NewState != StatusStale {
+		t.Fatalf("changed reasons claim = %#v", claim)
+	}
+	if len(claim.Reasons) == 0 || claim.Reasons[0] != "definition requirements.json changed" {
+		t.Fatalf("changed reasons = %v", claim.Reasons)
+	}
+
+	// Real state transitions are still reported.
+	clean := writeDiffPack(t, diffBaseRequirementsJSON)
+	revoked := writeDiffPack(t, diffBaseRequirementsJSON)
+	setDiffClaimStatus(t, revoked, StatusRevoked)
+	tests := []struct {
+		name     string
+		oldDir   string
+		newDir   string
+		oldState string
+		newState string
+	}{
+		{"current to stale", clean, staleObs, EvidenceCurrent, StatusStale},
+		{"stale to current", staleObs, clean, StatusStale, EvidenceCurrent},
+		{"current to revoked", clean, revoked, EvidenceCurrent, StatusRevoked},
+		{"revoked to stale", revoked, staleObs, StatusRevoked, StatusStale},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := Diff(load(t, tc.oldDir), load(t, tc.newDir), asOf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Claims) != 1 {
+				t.Fatalf("claims = %#v, want one transition", report.Claims)
+			}
+			claim := report.Claims[0]
+			if claim.ID != "quality.grade" || claim.Change != ChangeChanged ||
+				claim.OldState != tc.oldState || claim.NewState != tc.newState {
+				t.Fatalf("transition claim = %#v, want %s -> %s", claim, tc.oldState, tc.newState)
+			}
+		})
+	}
+}

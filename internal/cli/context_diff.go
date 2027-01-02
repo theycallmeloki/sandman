@@ -14,9 +14,9 @@ import (
 
 // newContextDiffCmd reports the offline impact of changing a pack: which
 // requirements/relations/terms changed, which subjects' coverage or
-// requirement statuses changed, and which claims' bindings are stale or
-// removed. --against is either a baseline pack directory or a git revision
-// of the repository containing --pack.
+// requirement statuses changed, and which claims were added/removed or
+// changed verification state or reasons. --against is either a baseline
+// pack directory or a git revision of the repository containing --pack.
 func newContextDiffCmd() *cobra.Command {
 	var (
 		asJSON bool
@@ -27,7 +27,8 @@ func newContextDiffCmd() *cobra.Command {
 		Short: "report pack-change impact against a baseline revision or pack directory",
 		Long: "Compare the current pack ({--pack}) with a baseline pack and report affected\n" +
 			"requirements, relations, and terms; subjects whose coverage or requirement\n" +
-			"statuses change; and claims whose bindings become stale or are removed.\n" +
+			"statuses change; and claims added, removed, or whose verification state or\n" +
+			"reasons change (unchanged stale/revoked claims are not reported).\n" +
 			"--against accepts a baseline pack directory or a git revision of the\n" +
 			"repository containing the pack directory. The comparison uses the same\n" +
 			"evaluator as `context coverage`, is deterministic and offline, and never\n" +
