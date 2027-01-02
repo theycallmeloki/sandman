@@ -334,7 +334,7 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 		h.require(h.branchHead("validate", "production") == second.validateOut,
 			"faulted promotion CAS did not move production head: head=%s want %s",
 			h.branchHead("validate", "production"), second.validateOut)
-		rec, ok, lerr := h.d.loadPromotionRecord(promoID)
+		rec, ok, lerr := promotion.Load(h.d.state, promoID)
 		h.noErr(lerr, "load faulted promotion record")
 		h.require(ok && rec.Status == promotion.StatusOpen,
 			"faulted promotion record=%+v (found %t), want durable open intent", rec, ok)
@@ -364,7 +364,7 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 			"reconciled promotion moved candidate head to %s", h.branchHead("validate", "candidate"))
 		h.require(promoted.Result.DeliveryKey != "", "reconciled promotion has no delivery key")
 		h.requireDeliveryDelivered("validate", "production", second.validateOut)
-		records, rerr := h.d.allPromotionRecords()
+		records, rerr := promotion.List(h.d.state)
 		h.noErr(rerr, "list promotion records")
 		h.require(len(records) == 1, "promotion recovery created %d records, want 1", len(records))
 
@@ -379,7 +379,7 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 			"promotion retry=%+v, want replayed %s", replayed, promoted.ID)
 		h.require(h.branchHead("validate", "production") == second.validateOut,
 			"promotion retry moved production head to %s", h.branchHead("validate", "production"))
-		records, rerr = h.d.allPromotionRecords()
+		records, rerr = promotion.List(h.d.state)
 		h.noErr(rerr, "list promotion records after retry")
 		h.require(len(records) == 1, "promotion retry created %d records, want 1", len(records))
 		h.noErr(h.c.Check(), "metadata check after promotion boundary recovery")
@@ -725,7 +725,7 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 		h.require(h.branchHead("validate", "production") == first.validateOut,
 			"faulted rollback CAS did not move production head: head=%s want %s",
 			h.branchHead("validate", "production"), first.validateOut)
-		rec, ok, lerr := h.d.loadPromotionRecord(rollbackID)
+		rec, ok, lerr := promotion.Load(h.d.state, rollbackID)
 		h.noErr(lerr, "load faulted rollback record")
 		h.require(ok && rec.Status == promotion.StatusOpen && rec.Action == promotion.ActionRollback &&
 			rec.RollbackOf == promoted.ID,
@@ -760,7 +760,7 @@ func TestWorkflowInvariantBoundaryFaults(t *testing.T) {
 			"rollback retry=%+v, want replayed %s", replayed, reconciled.ID)
 		h.require(h.branchHead("validate", "production") == first.validateOut,
 			"rollback retry moved production head to %s", h.branchHead("validate", "production"))
-		records, rerr := h.d.allPromotionRecords()
+		records, rerr := promotion.List(h.d.state)
 		h.noErr(rerr, "list promotion records after rollback recovery")
 		h.require(len(records) == 2,
 			"rollback recovery produced %d promotion records, want 2 (promote + rollback)", len(records))

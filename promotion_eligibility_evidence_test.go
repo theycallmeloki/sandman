@@ -383,7 +383,7 @@ func TestPromotionProducerEligibilityAuditedOverride(t *testing.T) {
 	if code != http.StatusBadRequest || promotionTestDecodeErr(t, raw).Code != "invalid_override" {
 		t.Fatalf("invalid override apply status=%d body=%s", code, raw)
 	}
-	if _, ok, _ := d.loadPromotionRecord(promotion.PromotionID("override-invalid-key")); ok {
+	if _, ok, _ := promotion.Load(d.state, promotion.PromotionID("override-invalid-key")); ok {
 		t.Fatal("invalid override created an audit record")
 	}
 

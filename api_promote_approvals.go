@@ -503,7 +503,7 @@ func decodeApprovalCreateRequest(r *http.Request) (client.ApprovalCreateRequest,
 		if strings.TrimSpace(req.Source) != "" {
 			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "source is not valid for rollback")
 		}
-		if req.PromotionID != "" && !validPromotionID(req.PromotionID) {
+		if req.PromotionID != "" && !promotion.ValidID(req.PromotionID) {
 			return req, nil, promotionErr(http.StatusBadRequest, "invalid_request", "promotionId must be a promo- promotion record id")
 		}
 	}

@@ -457,7 +457,7 @@ func (d *daemon) datasetOverviewPromotion(ref client.DatasetRevisionRef) (client
 	branch := dataset.EffectiveBranch(ref.Branch)
 	dest := ref.Repo + "@" + branch
 	out := client.DatasetOverviewPromotion{Destination: dest}
-	recs, err := d.allPromotionRecords()
+	recs, err := promotion.List(d.state)
 	if err != nil {
 		return out, nil, err
 	}

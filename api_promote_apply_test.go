@@ -436,7 +436,7 @@ func TestPromoteApplyStaleHeadAndValidationGate(t *testing.T) {
 	if jobs := promotionTestJobsFor(d, "serve"); len(jobs) != 0 {
 		t.Fatalf("stale apply created subscriber jobs: %+v", jobs)
 	}
-	conflictRec, ok, err := d.loadPromotionRecord(promotion.PromotionID(key))
+	conflictRec, ok, err := promotion.Load(d.state, promotion.PromotionID(key))
 	if err != nil || !ok {
 		t.Fatalf("conflict record not persisted: ok=%t err=%v", ok, err)
 	}
@@ -478,7 +478,7 @@ func TestPromoteApplyStaleHeadAndValidationGate(t *testing.T) {
 	if head, _ := d2.store.BranchHead("data", "production"); head != base2.ID {
 		t.Fatalf("validation refusal moved head to %q", head)
 	}
-	rejected, ok, err := d2.loadPromotionRecord(promotion.PromotionID(key2))
+	rejected, ok, err := promotion.Load(d2.state, promotion.PromotionID(key2))
 	if err != nil || !ok || rejected.Status != promotion.StatusRejected || rejected.Error == nil ||
 		rejected.Error.Code != "validation_failed" || rejected.Validation.Outcome != promotion.OutcomeFailed ||
 		len(rejected.Validation.Checks) != 1 || rejected.Validation.Checks[0].Status != promotion.OutcomeFailed {
@@ -577,7 +577,7 @@ func TestPromoteApplyStaleHeadAndValidationGate(t *testing.T) {
 	if head, _ := d6.store.BranchHead("data", "production"); head != base6.ID {
 		t.Fatalf("plan stale moved head to %q", head)
 	}
-	staleRec, _, _ := d6.loadPromotionRecord(promotion.PromotionID("plan-stale-key"))
+	staleRec, _, _ := promotion.Load(d6.state, promotion.PromotionID("plan-stale-key"))
 	if staleRec.Status != promotion.StatusConflict || staleRec.Error == nil || staleRec.Error.Code != "plan_stale" {
 		t.Fatalf("plan stale record = %+v", staleRec)
 	}
@@ -656,7 +656,7 @@ func TestPromoteApplyPinsNoOpAndIdempotency(t *testing.T) {
 	if jobs := promotionTestJobsFor(d4, "serve"); len(jobs) != 0 {
 		t.Fatalf("no-op created subscriber jobs: %+v", jobs)
 	}
-	if rec, ok, _ := d4.loadPromotionRecord(promotion.PromotionID("noop-key")); !ok || rec.Status != promotion.StatusNoop {
+	if rec, ok, _ := promotion.Load(d4.state, promotion.PromotionID("noop-key")); !ok || rec.Status != promotion.StatusNoop {
 		t.Fatalf("no-op audit record = %+v ok=%t", rec, ok)
 	}
 	// No-op with a stale expected head is refused.
@@ -705,7 +705,7 @@ func TestPromoteApplyPinsNoOpAndIdempotency(t *testing.T) {
 	if body.Code != "idempotency_conflict" || body.PromotionID != promotion.PromotionID(key6) || body.IdempotencyKey != key6 {
 		t.Fatalf("idempotency conflict error = %+v", body)
 	}
-	if rec, _, _ := d6.loadPromotionRecord(promotion.PromotionID(key6)); rec.Status != promotion.StatusCompleted || rec.ResultRevision != source6.ID {
+	if rec, _, _ := promotion.Load(d6.state, promotion.PromotionID(key6)); rec.Status != promotion.StatusCompleted || rec.ResultRevision != source6.ID {
 		t.Fatalf("idempotency conflict mutated record: %+v", rec)
 	}
 	code, raw = promotionTestPostApply(t, h6, promotionApplyRequest("data@staging", "data@production", base6.ID, "new-key-after-complete"))
@@ -772,7 +772,7 @@ func TestPromoteApplyLostResponseRecoveryAndSubscriptions(t *testing.T) {
 	if head, _ := d.store.BranchHead("data", "production"); head != base.ID {
 		t.Fatalf("aborted recovery moved head to %q", head)
 	}
-	abortedRec, ok, _ := d.loadPromotionRecord(promotion.PromotionID(key))
+	abortedRec, ok, _ := promotion.Load(d.state, promotion.PromotionID(key))
 	if !ok || abortedRec.Status != promotion.StatusAborted || abortedRec.Error == nil ||
 		abortedRec.Error.Code != "promotion_aborted" || abortedRec.Destination.ResultingHead != base.ID {
 		t.Fatalf("aborted record = %+v ok=%t", abortedRec, ok)
@@ -865,7 +865,7 @@ func TestPromoteApplyLostResponseRecoveryAndSubscriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	d3.reconcilePromotionRecords()
-	rec3after, ok, _ := d3.loadPromotionRecord(promotion.PromotionID(key3))
+	rec3after, ok, _ := promotion.Load(d3.state, promotion.PromotionID(key3))
 	if !ok || rec3after.Status != promotion.StatusConflict || rec3after.Error == nil ||
 		rec3after.Error.Code != "destination_head_changed" || rec3after.Error.CurrentDestinationHead != other.ID {
 		t.Fatalf("applied conflict record = %+v ok=%t", rec3after, ok)
